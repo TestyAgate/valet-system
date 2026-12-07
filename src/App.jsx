@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { db, auth } from './firebase';
 import { ref, onValue, update, set, get, remove } from 'firebase/database';
-import { signInWithEmailAndPassword, signOut, onAuthStateChanged, getAuth, createUserWithEmailAndPassword, sendPasswordResetEmail, setPersistence, browserSessionPersistence } from 'firebase/auth';
+import { signInWithEmailAndPassword, signOut, onAuthStateChanged, getAuth, createUserWithEmailAndPassword, sendPasswordResetEmail, setPersistence, browserLocalPersistence } from 'firebase/auth';
 import { initializeApp, getApps } from 'firebase/app';
 
 // ------------------------------------------------------------------
@@ -182,6 +182,104 @@ const vibrantStyles = `
     .vibrant-card { padding: 24px 18px; }
     .heading-dashboard { font-size: 1.6rem; }
   }
+
+  /* --- NATIVE MOBILE APP FEEL & RESPONSIVE OVERRIDES --- */
+  html, body {
+    overscroll-behavior-y: none !important;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  input, textarea, select {
+    -webkit-user-select: text;
+    user-select: text;
+    font-size: 16px !important; /* Prevents mobile browsers from auto-zooming on input tap */
+  }
+  button {
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 0.12s ease, opacity 0.15s ease, background 0.2s ease !important;
+  }
+  button:active:not(:disabled) {
+    transform: scale(0.97) !important;
+  }
+
+  /* Full-width native segmented tabs (fixes clipped History button) */
+  .segmented-tabs {
+    display: flex;
+    width: 100%;
+    background: #e2e8f0;
+    padding: 4px;
+    border-radius: 14px;
+    gap: 4px;
+    margin-bottom: 20px;
+    box-sizing: border-box;
+  }
+  .segmented-tab-btn {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-weight: 700;
+    font-size: 0.88rem;
+    padding: 11px 8px;
+    border-radius: 10px;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .segmented-tab-btn.active {
+    background: var(--text-main);
+    color: #ffffff;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+  }
+
+  /* Smooth horizontal swipe strip for multi-tab Admin/Dev bars */
+  .scroll-tabs {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 4px;
+    max-width: 100%;
+  }
+  .scroll-tabs::-webkit-scrollbar { display: none; }
+
+  /* Responsive Wash Bay Grid (stacks on phones, 3-col on desktop) */
+  .wash-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  @media (min-width: 1024px) {
+    .wash-grid { grid-template-columns: 1fr 1fr 1fr; gap: 24px; }
+  }
+
+  /* Mobile Spacing & Safe Area Polish */
+  @media (max-width: 768px) {
+    .app-container {
+      padding: calc(14px + env(safe-area-inset-top)) 14px calc(28px + env(safe-area-inset-bottom)) 14px !important;
+    }
+    .vibrant-card {
+      padding: 18px 16px !important;
+      border-radius: 16px !important;
+    }
+    .heading-dashboard {
+      font-size: 1.45rem !important;
+      line-height: 1.2 !important;
+    }
+    .header-bar {
+      gap: 12px !important;
+      margin-bottom: 18px !important;
+    }
+    .garage-grid {
+      grid-template-columns: minmax(0, 1fr) !important;
+    }
+  }
+
 `;
 
 const CAR_DATABASE = {
@@ -259,23 +357,36 @@ const triggerPushNotification = async (title, body) => {
   window.dispatchEvent(new CustomEvent('sky-valet-notify', { detail: { title, body, id: Date.now() } }));
 
   // 2. Trigger native Phone Status-Bar / Lock-Screen notification via Service Worker
-  if ('Notification' in window && Notification.permission === 'granted') {
-    try {
-      if ('serviceWorker' in navigator) {
-        const reg = await navigator.serviceWorker.getRegistration();
-        if (reg) {
-          await reg.showNotification(title, {
-            body,
-            vibrate: [200, 100, 200],
-            tag: 'sky-valet-' + Date.now(),
-            renotify: true
-          });
-          return;
-        }
-      }
-      new Notification(title, { body, silent: false });
-    } catch (e) { /* Fallback handled by in-app banner */ }
+  if (!('Notification' in window)) return;
+
+  let permission = Notification.permission;
+  if (permission === 'default') {
+    try { permission = await Notification.requestPermission(); } catch (e) {}
   }
+  if (permission !== 'granted') return;
+
+  const options = {
+    body,
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    vibrate: [200, 100, 200],
+    tag: 'sky-valet-' + Date.now(),
+    renotify: true
+  };
+
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.ready;
+      if (reg && reg.showNotification) {
+        await reg.showNotification(title, options);
+        return;
+      }
+    }
+  } catch (e) { /* Fallback below */ }
+
+  try {
+    new Notification(title, options);
+  } catch (e) { /* Fallback handled by in-app banner */ }
 };
 
 function LiveNotificationToast() {
@@ -540,7 +651,18 @@ function LandingPageView({ onNavigateAuth, onOpenTicket }) {
       {/* Top Navbar */}
       <nav className="landing-nav">
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'var(--accent-green)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontWeight: 900, fontSize: '1.2rem', boxShadow: 'var(--shadow-btn)', flexShrink: 0 }}>S</div>
+          <img
+           src="/icon-192.png"
+           alt="Sky Valet Logo"
+           style={{
+             width: '42px',
+             height: '42px',
+             borderRadius: '10px',
+             objectFit: 'cover',
+             boxShadow: 'var(--shadow-md)',
+             flexShrink: 0
+          }}
+        />
           <div>
             <span style={{ fontWeight: 900, fontSize: '1.25rem', letterSpacing: '-0.5px', color: 'var(--text-main)', display: 'block', lineHeight: 1.1 }}>SKY VALET</span>
             <span style={{ display: 'block', fontSize: '0.65rem', fontWeight: 700, color: 'var(--accent-green)', letterSpacing: '1.2px', textTransform: 'uppercase' }}>VIP Mobility & Fleet</span>
@@ -691,7 +813,7 @@ function LoginView({ initialMode = 'customer_login', onBackToLanding }) {
     setSubmitting(true);
 
     try {
-      await setPersistence(auth, browserSessionPersistence);
+      await setPersistence(auth, browserLocalPersistence);
 
       if (mode === 'customer_register') {
         if (!fullName.trim() || !phone.trim()) {
@@ -1102,12 +1224,18 @@ function CustomerGarageView({ userProfile, uid, onOpenLiveTicket }) {
         )}
 
         {/* Navigation Tabs */}
-        <div style={{ display: 'flex', gap: '12px', marginBottom: '24px' }}>
-          <button onClick={() => setActiveTab('garage')} className={activeTab === 'garage' ? 'btn-dev' : 'btn-outline'} style={{ width: 'auto', padding: '12px 28px' }}>
-            🚘 My Saved Fleet ({garageCars.length})
+        <div className="segmented-tabs">
+          <button
+            onClick={() => setActiveTab('garage')}
+            className={`segmented-tab-btn ${activeTab === 'garage' ? 'active' : ''}`}
+          >
+            🚘 Fleet ({garageCars.length})
           </button>
-          <button onClick={() => setActiveTab('history')} className={activeTab === 'history' ? 'btn-dev' : 'btn-outline'} style={{ width: 'auto', padding: '12px 28px' }}>
-            🧾 Past Visits & Receipts ({pastTickets.length})
+          <button
+            onClick={() => setActiveTab('history')}
+            className={`segmented-tab-btn ${activeTab === 'history' ? 'active' : ''}`}
+          >
+            🧾 History ({pastTickets.length})
           </button>
         </div>
 
@@ -1138,7 +1266,7 @@ function CustomerGarageView({ userProfile, uid, onOpenLiveTicket }) {
 
         {/* MY GARAGE TAB */}
         {activeTab === 'garage' && (
-          <div className="animate-slide-up" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(310px, 1fr))', gap: '24px' }}>
+          <div className="garage-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: '24px' }}>
             {garageCars.map(car => (
               <div key={car.id} className="garage-car-card">
                 <div>
@@ -1561,6 +1689,7 @@ const [formData, setFormData] = useState({ make: '', model: '', color: '', plate
 // ------------------------------------------------------------------
 function GuestTicketView({ ticketId, onBack }) {
   const [ticket, setTicket] = useState(null);
+  const prevStatusRef = useRef({ status: null, wash: null });
   const [venueSettings, setVenueSettings] = useState(DEFAULT_VENUE_SETTINGS);
   const [venueName, setVenueName] = useState('');
   const [loading, setLoading] = useState(true);
@@ -1582,6 +1711,27 @@ function GuestTicketView({ ticketId, onBack }) {
         get(ref(db, `venues/${data.venueId}/settings`)).then(snap => { if (snap.exists()) setVenueSettings(snap.val()); });
         get(ref(db, `venues/${data.venueId}/name`)).then(snap => { if (snap.exists()) setVenueName(snap.val()); });
         if (data.status === 'retrieved' && !data.tippedAmount && data.wantsWash !== 'processing') setShowTipModal(true);
+
+        const prev = prevStatusRef.current;
+        if (prev.status !== null) {
+          if (data.status !== prev.status) {
+            if (data.status === 'incoming') {
+              triggerPushNotification('🏃 Car On The Way!', `Your valet is bringing your ${data.vehicle?.make || 'vehicle'} to ${data.returnLocation || 'the entrance'}.`);
+            } else if (data.status === 'ready') {
+              triggerPushNotification('🟢 Car Ready at Door!', `Your ${data.vehicle?.make || 'vehicle'} is waiting at ${data.returnLocation || 'the entrance'}!`);
+            } else if (data.status === 'retrieved') {
+              triggerPushNotification('🔑 Vehicle Delivered', 'Thank you for visiting! You can leave a tip anytime.');
+            }
+          }
+          if (data.washStatus !== prev.wash) {
+            if (data.washStatus === 'washing') {
+              triggerPushNotification('🫧 Car Wash Started', `Your ${data.vehicle?.make || 'vehicle'} is now in the wash bay.`);
+            } else if (data.washStatus === 'completed') {
+              triggerPushNotification('✨ Car Wash Complete!', `Your ${data.vehicle?.make || 'vehicle'} is spotless and ready.`);
+            }
+          }
+        }
+        prevStatusRef.current = { status: data.status, wash: data.washStatus };
       }
       setLoading(false);
     });
@@ -2443,7 +2593,7 @@ function WashBayView({ venueId, venueName, userProfile }) {
           <button onClick={() => signOut(auth)} className="btn-outline" style={{fontSize: '0.85rem', padding: '8px 16px'}}>Logout</button>
         </div>
 
-        <div className="dashboard-grid" style={{gridTemplateColumns: '1fr 1fr 1fr'}}>
+        <div className="wash-grid">
           <div className="queue-column">
             <h2 className="queue-title">Wash Queue ({washQueued.length})</h2>
             {washQueued.map(t => (
