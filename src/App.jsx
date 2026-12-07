@@ -279,6 +279,85 @@ const vibrantStyles = `
       grid-template-columns: minmax(0, 1fr) !important;
     }
   }
+  
+  /* --- FULL PHONE SLIDE & OVERFLOW FIX (ALL SCREENS) --- */
+  .dashboard-wrapper {
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+  }
+  .dashboard-wrapper > div,
+  .animate-slide-up,
+  .animate-slide-up > *,
+  .queue-column,
+  .editor-card {
+    min-width: 0 !important;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  input, select, textarea {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* Make EVERY horizontal tab strip & table wrapper genuinely finger-slidable */
+  [style*="overflow-x: auto"],
+  [style*="overflow-x:auto"] {
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    touch-action: pan-x pan-y !important;
+    overscroll-behavior-x: contain;
+    box-sizing: border-box;
+    scrollbar-width: none;
+  }
+  [style*="overflow-x: auto"]::-webkit-scrollbar,
+  [style*="overflow-x:auto"]::-webkit-scrollbar {
+    display: none;
+  }
+  [style*="overflow-x: auto"] > button,
+  [style*="overflow-x:auto"] > button {
+    flex: 0 0 auto !important;
+    white-space: nowrap !important;
+  }
+
+  @media (max-width: 768px) {
+    .vibrant-card {
+      max-width: 100% !important;
+    }
+    .modal-overlay {
+      padding: 12px !important;
+    }
+    .wash-grid {
+      grid-template-columns: minmax(0, 1fr) !important;
+    }
+    .luxury-table th,
+    .luxury-table td {
+      white-space: nowrap;
+      padding: 12px 14px;
+      font-size: 0.86rem;
+    }
+    .btn-green,
+    .btn-blue,
+    .btn-purple,
+    .btn-dev,
+    .btn-outline {
+      white-space: normal;
+      text-align: center;
+    }
+    .editor-zone-header {
+      flex-wrap: wrap !important;
+      gap: 10px !important;
+    }
+    .editor-zone-input {
+      width: 100% !important;
+      font-size: 1.15rem !important;
+    }
+    .editor-zone-actions {
+      width: 100%;
+      justify-content: flex-end;
+    }
+  }
 
 `;
 
@@ -2159,7 +2238,7 @@ function DeveloperView({ userProfile }) {
                 </form>
               </div>
 
-              <div style={{background: 'white', borderRadius: '16px', overflow: 'hidden', boxShadow: 'var(--shadow-lg)'}}>
+              <div style={{background: 'white', borderRadius: '16px', overflowX: 'auto', WebkitOverflowScrolling: 'touch', boxShadow: 'var(--shadow-lg)'}}>
                 <table className="luxury-table" style={{boxShadow: 'none', margin: 0}}>
                   <thead><tr><th>Venue ID</th><th>Display Name</th><th>SaaS Tier</th><th>Status</th><th>Actions</th></tr></thead>
                   <tbody>
@@ -2224,24 +2303,26 @@ function DeveloperView({ userProfile }) {
                     {venueUsers.length === 0 ? (
                        <p style={{padding: '24px', color: 'var(--text-muted)', margin: 0, textAlign: 'center'}}>No staff accounts active.</p>
                     ) : (
-                      <table className="luxury-table" style={{boxShadow: 'none', borderRadius: 0}}>
-                        <thead><tr><th>Email / UID</th><th>Assigned Role</th><th>Account Actions</th></tr></thead>
-                        <tbody>
-                          {venueUsers.map(u => (
-                            <tr key={u.uid}>
-                              <td>
-                                <div style={{fontWeight: '800', color: 'var(--dev-black)'}}>{u.email || 'Unknown Email (Legacy)'}</div>
-                                <div style={{fontFamily: 'monospace', color: 'var(--text-muted)', fontSize: '0.8rem'}}>{u.uid}</div>
-                              </td>
-                              <td style={{fontWeight: '700', textTransform: 'capitalize', color: 'var(--dev-black)'}}>{(u.role || 'none').replace('_', ' ')}</td>
-                              <td style={{display: 'flex', gap: '8px'}}>
-                                <button onClick={() => handleResetPassword(u.email)} className="btn-outline" style={{padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none'}}>Reset Pass</button>
-                                <button onClick={() => promptDeleteStaff(u.uid, u.email)} className="btn-action" style={{padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none'}}>Delete</button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                      <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+                        <table className="luxury-table" style={{boxShadow: 'none', borderRadius: 0}}>
+                          <thead><tr><th>Email / UID</th><th>Assigned Role</th><th>Account Actions</th></tr></thead>
+                          <tbody>
+                            {venueUsers.map(u => (
+                              <tr key={u.uid}>
+                                <td>
+                                  <div style={{fontWeight: '800', color: 'var(--dev-black)'}}>{u.email || 'Unknown Email (Legacy)'}</div>
+                                  <div style={{fontFamily: 'monospace', color: 'var(--text-muted)', fontSize: '0.8rem'}}>{u.uid}</div>
+                                </td>
+                                <td style={{fontWeight: '700', textTransform: 'capitalize', color: 'var(--dev-black)'}}>{(u.role || 'none').replace('_', ' ')}</td>
+                                <td style={{display: 'flex', gap: '8px'}}>
+                                  <button onClick={() => handleResetPassword(u.email)} className="btn-outline" style={{padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none'}}>Reset Pass</button>
+                                  <button onClick={() => promptDeleteStaff(u.uid, u.email)} className="btn-action" style={{padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none'}}>Delete</button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     )}
                   </div>
                 );

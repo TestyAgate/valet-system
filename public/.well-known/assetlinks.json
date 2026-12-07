@@ -3,6 +3,6 @@
       "target": {
         "namespace": "android_app",
         "package_name": "app.vercel.valet_system_ecru.twa",
-        "sha256_cert_fingerprints": ["0F:87:80:D5:47:2A:BE:06:5B:B7:ED:65:4D:40:40:3B:7C:F4:EA:4E:15:1B:96:28:15:02:C0:D5:17:A3:1E:2C"]
+        "sha256_cert_fingerprints": ["5B:CB:A2:DC:FC:DC:56:A1:E4:B0:51:79:7E:E0:BA:A0:6B:A3:2F:6D:9F:05:00:23:48:89:83:05:2B:A3:2D:28"]
       }
     }]
