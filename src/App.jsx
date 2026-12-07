@@ -35,7 +35,7 @@ const vibrantStyles = `
     --shadow-btn-blue: 0 4px 14px rgba(14, 165, 233, 0.3);
   }
 
-  html, body, #root { margin: 0 !important; padding: 0 !important; width: 100% !important; max-width: 100vw !important; min-height: 100vh; display: block !important; background-color: var(--bg-color) !important; color: var(--text-main) !important; font-family: var(--font-ui); -webkit-font-smoothing: antialiased; overflow-x: hidden !important; text-align: left; }
+  html, body, #root { margin: 0 !important; padding: 0 !important; width: 100% !important; max-width: 100vw !important; min-height: 100vh; display: block !important; background-color: var(--bg-color) !important; color: var(--text-main) !important; font-family: var(--font-ui); -webkit-font-smoothing: antialiased; overflow-x: clip !important; text-align: left; }
   h1, h2, h3, h4, h5, h6, p { color: inherit; }
   .app-container { min-height: 100vh; width: 100%; display: flex; flex-direction: column; padding: 24px; box-sizing: border-box; }
   .center-wrapper { display: flex; justify-content: center; align-items: center; min-height: calc(100vh - 48px); }
@@ -185,9 +185,11 @@ const vibrantStyles = `
 
   /* --- NATIVE MOBILE APP FEEL & RESPONSIVE OVERRIDES --- */
   html, body {
-    overscroll-behavior-y: none !important;
+    overscroll-behavior-y: auto !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
     -webkit-tap-highlight-color: transparent;
-    touch-action: manipulation;
+    touch-action: pan-y;
     -webkit-user-select: none;
     user-select: none;
   }
