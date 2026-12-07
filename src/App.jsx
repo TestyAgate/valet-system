@@ -2809,6 +2809,7 @@ function MasterAdminView({ parkingMap, venueId }) {
   
   const [venueSettings, setVenueSettings] = useState(DEFAULT_VENUE_SETTINGS);
   const [newLocationInput, setNewLocationInput] = useState('');
+  const [registeredPlates, setRegisteredPlates] = useState([]);
 
   const currentDomain = window.location.origin;
 
@@ -2841,7 +2842,23 @@ function MasterAdminView({ parkingMap, venueId }) {
       else { set(ref(db, `venues/${venueId}/settings`), DEFAULT_VENUE_SETTINGS); setVenueSettings(DEFAULT_VENUE_SETTINGS); }
     });
 
-    return () => { unsubscribeTickets(); unsubscribeSettings(); };
+    const unsubscribeUsers = onValue(ref(db, 'users'), (snap) => {
+      if (snap.exists()) {
+        const plates = [];
+        Object.values(snap.val()).forEach(u => {
+          if (u.garage) {
+            Object.values(u.garage).forEach(car => {
+              if (car.licensePlate) plates.push(car.licensePlate.trim().toUpperCase());
+            });
+          }
+        });
+        setRegisteredPlates(plates);
+      } else {
+        setRegisteredPlates([]);
+      }
+    });
+
+    return () => { unsubscribeTickets(); unsubscribeSettings(); unsubscribeUsers(); };
   }, [venueId]);
 
   const formatDateTime = (timestamp) => {
@@ -3101,7 +3118,25 @@ function MasterAdminView({ parkingMap, venueId }) {
         </div>
       </div>
       
-      {draftToEdit && <LogArrivalModal onClose={() => setDraftToEdit(null)} venueId={venueId} parkingMap={parkingMap} occupiedSpots={occupiedSpots} knownPlates={knownPlates} editingTicket={draftToEdit.id === 'new' ? null : draftToEdit} />}
+      {draftToEdit && (
+        <LogArrivalModal
+          onClose={() => setDraftToEdit(null)}
+          venueId={venueId}
+          parkingMap={parkingMap}
+          occupiedSpots={occupiedSpots}
+          knownPlates={knownPlates}
+          editingTicket={draftToEdit.id === 'new' ? null : draftToEdit}
+          lockDetails={
+            draftToEdit.id !== 'new' &&
+            Boolean(
+              draftToEdit.customerId ||
+              (draftToEdit.vehicle?.licensePlate &&
+                registeredPlates.includes(draftToEdit.vehicle.licensePlate.trim().toUpperCase()))
+            )
+          }
+        />
+      )}
+      
       {qrModalTicket && (
         <div className="modal-overlay">
           <div className="vibrant-card animate-scale-in" style={{width: '90%'}}>
