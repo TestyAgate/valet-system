@@ -84,7 +84,8 @@ const vibrantStyles = `
   .vibrant-input.dev-focus:focus { border-color: var(--dev-black); box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.1); }
   
   .autocomplete-container { position: relative; width: 100%; margin-bottom: 12px; }
-  .autocomplete-dropdown { position: absolute; top: calc(100% + 6px); left: 0; min-width: 100%; width: max-content; max-width: 260px; background: #fff; border: 1.5px solid var(--accent-green); border-radius: 12px; max-height: 210px; overflow-y: auto; z-index: 9999; box-shadow: var(--shadow-lg); list-style: none; padding: 6px; margin: 0; text-align: left; }
+  .autocomplete-dropdown { position: absolute; top: calc(100% + 6px); left: 0; min-width: 100%; width: max-content; max-width: 260px; background: #fff; border: 1.5px solid var(--accent-green); border-radius: 12px; max-height: 175px; overflow-y: auto; z-index: 9999; box-shadow: var(--shadow-lg); list-style: none; padding: 6px; margin: 0; text-align: left; }
+  .autocomplete-dropdown.drop-up { top: auto; bottom: calc(100% + 6px); }
   .autocomplete-item { padding: 10px 14px; cursor: pointer; color: var(--text-main); border-radius: 8px; font-weight: 600; font-size: 0.9rem; white-space: nowrap; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .autocomplete-item:hover { background: rgba(16, 185, 129, 0.1); color: var(--accent-green); }
 
@@ -400,66 +401,104 @@ const GooglePayLogo = () => (
   </span>
 );
 
-function Autocomplete({ options, value, onChange, placeholder, style, isObject }) {
+function Autocomplete({ options, value, onChange, placeholder, style, isObject, prefix = '', dropUp = false }) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [isFiltering, setIsFiltering] = useState(false);
   const wrapperRef = useRef(null);
 
+  const stripPrefix = (str) => {
+    const s = String(str || '');
+    return prefix && s.startsWith(prefix) ? s.slice(prefix.length) : s;
+  };
+
   useEffect(() => {
-    setSearchTerm(value || '');
-    setIsFiltering(false);
-  }, [value]);
+    if (!isFiltering) {
+      setSearchTerm(stripPrefix(value));
+    }
+  }, [value, isFiltering]);
 
   useEffect(() => {
     function handleClickOutside(event) {
       if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
         setIsOpen(false);
         setIsFiltering(false);
+        setSearchTerm(stripPrefix(value));
       }
     }
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
+  }, [value]);
 
   const filteredOptions = options.filter(opt => {
     if (!isFiltering || !searchTerm.trim()) return true;
-    const q = searchTerm.toLowerCase();
-    return isObject
-      ? opt.label.toLowerCase().includes(q) || opt.value.toLowerCase().includes(q)
-      : opt.toLowerCase().includes(q);
+    const q = searchTerm.trim().toLowerCase().replace(/^\+/, '');
+    if (isObject) {
+      return (
+        opt.label.toLowerCase().includes(q) ||
+        opt.value.toLowerCase().replace(/^\+/, '').includes(q)
+      );
+    }
+    return opt.toLowerCase().includes(q);
   });
+
+  const handleInputChange = (e) => {
+    let raw = e.target.value;
+    if (prefix && raw.startsWith(prefix)) {
+      raw = raw.slice(prefix.length);
+    }
+    setSearchTerm(raw);
+    setIsFiltering(true);
+    setIsOpen(true);
+
+    if (isObject) {
+      const digitsOnly = raw.replace(/\D/g, '');
+      if (/^\d*$/.test(raw.trim())) {
+        onChange(digitsOnly ? `${prefix}${digitsOnly}` : '');
+      }
+    } else {
+      onChange(raw);
+    }
+  };
 
   return (
     <div className="autocomplete-container" ref={wrapperRef} style={style}>
-      <input
-        type="text"
-        className="vibrant-input"
-        style={{ marginBottom: 0 }}
-        placeholder={placeholder}
-        value={searchTerm}
-        onChange={(e) => {
-          setSearchTerm(e.target.value);
-          setIsFiltering(true);
-          setIsOpen(true);
-          onChange(e.target.value);
-        }}
-        onFocus={() => {
-          setIsFiltering(false);
-          setIsOpen(true);
-        }}
-        required
-        autoComplete="off"
-      />
+      <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+        {prefix && (
+          <span
+            style={{
+              position: 'absolute', left: '12px', color: 'var(--text-main)',
+              fontWeight: 800, fontSize: '0.95rem', pointerEvents: 'none', userSelect: 'none'
+            }}
+          >
+            {prefix}
+          </span>
+        )}
+        <input
+          type="text"
+          className="vibrant-input"
+          style={{ marginBottom: 0, paddingLeft: prefix ? '24px' : undefined }}
+          placeholder={placeholder}
+          value={searchTerm}
+          onChange={handleInputChange}
+          onFocus={() => {
+            setIsFiltering(false);
+            setIsOpen(true);
+          }}
+          required
+          autoComplete="off"
+        />
+      </div>
       {isOpen && filteredOptions.length > 0 && (
-        <ul className="autocomplete-dropdown">
+        <ul className={`autocomplete-dropdown ${dropUp ? 'drop-up' : ''}`}>
           {filteredOptions.map((opt, i) => (
             <li
               key={i}
               className="autocomplete-item"
-              onClick={() => {
+              onMouseDown={(e) => {
+                e.preventDefault();
                 const selectedVal = isObject ? opt.value : opt;
-                setSearchTerm(selectedVal);
+                setSearchTerm(stripPrefix(selectedVal));
                 onChange(selectedVal);
                 setIsFiltering(false);
                 setIsOpen(false);
@@ -747,19 +786,36 @@ function LoginView({ initialMode = 'customer_login', onBackToLanding }) {
 
         {error && <p style={{ color: 'var(--danger-red)', fontSize: '0.9rem', marginBottom: '20px', background: '#fef2f2', padding: '12px', borderRadius: '10px', fontWeight: 600, border: '1px solid #fecaca' }}>{error}</p>}
 
-        <form onSubmit={handleAuth} autoComplete="off" style={{ textAlign: 'left' }}>
+        <form key={mode} onSubmit={handleAuth} autoComplete={mode === 'customer_register' ? 'off' : 'on'} style={{ textAlign: 'left' }}>
           {mode === 'customer_register' && (
             <>
               <input type="text" placeholder="Full Name" required className="vibrant-input" style={{ marginBottom: '14px' }} value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="off" />
-              <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 2fr', gap: '12px', marginBottom: '14px' }}>
-                <Autocomplete options={COUNTRY_CODES} value={countryCode} onChange={(val) => setCountryCode(val)} placeholder="+ Code" isObject={true} style={{ marginBottom: 0 }} />
+              <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: '12px', marginBottom: '14px' }}>
+                <Autocomplete
+  options={COUNTRY_CODES}
+  value={countryCode}
+  onChange={(val) => setCountryCode(val)}
+  placeholder="Code"
+  isObject={true}
+  prefix="+"
+  style={{ marginBottom: 0 }}
+/>
                 <input type="tel" placeholder="Mobile Number" required className="vibrant-input" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="off" />
               </div>
             </>
           )}
 
-          <input type="email" name="sky_auth_email_field" readOnly onFocus={unlockInput} placeholder={mode === 'staff_login' ? "Staff Email" : "Email Address"} required className="vibrant-input" style={{ marginBottom: '14px' }} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" />
-          <input type="password" name="sky_auth_pass_field" readOnly onFocus={unlockInput} placeholder="Password (Min 6 chars)" required minLength={6} className="vibrant-input" style={{ marginBottom: '20px' }} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+          {mode === 'customer_register' ? (
+            <>
+              <input type="email" name="sky_reg_email" readOnly onFocus={unlockInput} placeholder="Email Address" required className="vibrant-input" style={{ marginBottom: '14px' }} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" />
+              <input type="password" name="sky_reg_pass" readOnly onFocus={unlockInput} placeholder="Password (Min 6 chars)" required minLength={6} className="vibrant-input" style={{ marginBottom: '20px' }} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+            </>
+          ) : (
+            <>
+              <input type="email" name="email" placeholder={mode === 'staff_login' ? "Staff Email" : "Email Address"} required className="vibrant-input" style={{ marginBottom: '14px' }} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
+              <input type="password" name="password" placeholder="Password (Min 6 chars)" required minLength={6} className="vibrant-input" style={{ marginBottom: '20px' }} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+            </>
+          )}
 
           {mode === 'customer_register' && (
             <div style={{ background: '#f8fafc', padding: '18px', borderRadius: '14px', border: '1px solid var(--card-border)', marginBottom: '24px' }}>
@@ -926,6 +982,9 @@ function CustomerGarageView({ userProfile, uid, onOpenLiveTicket }) {
   };
 
   const activeParkedTickets = myTickets.filter(t => t.status !== 'retrieved');
+  const activeVenueName = activeParkedTickets.length > 0
+  ? (allVenues[activeParkedTickets[0].venueId]?.name || activeParkedTickets[0].venueId)
+  : null;
   // Keep delivered cars on the main page until the customer tips or dismisses
   const awaitingTipTickets = myTickets.filter(t => t.status === 'retrieved' && !t.tippedAmount && !t.tipSkipped);
   const pastTickets = myTickets.filter(t => t.status === 'retrieved');
@@ -938,7 +997,10 @@ function CustomerGarageView({ userProfile, uid, onOpenLiveTicket }) {
         {/* Header */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '28px' }}>
           <div>
-            <span style={{ color: 'var(--accent-green)', fontWeight: 800, fontSize: '0.8rem', letterSpacing: '1.5px', textTransform: 'uppercase' }}>{isSubscribed ? '👑 VIP Member Garage' : 'Member Garage'}</span>
+            <span style={{ color: 'var(--accent-green)', fontWeight: 800, fontSize: '0.8rem', letterSpacing: '1.5px', textTransform: 'uppercase', display: 'block' }}>
+            {activeVenueName ? `📍 ${activeVenueName} • ` : ''}
+            {isSubscribed ? '👑 VIP Member Garage' : 'Member Garage'}
+          </span>
             <h1 className="heading-dashboard">Welcome, {userProfile?.name || 'VIP Guest'}</h1>
           </div>
           <div style={{ display: 'flex', gap: '12px' }}>
@@ -1464,7 +1526,16 @@ const [formData, setFormData] = useState({ make: '', model: '', color: '', plate
                 </div>
                 
                 <div style={{display: 'grid', gridTemplateColumns: '110px 1fr', gap: '12px', alignItems: 'start', marginBottom: '8px'}}>
-                  <Autocomplete options={COUNTRY_CODES} value={formData.countryCode} onChange={(val) => setFormData({...formData, countryCode: val})} placeholder="Code (+)" isObject={true} />
+                  <Autocomplete
+  options={COUNTRY_CODES}
+  value={formData.countryCode}
+  onChange={(val) => setFormData({ ...formData, countryCode: val })}
+  placeholder="Code"
+  isObject={true}
+  prefix="+"
+  dropUp={true}
+  style={{ marginBottom: 0 }}
+/>
                   <input type="tel" placeholder="Guest Phone" className="vibrant-input" style={{marginBottom: '12px'}} value={formData.phone} onChange={e => setFormData({...formData, phone: e.target.value})} autoComplete="off" />
                 </div>
               </>
@@ -1491,6 +1562,7 @@ const [formData, setFormData] = useState({ make: '', model: '', color: '', plate
 function GuestTicketView({ ticketId, onBack }) {
   const [ticket, setTicket] = useState(null);
   const [venueSettings, setVenueSettings] = useState(DEFAULT_VENUE_SETTINGS);
+  const [venueName, setVenueName] = useState('');
   const [loading, setLoading] = useState(true);
   
   const [showRequestModal, setShowRequestModal] = useState(false);
@@ -1508,6 +1580,7 @@ function GuestTicketView({ ticketId, onBack }) {
         const data = snapshot.val();
         setTicket(data);
         get(ref(db, `venues/${data.venueId}/settings`)).then(snap => { if (snap.exists()) setVenueSettings(snap.val()); });
+        get(ref(db, `venues/${data.venueId}/name`)).then(snap => { if (snap.exists()) setVenueName(snap.val()); });
         if (data.status === 'retrieved' && !data.tippedAmount && data.wantsWash !== 'processing') setShowTipModal(true);
       }
       setLoading(false);
@@ -1557,7 +1630,7 @@ const effectiveWashPrice = ticket.isVipMember ? Math.round(baseWashPrice * 0.5) 
       <div className="app-container center-wrapper">
         <div className="vibrant-card animate-slide-up">
           <div style={{background: 'var(--draft-purple)', padding: '24px', margin: '-32px -32px 32px -32px', color: 'white'}}>
-            <h2 style={{margin: 0, fontSize: '1.5rem', fontWeight: 800}}>SKY VALET</h2>
+            <h2 style={{margin: 0, fontSize: '1.5rem', fontWeight: 800}}>{venueName || 'SKY VALET'}</h2>
           </div>
           <h3 style={{fontSize: '1.5rem', fontWeight: 700, marginBottom: '16px'}}>Securing your vehicle...</h3>
           <p style={{color: 'var(--text-muted)', marginBottom: '32px', fontWeight: 500}}>Your valet is currently logging your vehicle details and parking it safely. This screen will update automatically.</p>
@@ -1582,7 +1655,7 @@ const effectiveWashPrice = ticket.isVipMember ? Math.round(baseWashPrice * 0.5) 
               ← Back to Garage
             </button>
           )}
-          <h2 style={{margin: 0, fontSize: '1.5rem', fontWeight: 800}}>SKY VALET</h2>
+          <h2 style={{margin: 0, fontSize: '1.5rem', fontWeight: 800}}>{venueName || 'SKY VALET'}</h2>
           <p style={{margin: '4px 0 0 0', opacity: 0.9, fontSize: '0.9rem', fontWeight: 500}}>Digital Parking Pass</p>
         </div>
 
@@ -1700,7 +1773,7 @@ const effectiveWashPrice = ticket.isVipMember ? Math.round(baseWashPrice * 0.5) 
 // ------------------------------------------------------------------
 // SUPER ADMIN DASHBOARD (DEVELOPER SAAS PORTAL)
 // ------------------------------------------------------------------
-function DeveloperView() {
+function DeveloperView({ userProfile }) {
   const [activeTab, setActiveTab] = useState('venues');
   const [allVenues, setAllVenues] = useState([]);
   const [allUsers, setAllUsers] = useState([]);
@@ -1904,7 +1977,12 @@ function DeveloperView() {
     <div className="app-container" style={{backgroundColor: '#0f172a'}}>
       <div className="dashboard-wrapper">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px', flexWrap: 'wrap', gap: '16px' }}>
-          <h1 className="heading-dashboard" style={{color: 'white'}}>SaaS Control Room</h1>
+          <div>
+       <span style={{ color: '#34d399', fontWeight: 800, fontSize: '0.8rem', letterSpacing: '1.2px', textTransform: 'uppercase', display: 'block' }}>
+         Sky Valet HQ • {userProfile?.email || auth.currentUser?.email || 'Super Admin'}
+       </span>
+       <h1 className="heading-dashboard" style={{color: 'white'}}>SaaS Control Room</h1>
+     </div>
           <button onClick={() => signOut(auth)} className="btn-outline" style={{fontSize: '0.85rem', padding: '8px 16px', background: 'transparent', color: 'white', borderColor: 'rgba(255,255,255,0.2)', boxShadow: 'none'}}>Logout</button>
         </div>
 
@@ -2330,7 +2408,7 @@ function DeveloperView() {
 // ------------------------------------------------------------------
 // WASH BAY STAFF DASHBOARD (Exclusive)
 // ------------------------------------------------------------------
-function WashBayView({ venueId }) {
+function WashBayView({ venueId, venueName, userProfile }) {
   const [tickets, setTickets] = useState([]);
 
   useEffect(() => {
@@ -2356,7 +2434,12 @@ function WashBayView({ venueId }) {
     <div className="app-container">
       <div className="dashboard-wrapper">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px', flexWrap: 'wrap', gap: '16px' }}>
-          <h1 className="heading-dashboard" style={{color: 'var(--accent-blue)'}}>Wash Bay Operations</h1>
+        <div>
+       <span style={{ color: 'var(--accent-blue)', fontWeight: 800, fontSize: '0.8rem', letterSpacing: '1.2px', textTransform: 'uppercase', display: 'block' }}>
+         Wash Bay Operations • {userProfile?.name || userProfile?.email || auth.currentUser?.email || 'Wash Team'}
+       </span>
+       <h1 className="heading-dashboard" style={{color: 'var(--accent-blue)'}}>{venueName || venueId}</h1>
+     </div>
           <button onClick={() => signOut(auth)} className="btn-outline" style={{fontSize: '0.85rem', padding: '8px 16px'}}>Logout</button>
         </div>
 
@@ -2398,7 +2481,7 @@ function WashBayView({ venueId }) {
 // ------------------------------------------------------------------
 // VALET DISPATCHER DASHBOARD (With Working VIP Pass Scanner)
 // ------------------------------------------------------------------
-function ValetDashboardView({ parkingMap, venueId }) {
+function ValetDashboardView({ parkingMap, venueId, venueName, userProfile }) {
   const [tickets, setTickets] = useState([]);
   const activeTicketsRef = useRef([]);
   const [showScannerModal, setShowScannerModal] = useState(false);
@@ -2638,7 +2721,12 @@ function ValetDashboardView({ parkingMap, venueId }) {
       <div className="dashboard-wrapper">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px', flexWrap: 'wrap', gap: '16px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '24px' }}>
-            <h1 className="heading-dashboard">Dispatcher</h1>
+            <div>
+         <span style={{ color: 'var(--accent-green)', fontWeight: 800, fontSize: '0.8rem', letterSpacing: '1.2px', textTransform: 'uppercase', display: 'block' }}>
+           Valet Dispatcher • {userProfile?.name || userProfile?.email || auth.currentUser?.email || 'Staff'}
+         </span>
+         <h1 className="heading-dashboard">{venueName || venueId}</h1>
+       </div>
             <button onClick={() => signOut(auth)} className="btn-outline" style={{fontSize: '0.85rem', padding: '8px 16px', boxShadow: 'none', width: 'auto'}}>Logout</button>
           </div>
           <div style={{display: 'flex', gap: '12px', flexWrap: 'wrap'}}>
@@ -2797,7 +2885,7 @@ function ValetDashboardView({ parkingMap, venueId }) {
 // ------------------------------------------------------------------
 // MASTER ADMIN DASHBOARD (For Hotel Managers)
 // ------------------------------------------------------------------
-function MasterAdminView({ parkingMap, venueId }) {
+function MasterAdminView({ parkingMap, venueId, venueName, userProfile }) {
   const [history, setHistory] = useState([]);
   const [parkedCars, setParkedCars] = useState([]);
   const [activeTab, setActiveTab] = useState('operations');
@@ -2950,7 +3038,12 @@ function MasterAdminView({ parkingMap, venueId }) {
       <div className="dashboard-wrapper">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '32px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '24px' }}>
-            <h1 className="heading-dashboard">Management Overview</h1>
+            <div>
+         <span style={{ color: 'var(--accent-green)', fontWeight: 800, fontSize: '0.8rem', letterSpacing: '1.2px', textTransform: 'uppercase', display: 'block' }}>
+           Management Overview • {userProfile?.name || userProfile?.email || auth.currentUser?.email || 'Admin'}
+         </span>
+         <h1 className="heading-dashboard">{venueName || venueId}</h1>
+       </div>
             <button onClick={() => signOut(auth)} className="btn-outline" style={{fontSize: '0.85rem', padding: '8px 16px', boxShadow: 'none', width: 'auto'}}>Logout</button>
           </div>
           <button onClick={() => setDraftToEdit({ id: 'new' })} className="btn-green" style={{width: 'auto', padding: '12px 32px'}}>+ Add Vehicle</button>
@@ -3136,7 +3229,7 @@ function MasterAdminView({ parkingMap, venueId }) {
           }
         />
       )}
-      
+
       {qrModalTicket && (
         <div className="modal-overlay">
           <div className="vibrant-card animate-scale-in" style={{width: '90%'}}>
@@ -3166,6 +3259,7 @@ function App() {
   const [activeTicketOverlay, setActiveTicketOverlay] = useState(null);
   const [authScreenMode, setAuthScreenMode] = useState(null); // null = show Landing Page
   const [globalParkingMap, setGlobalParkingMap] = useState([]);
+  const [globalVenueName, setGlobalVenueName] = useState('');
 
   const searchParams = new URLSearchParams(window.location.search);
   const requestedTicketId = searchParams.get('ticket');
@@ -3225,7 +3319,12 @@ function App() {
         setGlobalParkingMap(DEFAULT_PARKING_MAP);
       }
     });
-    return () => unsubscribeMap();
+
+    const unsubscribeVenueName = onValue(ref(db, `venues/${userVenueId}/name`), (snapshot) => {
+      setGlobalVenueName(snapshot.exists() ? snapshot.val() : userVenueId);
+    });
+
+    return () => { unsubscribeMap(); unsubscribeVenueName(); };
   }, [userVenueId, userRole]);
 
   // Trap browser Back-Swipe / Back Button so it navigates inside the app instead of exiting the site
@@ -3283,13 +3382,13 @@ function App() {
       />
     );
   } else if (userRole === "developer") {
-    activeScreen = <DeveloperView />;
+    activeScreen = <DeveloperView userProfile={userProfile} />;
   } else if (userRole === "master_admin") {
-    activeScreen = <MasterAdminView parkingMap={globalParkingMap} venueId={userVenueId} />;
+    activeScreen = <MasterAdminView parkingMap={globalParkingMap} venueId={userVenueId} venueName={globalVenueName} userProfile={userProfile} />;
   } else if (userRole === "wash_team") {
-    activeScreen = <WashBayView venueId={userVenueId} />;
+    activeScreen = <WashBayView venueId={userVenueId} venueName={globalVenueName} userProfile={userProfile} />;
   } else {
-    activeScreen = <ValetDashboardView parkingMap={globalParkingMap} venueId={userVenueId} />;
+    activeScreen = <ValetDashboardView parkingMap={globalParkingMap} venueId={userVenueId} venueName={globalVenueName} userProfile={userProfile} />;
   }
 
   return (
