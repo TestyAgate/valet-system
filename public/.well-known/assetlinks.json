@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.valet_system_ecru.twa",
+        "sha256_cert_fingerprints": ["0F:87:80:D5:47:2A:BE:06:5B:B7:ED:65:4D:40:40:3B:7C:F4:EA:4E:15:1B:96:28:15:02:C0:D5:17:A3:1E:2C"]
+      }
+    }]
