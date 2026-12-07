@@ -1239,7 +1239,7 @@ function CustomerGarageView({ userProfile, uid, onOpenLiveTicket }) {
 // ------------------------------------------------------------------
 // LOG ARRIVAL MODAL (Edit / Create / Pre-filled from VIP Scan)
 // ------------------------------------------------------------------
-function LogArrivalModal({ onClose, venueId, parkingMap, occupiedSpots, knownPlates, editingTicket = null, prefillVipData = null }) {
+function LogArrivalModal({ onClose, venueId, parkingMap, occupiedSpots, knownPlates, editingTicket = null, prefillVipData = null, lockDetails = false }) {
   const [newlyCreatedTicket, setNewlyCreatedTicket] = useState(null);
   const [isMapOpen, setIsMapOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -1275,7 +1275,12 @@ const [formData, setFormData] = useState({ make: '', model: '', color: '', plate
     e.preventDefault();
     setErrorMsg('');
 
-    if (!formData.plate || !formData.make || !formData.color || !formData.spot || !formData.countryCode || !formData.phone) {
+    if (lockDetails) {
+      if (!formData.spot) {
+        setErrorMsg('⚠️ Please select a parking spot.');
+        return;
+      }
+    } else if (!formData.plate || !formData.make || !formData.color || !formData.spot || !formData.countryCode || !formData.phone) {
       setErrorMsg('⚠️ Please fill in all details and select a parking spot.');
       return;
     }
@@ -1304,14 +1309,21 @@ const [formData, setFormData] = useState({ make: '', model: '', color: '', plate
     const fullPhone = `${formData.countryCode} ${formData.phone}`.trim();
     
     if (editingTicket) {
-      await update(ref(db, `tickets/${editingTicket.id}`), {
-        guestPhone: fullPhone,
-        customerId: formData.customerId || null,
-        vehicle: { make: formData.make, model: formData.model, color: formData.color, licensePlate: normalizedPlate },
-        parkingSpot: formData.spot,
-        status: editingTicket.status === "draft" ? "parked" : editingTicket.status, 
-        "timestamps/parkedAt": editingTicket.status === "draft" ? Date.now() : (editingTicket.timestamps?.parkedAt || Date.now())
-      });
+      if (lockDetails) {
+        // Registered car: valet can only update the parking spot
+        await update(ref(db, `tickets/${editingTicket.id}`), {
+          parkingSpot: formData.spot
+        });
+      } else {
+        await update(ref(db, `tickets/${editingTicket.id}`), {
+          guestPhone: fullPhone,
+          customerId: formData.customerId || null,
+          vehicle: { make: formData.make, model: formData.model, color: formData.color, licensePlate: normalizedPlate },
+          parkingSpot: formData.spot,
+          status: editingTicket.status === "draft" ? "parked" : editingTicket.status, 
+          "timestamps/parkedAt": editingTicket.status === "draft" ? Date.now() : (editingTicket.timestamps?.parkedAt || Date.now())
+        });
+      }
       onClose();
     } else {
       const ticketId = `ticket_${Date.now()}`;
@@ -1386,7 +1398,7 @@ const [formData, setFormData] = useState({ make: '', model: '', color: '', plate
           <form onSubmit={handleSubmit} className="animate-slide-up">
             <h2 className="heading-brand" style={{color: 'var(--text-main)', fontSize: '1.5rem', marginBottom: '16px'}}>
               {editingTicket && editingTicket.id !== 'new'
-                ? 'EDIT DETAILS'
+                ? (lockDetails ? 'CHANGE PARKING SPOT' : 'EDIT DETAILS')
                 : prefillVipData
                 ? (prefillVipData.isVipMember ? '👑 VIP PASS SCANNED' : '⚡ GUEST PASS SCANNED')
                 : 'LOG ARRIVAL'}
@@ -1406,28 +1418,63 @@ const [formData, setFormData] = useState({ make: '', model: '', color: '', plate
 
             {errorMsg && <div style={{background: '#fef2f2', color: 'var(--danger-red)', padding: '12px', borderRadius: '10px', marginBottom: '16px', fontSize: '0.9rem', fontWeight: 600, border: '1.5px solid #fecaca'}}>{errorMsg}</div>}
 
-            <input placeholder="License Plate (Auto-fills if known)" className="vibrant-input" style={{marginBottom: '12px', textTransform: 'uppercase', borderColor: 'var(--warning-yellow)', fontWeight: 700}} value={formData.plate} onChange={e => setFormData({...formData, plate: e.target.value})} onBlur={handlePlateBlur} autoComplete="off" />
+            {lockDetails ? (
+              <>
+                <div style={{ background: '#f8fafc', border: '1.5px solid var(--card-border)', borderRadius: '14px', padding: '16px', marginBottom: '16px', textAlign: 'left' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '8px' }}>
+                    <span className="plate-pill" style={{ fontSize: '0.95rem', padding: '4px 10px' }}>{formData.plate}</span>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>🔒 Verified Details</span>
+                  </div>
+                  <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-main)' }}>
+                    {formData.make} {formData.model}
+                  </div>
+                  <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-muted)', marginTop: '4px' }}>
+                    {formData.color} • {formData.countryCode} {formData.phone}
+                  </div>
+                </div>
 
-            <div style={{display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px'}}>
-              <Autocomplete options={availableMakes} value={formData.make} onChange={(val) => setFormData({...formData, make: val, model: ''})} placeholder="Make" isObject={false} />
-              <Autocomplete options={availableModels} value={formData.model} onChange={(val) => setFormData({...formData, model: val})} placeholder="Model" isObject={false} />
-            </div>
-            
-            <div style={{display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px'}}>
-              <input placeholder="Color" className="vibrant-input" style={{marginBottom: '12px'}} value={formData.color} onChange={e => setFormData({...formData, color: e.target.value})} autoComplete="off" />
-              <input readOnly placeholder="Select Spot" className="vibrant-input" 
-                style={{marginBottom: '12px', textAlign: 'center', color: formData.spot ? 'var(--accent-green)' : 'var(--danger-red)', fontWeight: '700', cursor: 'pointer', border: formData.spot ? '1.5px solid var(--accent-green)' : '1.5px dashed var(--danger-red)'}} 
-                value={formData.spot || "Select Spot"} onClick={() => setIsMapOpen(true)} />
-            </div>
-            
-            <div style={{display: 'grid', gridTemplateColumns: '110px 1fr', gap: '12px', alignItems: 'start', marginBottom: '8px'}}>
-              <Autocomplete options={COUNTRY_CODES} value={formData.countryCode} onChange={(val) => setFormData({...formData, countryCode: val})} placeholder="Code (+)" isObject={true} />
-              <input type="tel" placeholder="Guest Phone" className="vibrant-input" style={{marginBottom: '12px'}} value={formData.phone} onChange={e => setFormData({...formData, phone: e.target.value})} autoComplete="off" />
-            </div>
+                <input
+                  readOnly
+                  placeholder="Tap to Select Parking Spot"
+                  className="vibrant-input"
+                  style={{
+                    marginBottom: '20px', textAlign: 'center', fontSize: '1rem', fontWeight: '800', cursor: 'pointer',
+                    color: formData.spot ? 'var(--accent-green)' : 'var(--danger-red)',
+                    border: formData.spot ? '2px solid var(--accent-green)' : '2px dashed var(--danger-red)',
+                    background: formData.spot ? '#ecfdf5' : '#fef2f2'
+                  }}
+                  value={formData.spot ? `Spot: ${formData.spot} (Tap to Change)` : 'Tap to Select Spot'}
+                  onClick={() => setIsMapOpen(true)}
+                />
+              </>
+            ) : (
+              <>
+                <input placeholder="License Plate (Auto-fills if known)" className="vibrant-input" style={{marginBottom: '12px', textTransform: 'uppercase', borderColor: 'var(--warning-yellow)', fontWeight: 700}} value={formData.plate} onChange={e => setFormData({...formData, plate: e.target.value})} onBlur={handlePlateBlur} autoComplete="off" />
+
+                <div style={{display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px'}}>
+                  <Autocomplete options={availableMakes} value={formData.make} onChange={(val) => setFormData({...formData, make: val, model: ''})} placeholder="Make" isObject={false} />
+                  <Autocomplete options={availableModels} value={formData.model} onChange={(val) => setFormData({...formData, model: val})} placeholder="Model" isObject={false} />
+                </div>
+                
+                <div style={{display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px'}}>
+                  <input placeholder="Color" className="vibrant-input" style={{marginBottom: '12px'}} value={formData.color} onChange={e => setFormData({...formData, color: e.target.value})} autoComplete="off" />
+                  <input readOnly placeholder="Select Spot" className="vibrant-input" 
+                    style={{marginBottom: '12px', textAlign: 'center', color: formData.spot ? 'var(--accent-green)' : 'var(--danger-red)', fontWeight: '700', cursor: 'pointer', border: formData.spot ? '1.5px solid var(--accent-green)' : '1.5px dashed var(--danger-red)'}} 
+                    value={formData.spot || "Select Spot"} onClick={() => setIsMapOpen(true)} />
+                </div>
+                
+                <div style={{display: 'grid', gridTemplateColumns: '110px 1fr', gap: '12px', alignItems: 'start', marginBottom: '8px'}}>
+                  <Autocomplete options={COUNTRY_CODES} value={formData.countryCode} onChange={(val) => setFormData({...formData, countryCode: val})} placeholder="Code (+)" isObject={true} />
+                  <input type="tel" placeholder="Guest Phone" className="vibrant-input" style={{marginBottom: '12px'}} value={formData.phone} onChange={e => setFormData({...formData, phone: e.target.value})} autoComplete="off" />
+                </div>
+              </>
+            )}
 
             <div style={{display: 'flex', gap: '12px'}}>
               <button type="submit" className="btn-green" style={{flex: 2}}>
-                {editingTicket && editingTicket.id !== 'new' ? 'Save Update' : (prefillVipData || formData.customerId) ? 'Park Vehicle' : 'Generate Ticket'}
+                {editingTicket && editingTicket.id !== 'new'
+                  ? (lockDetails ? 'Update Spot' : 'Save Update')
+                  : (prefillVipData || formData.customerId) ? 'Park Vehicle' : 'Generate Ticket'}
               </button>
               <button type="button" onClick={onClose} className="btn-outline" style={{flex: 1}}>Cancel</button>
             </div>
@@ -2690,6 +2737,13 @@ function ValetDashboardView({ parkingMap, venueId }) {
           knownPlates={knownPlates}
           editingTicket={draftToEdit}
           prefillVipData={scannedVipPrefill}
+          lockDetails={Boolean(
+            scannedVipPrefill ||
+            draftToEdit?.customerId ||
+            registeredVipCars.some(
+              c => c.licensePlate && c.licensePlate.toUpperCase() === draftToEdit?.vehicle?.licensePlate?.toUpperCase()
+            )
+          )}
         />
       )}
 
