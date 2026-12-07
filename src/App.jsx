@@ -2353,6 +2353,7 @@ function WashBayView({ venueId }) {
 // ------------------------------------------------------------------
 function ValetDashboardView({ parkingMap, venueId }) {
   const [tickets, setTickets] = useState([]);
+  const activeTicketsRef = useRef([]);
   const [showScannerModal, setShowScannerModal] = useState(false);
   const [scanInputCode, setScanInputCode] = useState('');
   const [scanError, setScanError] = useState('');
@@ -2402,6 +2403,7 @@ function ValetDashboardView({ parkingMap, venueId }) {
       if (snapshot.exists()) {
         const data = snapshot.val();
         const all = Object.keys(data).map(key => ({ id: key, ...data[key] }));
+        activeTicketsRef.current = all.filter(t => t.status !== "retrieved");
         setTickets(all.filter(t => t.venueId === venueId && t.status !== "retrieved"));
         
         const memory = {};
@@ -2411,7 +2413,10 @@ function ValetDashboardView({ parkingMap, venueId }) {
           }
         });
         setKnownPlates(memory);
-      } else { setTickets([]); }
+      } else {
+        activeTicketsRef.current = [];
+        setTickets([]);
+      }
     });
 
     // Load registered customer vehicles and strip "VIP-" unless they have an active subscription
@@ -2449,20 +2454,24 @@ function ValetDashboardView({ parkingMap, venueId }) {
   const matchScannedCode = (rawText) => {
     const query = String(rawText || '').trim().toUpperCase();
     if (!query) return false;
-    const digitsOnly = query.replace(/\D/g, '');
+    const cleanQuery = query.replace(/\s+/g, '');
 
-    const match = registeredVipCars.find(c =>
-      (c.vipCode && c.vipCode.toUpperCase() === query) ||
-      (c.rawCode && digitsOnly && c.rawCode === digitsOnly) ||
-      (c.licensePlate && c.licensePlate.toUpperCase() === query)
-    );
+    const match =
+      registeredVipCars.find(c =>
+        (c.vipCode && c.vipCode.toUpperCase() === query) ||
+        (c.rawCode && c.rawCode === cleanQuery)
+      ) ||
+      registeredVipCars.find(c =>
+        c.licensePlate && c.licensePlate.replace(/\s+/g, '').toUpperCase() === cleanQuery
+      );
 
     if (match) {
-      const alreadyParked = tickets.find(
-        t => t.vehicle?.licensePlate && t.vehicle.licensePlate.toUpperCase() === match.licensePlate.toUpperCase()
+      const targetPlate = (match.licensePlate || '').replace(/\s+/g, '').toUpperCase();
+      const alreadyParked = activeTicketsRef.current.find(
+        t => t.vehicle?.licensePlate && t.vehicle.licensePlate.replace(/\s+/g, '').toUpperCase() === targetPlate
       );
       if (alreadyParked) {
-        setScanError(`⚠️ ${match.make} (${match.licensePlate}) is already parked in ${alreadyParked.parkingSpot || 'Draft'}!`);
+        setScanError(`⚠️ ${match.make} (${match.licensePlate}) is already parked (${alreadyParked.parkingSpot || 'Draft'})!`);
         return true;
       }
 
@@ -2722,43 +2731,6 @@ function ValetDashboardView({ parkingMap, venueId }) {
               />
               <button type="submit" className="btn-green" style={{ width: 'auto', padding: '0 20px' }}>Load</button>
             </form>
-
-            {registeredVipCars.map((c, idx) => {
-                  const activeTicket = tickets.find(
-                    t => t.vehicle?.licensePlate && t.vehicle.licensePlate.toUpperCase() === c.licensePlate?.toUpperCase()
-                  );
-                  return (
-                    <div
-                      key={idx}
-                      onClick={() => {
-                        if (activeTicket) {
-                          setScanError(`⚠️ ${c.make} (${c.licensePlate}) is already parked in ${activeTicket.parkingSpot || 'Draft'}!`);
-                          return;
-                        }
-                        setShowScannerModal(false);
-                        setScannedVipPrefill(c);
-                      }}
-                      style={{
-                        padding: '8px 10px', borderRadius: '8px',
-                        cursor: activeTicket ? 'not-allowed' : 'pointer',
-                        opacity: activeTicket ? 0.55 : 1,
-                        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                        fontWeight: 700, fontSize: '0.9rem', borderBottom: '1px solid #e2e8f0'
-                      }}
-                    >
-                      <span>{c.make} {c.model} ({c.licensePlate})</span>
-                      {activeTicket ? (
-                        <span style={{ color: 'var(--danger-red)', fontSize: '0.8rem', fontWeight: 800 }}>
-                          Parked ({activeTicket.parkingSpot || 'Draft'})
-                        </span>
-                      ) : (
-                        <span style={{ color: c.isVipMember ? '#f59e0b' : 'var(--accent-green)', fontFamily: 'monospace', fontWeight: 800 }}>
-                          {c.isVipMember ? `👑 ${c.vipCode}` : c.rawCode}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
 
             <button onClick={() => setShowScannerModal(false)} className="btn-outline" style={{width: '100%', padding: '14px'}}>Close Scanner</button>
           </div>
