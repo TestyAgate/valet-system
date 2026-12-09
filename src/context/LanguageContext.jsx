@@ -1,0 +1,78 @@
+import { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import { LANGUAGES, TRANSLATIONS } from '../i18n/translations';
+import { EXTRA_TRANSLATIONS } from '../i18n/extraTranslations';
+
+const LanguageContext = createContext(null);
+
+const STORAGE_KEY = 'sky_valet_lang';
+
+const getInitialLanguage = () => {
+  if (typeof window === 'undefined') return 'en';
+  const saved = localStorage.getItem(STORAGE_KEY);
+  if (saved && TRANSLATIONS[saved]) return saved;
+
+  const browserLang = (navigator.language || 'en').slice(0, 2).toLowerCase();
+  if (TRANSLATIONS[browserLang]) return browserLang;
+  return 'en';
+};
+
+export function LanguageProvider({ children }) {
+  const [lang, setLangState] = useState(getInitialLanguage);
+
+  const currentLanguage = useMemo(
+    () => LANGUAGES.find((l) => l.code === lang) || LANGUAGES[0],
+    [lang]
+  );
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, lang);
+    document.documentElement.lang = lang;
+    document.documentElement.dir = currentLanguage.dir;
+  }, [lang, currentLanguage.dir]);
+
+  const setLang = (code) => {
+    if (TRANSLATIONS[code]) {
+      setLangState(code);
+    }
+  };
+
+  const t = (key, vars = {}) => {
+    let text =
+      (TRANSLATIONS[lang] && TRANSLATIONS[lang][key]) ||
+      (EXTRA_TRANSLATIONS[lang] && EXTRA_TRANSLATIONS[lang][key]) ||
+      TRANSLATIONS.en[key] ||
+      EXTRA_TRANSLATIONS.en[key] ||
+      key;
+    Object.keys(vars).forEach((varKey) => {
+      text = text.replace(`{${varKey}}`, vars[varKey]);
+    });
+    return text;
+  };
+
+  const value = useMemo(
+    () => ({
+      lang,
+      setLang,
+      t,
+      dir: currentLanguage.dir,
+      isRtl: currentLanguage.dir === 'rtl',
+      currentLanguage,
+      languages: LANGUAGES
+    }),
+    [lang, currentLanguage]
+  );
+
+  return (
+    <LanguageContext.Provider value={value}>
+      {children}
+    </LanguageContext.Provider>
+  );
+}
+
+export function useLanguage() {
+  const ctx = useContext(LanguageContext);
+  if (!ctx) {
+    throw new Error('useLanguage must be used inside a LanguageProvider');
+  }
+  return ctx;
+}

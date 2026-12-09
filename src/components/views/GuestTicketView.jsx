@@ -1,0 +1,272 @@
+import { useState, useEffect, useRef } from 'react';
+import { db } from '../../firebase';
+import { ref, onValue, update, get } from 'firebase/database';
+import { DEFAULT_VENUE_SETTINGS } from '../../config/valetConfig';
+import { triggerPushNotification } from '../../utils/notifications';
+import { useLanguage } from '../../context/LanguageContext';
+import { ApplePayLogo, GooglePayLogo } from '../common/PaymentLogos';
+import LanguageSwitcher from '../common/LanguageSwitcher';
+
+export default function GuestTicketView({ ticketId, onBack }) {
+  const { t, isRtl } = useLanguage();
+  const [ticket, setTicket] = useState(null);
+  const prevStatusRef = useRef({ status: null, wash: null });
+  const [venueSettings, setVenueSettings] = useState(DEFAULT_VENUE_SETTINGS);
+  const [venueName, setVenueName] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  const [showRequestModal, setShowRequestModal] = useState(false);
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [showTipModal, setShowTipModal] = useState(false);
+  const [requestDetails, setRequestDetails] = useState({ location: 'Main Entrance' });
+
+  const [customTipAmount, setCustomTipAmount] = useState('');
+  const [tipStep, setTipStep] = useState(1);
+  const [selectedTip, setSelectedTip] = useState(0);
+
+  useEffect(() => {
+    const unsubscribeTicket = onValue(ref(db, `tickets/${ticketId}`), (snapshot) => {
+      if (snapshot.exists()) {
+        const data = snapshot.val();
+        setTicket(data);
+        get(ref(db, `venues/${data.venueId}/settings`)).then(snap => { if (snap.exists()) setVenueSettings(snap.val()); });
+        get(ref(db, `venues/${data.venueId}/name`)).then(snap => { if (snap.exists()) setVenueName(snap.val()); });
+        if (data.status === 'retrieved' && !data.tippedAmount && data.wantsWash !== 'processing') setShowTipModal(true);
+
+        const prev = prevStatusRef.current;
+        if (prev.status !== null) {
+          if (data.status !== prev.status) {
+            if (data.status === 'incoming') {
+              triggerPushNotification('🏃 Car On The Way!', `Your valet is bringing your ${data.vehicle?.make || 'vehicle'} to ${data.returnLocation || 'the entrance'}.`);
+            } else if (data.status === 'ready') {
+              triggerPushNotification('🟢 Car Ready at Door!', `Your ${data.vehicle?.make || 'vehicle'} is waiting at ${data.returnLocation || 'the entrance'}!`);
+            } else if (data.status === 'retrieved') {
+              triggerPushNotification('🔑 Vehicle Delivered', 'Thank you for visiting! You can leave a tip anytime.');
+            }
+          }
+          if (data.washStatus !== prev.wash) {
+            if (data.washStatus === 'washing') {
+              triggerPushNotification('🫧 Car Wash Started', `Your ${data.vehicle?.make || 'vehicle'} is now in the wash bay.`);
+            } else if (data.washStatus === 'completed') {
+              triggerPushNotification('✨ Car Wash Complete!', `Your ${data.vehicle?.make || 'vehicle'} is spotless and ready.`);
+            }
+          }
+        }
+        prevStatusRef.current = { status: data.status, wash: data.washStatus };
+      }
+      setLoading(false);
+    });
+    return () => unsubscribeTicket();
+  }, [ticketId]);
+
+  const handleWashCheckout = async (method) => {
+    const transaction = { date: Date.now(), last4: Math.floor(1000 + Math.random() * 9000), status: 'Done', method: method, amount: effectiveWashPrice };
+    await update(ref(db, `tickets/${ticketId}`), { wantsWash: true, washPaid: true, washStatus: 'queued', "timestamps/washRequestedAt": Date.now(), washTransaction: transaction });
+    setShowPaymentModal(false);
+  };
+
+  const submitVehicleRequest = async () => {
+    const handoverPin = ticket?.handoverPin || String(Math.floor(1000 + Math.random() * 9000));
+    await update(ref(db, `tickets/${ticketId}`), {
+      status: "requested",
+      returnLocation: requestDetails.location,
+      handoverPin,
+      "timestamps/requestedAt": Date.now()
+    });
+    setShowRequestModal(false);
+  };
+
+  const proceedToTipPayment = (amount) => {
+    setSelectedTip(amount);
+    setTipStep(2);
+  };
+
+  const submitTip = async (method) => {
+    const transaction = { date: Date.now(), last4: Math.floor(1000 + Math.random() * 9000), status: 'Done', method: method, amount: selectedTip };
+    await update(ref(db, `tickets/${ticketId}`), { tippedAmount: selectedTip, tipTransaction: transaction });
+    setShowTipModal(false);
+  };
+
+  const backArrow = isRtl ? '→' : '←';
+
+  if (loading) return <div className="app-container center-wrapper"><div className="animate-pulse" style={{ color: 'var(--accent-green)', letterSpacing: '2px', fontWeight: 800 }}>{t('loadingTicket')}</div></div>;
+  if (!ticket) return (
+    <div className="app-container center-wrapper">
+      <div className="vibrant-card animate-scale-in">
+        <h3 style={{ marginTop: 0 }}>{t('ticketNotFound')}</h3>
+        <p style={{ color: 'var(--text-muted)' }}>{t('ticketNotFoundDesc')}</p>
+        {onBack && <button onClick={onBack} className="btn-outline" style={{ width: '100%', marginTop: '16px' }}>{backArrow} {t('returnBtn')}</button>}
+      </div>
+    </div>
+  );
+
+  const { vehicle, status, parkedByPhone, parkedByName, wantsWash, washStatus } = ticket;
+  const baseWashPrice = venueSettings.carWashPrice || 25;
+  const effectiveWashPrice = ticket.isVipMember ? Math.round(baseWashPrice * 0.5) : baseWashPrice;
+
+  if (status === 'draft') {
+    return (
+      <div className="app-container center-wrapper">
+        <div className="vibrant-card animate-slide-up">
+          <div style={{ background: 'var(--draft-purple)', padding: '24px', margin: '-32px -32px 32px -32px', color: 'white' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '8px' }}>
+              <LanguageSwitcher darkSurface={true} />
+            </div>
+            <h2 style={{ margin: 0, fontSize: '1.5rem', fontWeight: 800 }}>{venueName || 'SKY VALET'}</h2>
+          </div>
+          <h3 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '16px' }}>{t('securingVehicle')}</h3>
+          <p style={{ color: 'var(--text-muted)', marginBottom: '32px', fontWeight: 500 }}>{t('securingVehicleDesc')}</p>
+          <div style={{ display: 'flex', justifyContent: 'center' }}><div style={{ width: '40px', height: '40px', border: '4px solid #e2e8f0', borderTopColor: 'var(--draft-purple)', borderRadius: '50%', animation: 'spin 1s linear infinite' }} /></div>
+          <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
+          {onBack && <button onClick={onBack} className="btn-outline" style={{ width: '100%', marginTop: '24px' }}>{backArrow} {t('back')}</button>}
+        </div>
+      </div>
+    );
+  }
+
+  const parkedTimeMs = Date.now() - (ticket.timestamps?.parkedAt || Date.now());
+  const hoursParked = Math.floor(parkedTimeMs / (1000 * 60 * 60));
+  const minsParked = Math.floor((parkedTimeMs % (1000 * 60 * 60)) / (1000 * 60));
+
+  return (
+    <div className="app-container center-wrapper">
+      <div className="vibrant-card animate-slide-up" style={{ padding: '24px' }}>
+        <div style={{ background: 'var(--accent-green)', padding: '20px 24px 24px 24px', margin: '-24px -24px 24px -24px', color: 'white', boxShadow: 'var(--shadow-sm)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', gap: '8px' }}>
+            {onBack ? (
+              <button onClick={onBack} style={{ background: 'rgba(255,255,255,0.2)', border: 'none', color: 'white', padding: '6px 12px', borderRadius: '8px', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font-ui)' }}>
+                {backArrow} {t('backToGarage')}
+              </button>
+            ) : <div />}
+            <LanguageSwitcher darkSurface={true} />
+          </div>
+          <h2 style={{ margin: 0, fontSize: '1.5rem', fontWeight: 800 }}>{venueName || 'SKY VALET'}</h2>
+          <p style={{ margin: '4px 0 0 0', opacity: 0.9, fontSize: '0.9rem', fontWeight: 500 }}>{t('digitalParkingPass')}</p>
+        </div>
+
+        <h3 style={{ fontSize: '1.75rem', fontWeight: 800, margin: '0 0 4px 0' }}>{vehicle?.make || 'Unknown'} {vehicle?.model || ''}</h3>
+        <p style={{ color: 'var(--text-muted)', fontSize: '1.1rem', margin: '0 0 24px 0', fontWeight: 600 }}>{vehicle?.licensePlate || ''} • {vehicle?.color || ''}</p>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '32px' }}>
+          {wantsWash && (
+            <div style={{ background: '#f0f9ff', border: '2px solid #bae6fd', borderRadius: '16px', padding: '20px', boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.02)' }}>
+              <p style={{ margin: '0 0 8px 0', fontSize: '0.85rem', fontWeight: 700, color: 'var(--accent-blue)', textTransform: 'uppercase', letterSpacing: '1px' }}>{t('carWashStatus')}</p>
+              {washStatus === 'queued' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--warning-yellow)', fontWeight: 800 }}>🚗 {t('washInQueue')}</h4>}
+              {washStatus === 'washing' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--accent-blue)', fontWeight: 800 }}>🫧 {t('washingNow')}</h4>}
+              {washStatus === 'completed' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--accent-green)', fontWeight: 800 }}>✨ {t('shiningReady')}</h4>}
+            </div>
+          )}
+
+          {(status === 'requested' || status === 'incoming' || status === 'ready') && ticket.handoverPin && (
+            <div style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', border: '2px solid #10b981', borderRadius: '16px', padding: '18px', color: '#ffffff', boxShadow: 'var(--shadow-md)' }}>
+              <p style={{ margin: '0 0 6px 0', fontSize: '0.78rem', fontWeight: 800, color: '#34d399', textTransform: 'uppercase', letterSpacing: '1.4px' }}>
+                🔐 Secret Anti-Theft Handover PIN
+              </p>
+              <div style={{ fontSize: '2.2rem', fontWeight: 900, fontFamily: 'monospace', letterSpacing: '8px', color: '#ffffff', margin: '4px 0' }}>
+                {ticket.handoverPin}
+              </div>
+              <p style={{ margin: '6px 0 0 0', fontSize: '0.82rem', color: '#cbd5e1', fontWeight: 500 }}>
+                Only share this one-time code with your valet at the door to release your keys.
+              </p>
+            </div>
+          )}
+
+          <div style={{ background: '#f8fafc', border: '2px solid #e2e8f0', borderRadius: '16px', padding: '20px', boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.02)' }}>
+            <p style={{ margin: '0 0 8px 0', fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '1px' }}>{t('valetStatus')}</p>
+            {status === 'parked' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: '#0f172a', fontWeight: 800 }}>{t('safelyParked')}</h4>}
+            {status === 'requested' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--danger-red)', fontWeight: 800 }}>{t('preparingVehicle')}</h4>}
+            {status === 'incoming' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--warning-yellow)', fontWeight: 800 }}>{t('onTheWay')}</h4>}
+            {status === 'ready' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--accent-green)', fontWeight: 800 }}>{t('readyAtDoor')}</h4>}
+            {status === 'retrieved' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: '#0f172a', fontWeight: 800 }}>{t('delivered')}</h4>}
+            {status === 'parked' && <p style={{ margin: '8px 0 0 0', fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 600 }}>{t('parkedFor', { h: hoursParked, m: minsParked })}</p>}
+          </div>
+        </div>
+
+        {status !== 'retrieved' && (
+          <div style={{ textAlign: isRtl ? 'right' : 'left', marginBottom: '32px' }}>
+            <p style={{ margin: '0 0 8px 0', fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+              {t('yourValet')}: <span style={{ color: 'var(--text-main)' }}>{parkedByName || t('teamMember')}</span>
+            </p>
+            <div className="contact-bar">
+              <a href={`https://wa.me/${parkedByPhone?.replace('+', '')}`} className="btn-contact btn-outline" target="_blank" rel="noreferrer">💬 {t('chatWithValet')}</a>
+            </div>
+          </div>
+        )}
+
+        {status === 'parked' && (
+          <div className="animate-scale-in">
+            {!wantsWash && venueSettings.tier === 2 && venueSettings.carWashEnabled && (
+              <button onClick={() => setShowPaymentModal(true)} className="btn-blue" style={{ marginBottom: '16px' }}>
+                🫧 {t('premiumCarWash')} (${effectiveWashPrice})
+              </button>
+            )}
+            <button onClick={() => setShowRequestModal(true)} className="btn-green">{t('requestMyVehicle')}</button>
+          </div>
+        )}
+      </div>
+
+      {showRequestModal && (
+        <div className="modal-overlay">
+          <div className="vibrant-card animate-slide-up">
+            <h3 style={{ fontSize: '1.5rem', fontWeight: 800, margin: '0 0 24px 0' }}>{t('confirmReturnDetails')}</h3>
+            <p style={{ textAlign: isRtl ? 'right' : 'left', fontWeight: 600, marginBottom: '8px' }}>{t('deliverCarTo')}</p>
+            <select className="vibrant-input" style={{ marginBottom: '32px', cursor: 'pointer' }} value={requestDetails.location} onChange={(e) => setRequestDetails({ ...requestDetails, location: e.target.value })}>
+              {(venueSettings.returnLocations || ["Main Entrance"]).map(loc => <option key={loc}>{loc}</option>)}
+            </select>
+            <div style={{ display: 'flex', gap: '12px' }}>
+              <button onClick={submitVehicleRequest} className="btn-green" style={{ flex: 2 }}>{t('confirmRequest')}</button>
+              <button onClick={() => setShowRequestModal(false)} className="btn-outline" style={{ flex: 1 }}>{t('cancel')}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showPaymentModal && (
+        <div className="modal-overlay">
+          <div className="vibrant-card animate-slide-up">
+            <h3 style={{ fontSize: '1.5rem', fontWeight: 800, margin: '0 0 8px 0' }}>{t('completePayment')}</h3>
+            <p style={{ color: 'var(--text-muted)', marginBottom: '24px', fontWeight: 500 }}>{t('premiumWashService')}: <strong>${effectiveWashPrice}.00</strong></p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '24px' }}>
+              <button onClick={() => handleWashCheckout('Apple Pay')} className="btn-apple-pay"><ApplePayLogo /></button>
+              <button onClick={() => handleWashCheckout('Google Pay')} className="btn-google-pay"><GooglePayLogo /></button>
+            </div>
+            <button onClick={() => setShowPaymentModal(false)} className="btn-outline" style={{ width: '100%' }}>{t('cancel')}</button>
+          </div>
+        </div>
+      )}
+
+      {showTipModal && (
+        <div className="modal-overlay">
+          <div className="vibrant-card animate-slide-up">
+            <h3 style={{ fontSize: '1.5rem', fontWeight: 800, margin: '0 0 8px 0' }}>{t('vehicleDelivered')}</h3>
+
+            {tipStep === 1 ? (
+              <div className="animate-scale-in">
+                <p style={{ color: 'var(--text-muted)', marginBottom: '24px', fontWeight: 500 }}>{t('tipPromptDesc')}</p>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', marginBottom: '16px' }}>
+                  <button onClick={() => proceedToTipPayment(2)} className="btn-outline" style={{ padding: '12px', fontSize: '1.1rem' }}>$2</button>
+                  <button onClick={() => proceedToTipPayment(5)} className="btn-outline" style={{ padding: '12px', fontSize: '1.1rem' }}>$5</button>
+                  <button onClick={() => proceedToTipPayment(10)} className="btn-outline" style={{ padding: '12px', fontSize: '1.1rem' }}>$10</button>
+                </div>
+                <div style={{ display: 'flex', gap: '8px', marginBottom: '24px' }}>
+                  <input type="number" placeholder={t('customTip')} className="vibrant-input" style={{ marginBottom: 0, width: '100%' }} value={customTipAmount} onChange={(e) => setCustomTipAmount(e.target.value)} autoComplete="off" />
+                  <button onClick={() => { if (customTipAmount) proceedToTipPayment(Number(customTipAmount)); }} className="btn-green" style={{ width: 'auto', padding: '0 24px' }}>{t('tip')}</button>
+                </div>
+                <button onClick={() => setShowTipModal(false)} className="btn-outline" style={{ width: '100%', border: 'none', background: 'transparent', boxShadow: 'none', color: 'var(--text-muted)' }}>{t('noTipSkip')}</button>
+              </div>
+            ) : (
+              <div className="animate-slide-up">
+                <p style={{ color: 'var(--text-muted)', marginBottom: '24px', fontWeight: 500 }}>{t('gratuityAmount')}: <strong style={{ color: 'var(--accent-green)', fontSize: '1.2rem' }}>${selectedTip}.00</strong></p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '24px' }}>
+                  <button onClick={() => submitTip('Apple Pay')} className="btn-apple-pay"><ApplePayLogo /></button>
+                  <button onClick={() => submitTip('Google Pay')} className="btn-google-pay"><GooglePayLogo /></button>
+                </div>
+                <button onClick={() => setTipStep(1)} className="btn-outline" style={{ width: '100%' }}>{t('back')}</button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

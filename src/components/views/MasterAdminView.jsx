@@ -1,0 +1,368 @@
+import { useState, useEffect } from 'react';
+import { db, auth } from '../../firebase';
+import { ref, onValue, update, set } from 'firebase/database';
+import { signOut } from 'firebase/auth';
+import { DEFAULT_VENUE_SETTINGS, getZonePrefix } from '../../config/valetConfig';
+import CustomConfirmWidget from '../common/CustomConfirmWidget';
+import LogArrivalModal from '../modals/LogArrivalModal';
+
+export default function MasterAdminView({ parkingMap, venueId, venueName, userProfile }) {
+  const [history, setHistory] = useState([]);
+  const [parkedCars, setParkedCars] = useState([]);
+  const [activeTab, setActiveTab] = useState('operations');
+  const [draftToEdit, setDraftToEdit] = useState(null);
+  const [editingMap, setEditingMap] = useState([]);
+  const [qrModalTicket, setQrModalTicket] = useState(null);
+  const [knownPlates, setKnownPlates] = useState({});
+  const [confirmConfig, setConfirmConfig] = useState({ isOpen: false, title: '', message: '', onConfirm: null, isDanger: true });
+
+  const [venueSettings, setVenueSettings] = useState(DEFAULT_VENUE_SETTINGS);
+  const [newLocationInput, setNewLocationInput] = useState('');
+  const [registeredPlates, setRegisteredPlates] = useState([]);
+
+  const currentDomain = window.location.origin;
+
+  useEffect(() => { setEditingMap(JSON.parse(JSON.stringify(parkingMap || []))); }, [parkingMap]);
+
+  useEffect(() => {
+    const unsubscribeTickets = onValue(ref(db, 'tickets'), (snapshot) => {
+      if (snapshot.exists()) {
+        const data = snapshot.val();
+        const allTickets = Object.keys(data).map(key => ({ id: key, ...data[key] })).filter(t => t.venueId === venueId);
+
+        setParkedCars(allTickets.filter(t => t.status !== "retrieved").sort((a, b) => ((b.timestamps && b.timestamps.parkedAt) || 0) - ((a.timestamps && a.timestamps.parkedAt) || 0)));
+        setHistory(allTickets.filter(t => t.status === "retrieved").sort((a, b) => ((b.timestamps && b.timestamps.retrievedAt) || 0) - ((a.timestamps && a.timestamps.retrievedAt) || 0)));
+
+        const memory = {};
+        allTickets.forEach(t => {
+          if (t.vehicle?.licensePlate && typeof t.vehicle.licensePlate === 'string') {
+            memory[t.vehicle.licensePlate.toUpperCase()] = t;
+          }
+        });
+        setKnownPlates(memory);
+      } else {
+        setParkedCars([]);
+        setHistory([]);
+      }
+    });
+
+    const unsubscribeSettings = onValue(ref(db, `venues/${venueId}/settings`), (snapshot) => {
+      if (snapshot.exists()) setVenueSettings(snapshot.val());
+      else { set(ref(db, `venues/${venueId}/settings`), DEFAULT_VENUE_SETTINGS); setVenueSettings(DEFAULT_VENUE_SETTINGS); }
+    });
+
+    const unsubscribeUsers = onValue(ref(db, 'users'), (snap) => {
+      if (snap.exists()) {
+        const plates = [];
+        Object.values(snap.val()).forEach(u => {
+          if (u.garage) {
+            Object.values(u.garage).forEach(car => {
+              if (car.licensePlate) plates.push(car.licensePlate.trim().toUpperCase());
+            });
+          }
+        });
+        setRegisteredPlates(plates);
+      } else {
+        setRegisteredPlates([]);
+      }
+    });
+
+    return () => { unsubscribeTickets(); unsubscribeSettings(); unsubscribeUsers(); };
+  }, [venueId]);
+
+  const formatDateTime = (timestamp) => {
+    if (!timestamp) return { date: '-', time: '-' };
+    const dateObj = new Date(timestamp);
+    return { date: dateObj.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }), time: dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
+  };
+
+  const occupiedSpots = parkedCars.map(t => t.parkingSpot);
+
+  const handleSaveMap = async () => {
+    setConfirmConfig({
+      isOpen: true, title: "Save Floor Plan", message: "Push these changes to the live database?", isDanger: false,
+      onConfirm: async () => { await set(ref(db, `venues/${venueId}/parkingMap`), editingMap); setConfirmConfig({ ...confirmConfig, isOpen: false }); },
+      onCancel: () => setConfirmConfig({ ...confirmConfig, isOpen: false })
+    });
+  };
+
+  const moveZone = (index, direction) => {
+    const newMap = [...editingMap];
+    if (direction === 'up' && index > 0) [newMap[index - 1], newMap[index]] = [newMap[index], newMap[index - 1]];
+    else if (direction === 'down' && index < newMap.length - 1) [newMap[index + 1], newMap[index]] = [newMap[index], newMap[index + 1]];
+    setEditingMap(newMap);
+  };
+
+  const addZone = () => {
+    let nextZoneName = "Zone A";
+    if (editingMap.length > 0) {
+      const lastZone = editingMap[editingMap.length - 1].zone.trim();
+      const match = lastZone.match(/^(Zone\s+)([A-Y])$/i);
+      if (match) nextZoneName = match[1] + String.fromCharCode(match[2].charCodeAt(0) + 1);
+      else nextZoneName = lastZone + " (New)";
+    }
+    setEditingMap([...editingMap, { zone: nextZoneName, spots: [] }]);
+  };
+
+  const removeZone = (index) => {
+    setConfirmConfig({
+      isOpen: true, title: "Delete Zone", message: "Delete this entire zone? All parking spots inside will be lost.", isDanger: true,
+      onConfirm: () => { const newMap = [...editingMap]; newMap.splice(index, 1); setEditingMap(newMap); setConfirmConfig({ ...confirmConfig, isOpen: false }); },
+      onCancel: () => setConfirmConfig({ ...confirmConfig, isOpen: false })
+    });
+  };
+
+  const updateSpotName = (zoneIdx, spotIdx, val) => { const newMap = [...editingMap]; newMap[zoneIdx].spots[spotIdx] = val; setEditingMap(newMap); };
+
+  const removeSpot = (zoneIdx, spotIdx) => {
+    setConfirmConfig({
+      isOpen: true, title: "Remove Spot", message: "Delete this parking spot from the floor plan?", isDanger: true,
+      onConfirm: () => { const newMap = [...editingMap]; newMap[zoneIdx].spots.splice(spotIdx, 1); setEditingMap(newMap); setConfirmConfig({ ...confirmConfig, isOpen: false }); },
+      onCancel: () => setConfirmConfig({ ...confirmConfig, isOpen: false })
+    });
+  };
+
+  const addSpotToZone = (zoneIdx) => {
+    const newMap = [...editingMap];
+    const prefix = getZonePrefix(newMap[zoneIdx].zone);
+    let newNum = newMap[zoneIdx].spots.length + 1;
+    let newSpotName = `${prefix}-${newNum}`;
+    while (newMap[zoneIdx].spots.includes(newSpotName)) { newNum++; newSpotName = `${prefix}-${newNum}`; }
+    newMap[zoneIdx].spots.push(newSpotName);
+    setEditingMap(newMap);
+  };
+
+  const handleToggleWash = async (e) => { await update(ref(db, `venues/${venueId}/settings`), { carWashEnabled: e.target.checked }); };
+  const handlePriceChange = async (e) => { await update(ref(db, `venues/${venueId}/settings`), { carWashPrice: Number(e.target.value) }); };
+  const handleAddLocation = async () => {
+    if (!newLocationInput.trim()) return;
+    const locs = [...(venueSettings.returnLocations || []), newLocationInput.trim()];
+    await update(ref(db, `venues/${venueId}/settings`), { returnLocations: locs });
+    setNewLocationInput('');
+  };
+  const handleRemoveLocation = async (index) => {
+    const locs = [...(venueSettings.returnLocations || [])];
+    locs.splice(index, 1);
+    await update(ref(db, `venues/${venueId}/settings`), { returnLocations: locs });
+  };
+
+  const handleAdminDelete = (id) => {
+    setConfirmConfig({
+      isOpen: true, title: "Delete Ticket?", message: "Are you sure you want to permanently delete this active ticket from the system?", isDanger: true,
+      onConfirm: async () => { await set(ref(db, `tickets/${id}`), null); setConfirmConfig({ ...confirmConfig, isOpen: false }); },
+      onCancel: () => setConfirmConfig({ ...confirmConfig, isOpen: false })
+    });
+  };
+
+  return (
+    <div className="app-container">
+      <div className="dashboard-wrapper">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '32px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '24px' }}>
+            <div>
+              <span style={{ color: 'var(--accent-green)', fontWeight: 800, fontSize: '0.8rem', letterSpacing: '1.2px', textTransform: 'uppercase', display: 'block' }}>
+                Management Overview • {userProfile?.name || userProfile?.email || auth.currentUser?.email || 'Admin'}
+              </span>
+              <h1 className="heading-dashboard">{venueName || venueId}</h1>
+            </div>
+            <button onClick={() => signOut(auth)} className="btn-outline" style={{ fontSize: '0.85rem', padding: '8px 16px', boxShadow: 'none', width: 'auto' }}>Logout</button>
+          </div>
+          <button onClick={() => setDraftToEdit({ id: 'new' })} className="btn-green" style={{ width: 'auto', padding: '12px 32px' }}>+ Add Vehicle</button>
+        </div>
+
+        <div style={{ display: 'flex', gap: '16px', marginBottom: '24px', overflowX: 'auto', paddingBottom: '8px' }}>
+          <button className={activeTab === 'operations' ? 'btn-green' : 'btn-outline'} onClick={() => setActiveTab('operations')} style={{ padding: '12px 28px', whiteSpace: 'nowrap', width: 'auto' }}>Live Operations</button>
+          <button className={activeTab === 'metrics' ? 'btn-green' : 'btn-outline'} onClick={() => setActiveTab('metrics')} style={{ padding: '12px 28px', whiteSpace: 'nowrap', width: 'auto' }}>Metrics</button>
+          <button className={activeTab === 'map' ? 'btn-green' : 'btn-outline'} onClick={() => setActiveTab('map')} style={{ padding: '12px 28px', whiteSpace: 'nowrap', width: 'auto' }}>Map Editor</button>
+          <button className={activeTab === 'settings' ? 'btn-green' : 'btn-outline'} onClick={() => setActiveTab('settings')} style={{ padding: '12px 28px', whiteSpace: 'nowrap', width: 'auto' }}>Settings</button>
+        </div>
+
+        <div>
+          <div style={{ overflowX: 'auto' }}>
+
+            {activeTab === 'operations' && (
+              <table className="luxury-table animate-slide-up">
+                <thead><tr><th>Vehicle</th><th>Plate</th><th>Spot</th><th>Valet Status</th><th>Wash Status</th><th>Time Parked</th><th>Actions</th></tr></thead>
+                <tbody>
+                  {parkedCars.map(t => {
+                    const { time } = formatDateTime(t.timestamps?.parkedAt);
+                    return (
+                      <tr key={t.id}>
+                        <td style={{ color: 'var(--text-main)', fontWeight: '700' }}>{t.vehicle?.make || 'Waiting for details'} {t.vehicle?.model || ''}</td>
+                        <td style={{ fontWeight: 600 }}>{t.vehicle?.licensePlate || '-'}</td>
+                        <td style={{ fontWeight: '800' }}>{t.parkingSpot || '-'}</td>
+                        <td>
+                          {t.status === 'draft' && <span className="status-badge status-draft">Draft</span>}
+                          {t.status === 'parked' && <span className="status-badge status-parked">Parked</span>}
+                          {t.status === 'requested' && <span className="status-badge status-requested">Requested</span>}
+                          {t.status === 'incoming' && <span className="status-badge status-incoming">Transit</span>}
+                          {t.status === 'ready' && <span className="status-badge status-ready">Ready</span>}
+                        </td>
+                        <td>
+                          {!t.wantsWash && <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Not Ordered</span>}
+                          {t.wantsWash && t.washStatus === 'queued' && <span className="status-badge wash-queued">Queued</span>}
+                          {t.wantsWash && t.washStatus === 'washing' && <span className="status-badge wash-washing">Washing</span>}
+                          {t.wantsWash && t.washStatus === 'completed' && <span className="status-badge wash-completed">Completed</span>}
+                        </td>
+                        <td style={{ fontWeight: 500 }}>{t.status === 'draft' ? '-' : time}</td>
+                        <td style={{ display: 'flex', gap: '8px' }}>
+                          <button onClick={() => setDraftToEdit(t)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none' }}>Edit</button>
+                          <button onClick={() => setQrModalTicket(t.id)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none' }}>QR</button>
+                          <button onClick={() => handleAdminDelete(t.id)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none' }}>Del</button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {parkedCars.length === 0 && <tr><td colSpan="7" style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)' }}>No cars currently on site.</td></tr>}
+                </tbody>
+              </table>
+            )}
+
+            {activeTab === 'metrics' && (
+              <table className="luxury-table animate-slide-up">
+                <thead><tr><th>Vehicle</th><th>Plate</th><th>Arrival Date</th><th>Wash</th><th>Tip</th><th>Retrieval Time</th></tr></thead>
+                <tbody>
+                  {history.map(t => {
+                    const { date } = formatDateTime(t.timestamps?.parkedAt);
+
+                    const retrievedAt = (t.timestamps && t.timestamps.retrievedAt) ? t.timestamps.retrievedAt : 0;
+                    const requestedAt = (t.timestamps && t.timestamps.requestedAt) ? t.timestamps.requestedAt : 0;
+                    const ms = (retrievedAt > requestedAt && requestedAt > 0) ? retrievedAt - requestedAt : 0;
+
+                    const mins = Math.floor(ms / 60000);
+                    const secs = ((ms % 60000) / 1000).toFixed(0);
+
+                    return (
+                      <tr key={t.id}>
+                        <td style={{ color: 'var(--text-main)', fontWeight: '700' }}>{t.vehicle?.make || 'Unknown'} {t.vehicle?.model || ''}</td>
+                        <td style={{ fontWeight: 600 }}>{t.vehicle?.licensePlate || ''}</td>
+                        <td style={{ fontWeight: 500 }}>{date}</td>
+                        <td style={{ fontWeight: 700, color: t.washPaid ? '#0ea5e9' : 'var(--text-muted)' }}>{t.washPaid ? 'Yes' : 'No'}</td>
+                        <td style={{ fontWeight: 700, color: 'var(--accent-green)' }}>{t.tippedAmount ? `$${t.tippedAmount}` : '-'}</td>
+                        <td style={{ color: mins > 5 ? 'var(--danger-red)' : 'var(--accent-green)', fontWeight: '800' }}>{mins}m {secs}s</td>
+                      </tr>
+                    );
+                  })}
+                  {history.length === 0 && <tr><td colSpan="6" style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)' }}>No completed retrieval data.</td></tr>}
+                </tbody>
+              </table>
+            )}
+
+            {activeTab === 'settings' && (
+              <div style={{ maxWidth: '800px', margin: '0 auto' }} className="animate-slide-up">
+
+                <div className="editor-card" style={{ borderColor: venueSettings.tier === 1 ? 'var(--card-border)' : 'var(--warning-yellow)', borderWidth: venueSettings.tier === 2 ? '2px' : '1px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                    <h3 style={{ margin: 0, fontWeight: 800, fontSize: '1.5rem' }}>Service Options</h3>
+                    <span style={{ background: venueSettings.tier === 1 ? '#cbd5e1' : 'var(--warning-yellow)', color: venueSettings.tier === 1 ? '#475569' : '#fff', padding: '6px 12px', borderRadius: '8px', fontWeight: 800, fontSize: '0.8rem', letterSpacing: '1px', textTransform: 'uppercase' }}>
+                      {venueSettings.tier === 1 ? 'Standard Tier' : 'Premium Tier'}
+                    </span>
+                  </div>
+
+                  <div className="settings-row" style={{ opacity: venueSettings.tier === 1 ? 0.5 : 1 }}>
+                    <div>
+                      <p style={{ margin: '0 0 4px 0', fontWeight: 700 }}>Enable Car Wash Service</p>
+                      <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 500 }}>Allow guests to request a wash on their ticket.</p>
+                      {venueSettings.tier === 1 && <p style={{ margin: '8px 0 0 0', fontSize: '0.85rem', color: 'var(--danger-red)', fontWeight: 700 }}>Please contact software provider to unlock.</p>}
+                    </div>
+                    <label className="toggle-switch">
+                      <input type="checkbox" checked={venueSettings.tier === 1 ? false : Boolean(venueSettings.carWashEnabled)} onChange={handleToggleWash} disabled={venueSettings.tier === 1} />
+                      <span className="toggle-slider"></span>
+                    </label>
+                  </div>
+
+                  <div className="settings-row" style={{ borderBottom: 'none', opacity: venueSettings.tier === 1 ? 0.5 : 1 }}>
+                    <div>
+                      <p style={{ margin: '0 0 4px 0', fontWeight: 700 }}>Car Wash Price ($)</p>
+                    </div>
+                    <input type="number" className="vibrant-input" style={{ width: '100px', marginBottom: 0, padding: '12px', textAlign: 'center' }} value={venueSettings.carWashPrice || 25} onChange={handlePriceChange} disabled={venueSettings.tier === 1} />
+                  </div>
+                </div>
+
+                <div className="editor-card">
+                  <h3 style={{ marginTop: 0, fontWeight: 800, fontSize: '1.5rem' }}>Return Locations (Deliver To)</h3>
+                  <p style={{ fontSize: '0.95rem', color: 'var(--text-muted)', marginBottom: '16px', fontWeight: 500 }}>These are the physical places a guest can request their car be brought to.</p>
+
+                  {(venueSettings.returnLocations || []).map((loc, i) => (
+                    <div key={i} className="settings-row" style={{ padding: '12px 0' }}>
+                      <span style={{ fontWeight: 600 }}>{loc}</span>
+                      <button onClick={() => handleRemoveLocation(i)} style={{ background: 'transparent', border: 'none', color: 'var(--danger-red)', cursor: 'pointer', fontWeight: 'bold' }}>Remove</button>
+                    </div>
+                  ))}
+
+                  <div style={{ display: 'flex', gap: '12px', marginTop: '24px' }}>
+                    <input type="text" className="vibrant-input" placeholder="e.g. Back Entrance" value={newLocationInput} onChange={e => setNewLocationInput(e.target.value)} style={{ marginBottom: 0 }} />
+                    <button onClick={handleAddLocation} className="btn-green" style={{ width: '120px' }}>Add</button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'map' && (
+              <div style={{ maxWidth: '1000px', margin: '0 auto' }}>
+                <p style={{ color: 'var(--text-muted)', marginBottom: '32px', fontSize: '1rem', fontWeight: 500 }}>Changes made here will instantly update the interactive floor map for all valets. Tap a spot to rename it.</p>
+                {editingMap.map((section, idx) => (
+                  <div key={idx} className="editor-card" style={{ animationDelay: `${idx * 0.1}s` }}>
+                    <div className="editor-zone-header">
+                      <input type="text" value={section.zone} onChange={(e) => { const newMap = [...editingMap]; newMap[idx].zone = e.target.value; setEditingMap(newMap); }} className="vibrant-input editor-zone-input" />
+                      <div className="editor-zone-actions">
+                        <button onClick={() => moveZone(idx, 'up')} disabled={idx === 0} className="btn-outline" style={{ padding: '8px 16px' }}>↑</button>
+                        <button onClick={() => moveZone(idx, 'down')} disabled={idx === editingMap.length - 1} className="btn-outline" style={{ padding: '8px 16px' }}>↓</button>
+                        <button onClick={() => removeZone(idx)} className="btn-action" style={{ padding: '8px 16px', width: 'auto', boxShadow: 'none' }}>Delete</button>
+                      </div>
+                    </div>
+                    <div className="parking-map" style={{ maxHeight: 'none', overflowY: 'visible', marginTop: '24px' }}>
+                      {section.spots.map((spot, sIdx) => (
+                        <div key={sIdx} style={{ position: 'relative' }}>
+                          <input value={spot} onChange={(e) => updateSpotName(idx, sIdx, e.target.value)} className="spot-edit-input" />
+                          <button onClick={() => removeSpot(idx, sIdx)} className="spot-delete-btn" title="Remove Spot">✕</button>
+                        </div>
+                      ))}
+                      <div className="spot-add-btn" onClick={() => addSpotToZone(idx)} title="Add New Spot">+</div>
+                    </div>
+                  </div>
+                ))}
+                <div style={{ display: 'flex', gap: '24px', marginTop: '40px' }}>
+                  <button onClick={addZone} className="btn-outline" style={{ flex: 1, padding: '16px', fontSize: '1.05rem' }}>+ Add New Zone</button>
+                  <button onClick={handleSaveMap} className="btn-green" style={{ flex: 2, padding: '16px', fontSize: '1.05rem' }}>Save Floor Plan to Live Database</button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {draftToEdit && (
+        <LogArrivalModal
+          onClose={() => setDraftToEdit(null)}
+          venueId={venueId}
+          parkingMap={parkingMap}
+          occupiedSpots={occupiedSpots}
+          knownPlates={knownPlates}
+          editingTicket={draftToEdit.id === 'new' ? null : draftToEdit}
+          lockDetails={
+            draftToEdit.id !== 'new' &&
+            Boolean(
+              draftToEdit.customerId ||
+              (draftToEdit.vehicle?.licensePlate &&
+                registeredPlates.includes(draftToEdit.vehicle.licensePlate.trim().toUpperCase()))
+            )
+          }
+        />
+      )}
+
+      {qrModalTicket && (
+        <div className="modal-overlay">
+          <div className="vibrant-card animate-scale-in" style={{ width: '90%' }}>
+            <h2 className="heading-brand" style={{ color: 'var(--accent-green)' }}>DIGITAL TICKET</h2>
+            <div style={{ background: '#fff', padding: '20px', borderRadius: '12px', display: 'inline-block', margin: '24px 0', border: '2px solid var(--card-border)', boxShadow: 'var(--shadow-lg)' }}>
+              <img src={`https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(`${currentDomain}/?ticket=${qrModalTicket}`)}`} alt="QR Code" style={{ display: 'block' }} />
+            </div>
+            <button onClick={() => setQrModalTicket(null)} className="btn-outline" style={{ width: '100%', padding: '16px' }}>Close Ticket</button>
+          </div>
+        </div>
+      )}
+      <CustomConfirmWidget isOpen={confirmConfig.isOpen} title={confirmConfig.title} message={confirmConfig.message} onConfirm={confirmConfig.onConfirm} onCancel={confirmConfig.onCancel} isDanger={confirmConfig.isDanger} />
+    </div>
+  );
+}

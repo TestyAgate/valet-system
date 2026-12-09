@@ -1,0 +1,186 @@
+import { useState } from 'react';
+import { db, auth } from '../../firebase';
+import { ref, set, get } from 'firebase/database';
+import { signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword, setPersistence, browserLocalPersistence } from 'firebase/auth';
+import { CAR_DATABASE, COUNTRY_CODES } from '../../config/valetConfig';
+import { useLanguage } from '../../context/LanguageContext';
+import Autocomplete from '../common/Autocomplete';
+import LanguageSwitcher from '../common/LanguageSwitcher';
+
+export default function LoginView({ initialMode = 'customer_login', onBackToLanding }) {
+  const { t, isRtl } = useLanguage();
+  const [mode, setMode] = useState(initialMode);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [countryCode, setCountryCode] = useState('');
+  const [phone, setPhone] = useState('');
+  const [firstCarMake, setFirstCarMake] = useState('');
+  const [firstCarModel, setFirstCarModel] = useState('');
+  const [firstCarColor, setFirstCarColor] = useState('');
+  const [firstCarPlate, setFirstCarPlate] = useState('');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const availableMakes = Object.keys(CAR_DATABASE);
+  const availableModels = CAR_DATABASE[firstCarMake] || [];
+
+  const unlockInput = (e) => e.target.removeAttribute('readonly');
+
+  const handleAuth = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSubmitting(true);
+
+    try {
+      await setPersistence(auth, browserLocalPersistence);
+
+      if (mode === 'customer_register') {
+        if (!fullName.trim() || !phone.trim()) {
+          setError(t('errNamePhone'));
+          setSubmitting(false);
+          return;
+        }
+        const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        const uid = cred.user.uid;
+        const vipCode = `VIP-${Math.floor(1000 + Math.random() * 9000)}`;
+        const fullPhone = `${countryCode} ${phone.trim()}`;
+
+        const initialGarage = {};
+        if (firstCarPlate.trim() && firstCarMake.trim()) {
+          const carId = `car_${Date.now()}`;
+          initialGarage[carId] = {
+            id: carId,
+            make: firstCarMake.trim(),
+            model: firstCarModel.trim(),
+            color: firstCarColor.trim() || 'Black',
+            licensePlate: firstCarPlate.trim().toUpperCase(),
+            vipCode
+          };
+        }
+
+        await set(ref(db, `users/${uid}`), {
+          role: 'customer',
+          name: fullName.trim(),
+          email: email.trim(),
+          phone: fullPhone,
+          vipCode,
+          garage: initialGarage,
+          createdAt: Date.now()
+        });
+      } else {
+        const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+        const snap = await get(ref(db, `users/${cred.user.uid}`));
+        const role = snap.exists() ? (snap.val().role || 'customer') : 'valet_runner';
+
+        if (mode === 'customer_login' && role !== 'customer') {
+          await signOut(auth);
+          setError(t('errStaffPortalOnly'));
+          setSubmitting(false);
+          return;
+        }
+        if (mode === 'staff_login' && role === 'customer') {
+          await signOut(auth);
+          setError(t('errCustomerLoginOnly'));
+          setSubmitting(false);
+          return;
+        }
+      }
+    } catch (err) {
+      setError(t('errInvalidCreds'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="app-container center-wrapper">
+      <div className="vibrant-card animate-scale-in" style={{ maxWidth: mode === 'customer_register' ? '520px' : '430px', padding: '32px 26px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', gap: '8px' }}>
+          {onBackToLanding ? (
+            <button onClick={onBackToLanding} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', padding: 0, fontFamily: 'var(--font-ui)' }}>
+              {isRtl ? '→' : '←'} {t('backToHome')}
+            </button>
+          ) : <div />}
+          <LanguageSwitcher />
+        </div>
+
+        {mode !== 'staff_login' && (
+          <div style={{ display: 'flex', background: '#f1f5f9', padding: '6px', borderRadius: '14px', marginBottom: '24px', gap: '6px' }}>
+            <button type="button" onClick={() => { setMode('customer_login'); setError(''); }} style={{ flex: 1, padding: '10px', borderRadius: '10px', border: 'none', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font-ui)', background: mode === 'customer_login' ? '#fff' : 'transparent', color: mode === 'customer_login' ? 'var(--text-main)' : 'var(--text-muted)', boxShadow: mode === 'customer_login' ? 'var(--shadow-sm)' : 'none' }}>
+              {t('login')}
+            </button>
+            <button type="button" onClick={() => { setMode('customer_register'); setError(''); }} style={{ flex: 1, padding: '10px', borderRadius: '10px', border: 'none', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font-ui)', background: mode === 'customer_register' ? '#fff' : 'transparent', color: mode === 'customer_register' ? 'var(--accent-green)' : 'var(--text-muted)', boxShadow: mode === 'customer_register' ? 'var(--shadow-sm)' : 'none' }}>
+              {t('register')}
+            </button>
+          </div>
+        )}
+
+        <h2 className="heading-brand" style={{ marginBottom: '8px', fontSize: '1.8rem' }}>
+          {mode === 'customer_register' ? t('createAccount') : mode === 'staff_login' ? t('staffPortal') : t('welcomeBack')}
+        </h2>
+        <p style={{ color: 'var(--text-muted)', marginTop: 0, marginBottom: '26px', fontWeight: 500, fontSize: '0.95rem' }}>
+          {mode === 'customer_register'
+            ? t('registerSubtitle')
+            : mode === 'staff_login'
+            ? t('staffSubtitle')
+            : t('loginSubtitle')}
+        </p>
+
+        {error && <p style={{ color: 'var(--danger-red)', fontSize: '0.9rem', marginBottom: '20px', background: '#fef2f2', padding: '12px', borderRadius: '10px', fontWeight: 600, border: '1px solid #fecaca' }}>{error}</p>}
+
+        <form key={mode} onSubmit={handleAuth} autoComplete={mode === 'customer_register' ? 'off' : 'on'} style={{ textAlign: isRtl ? 'right' : 'left' }}>
+          {mode === 'customer_register' && (
+            <>
+              <input type="text" placeholder={t('fullName')} required className="vibrant-input" style={{ marginBottom: '14px' }} value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="off" />
+              <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: '12px', marginBottom: '14px' }} dir="ltr">
+                <Autocomplete
+                  options={COUNTRY_CODES}
+                  value={countryCode}
+                  onChange={(val) => setCountryCode(val)}
+                  placeholder={t('code')}
+                  isObject={true}
+                  prefix="+"
+                  style={{ marginBottom: 0 }}
+                />
+                <input type="tel" placeholder={t('mobileNumber')} required className="vibrant-input" style={{ textAlign: isRtl ? 'right' : 'left' }} value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="off" />
+              </div>
+            </>
+          )}
+
+          {mode === 'customer_register' ? (
+            <>
+              <input type="email" name="sky_reg_email" readOnly onFocus={unlockInput} placeholder={t('emailAddress')} required className="vibrant-input" style={{ marginBottom: '14px' }} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" />
+              <input type="password" name="sky_reg_pass" readOnly onFocus={unlockInput} placeholder={t('passwordPlaceholder')} required minLength={6} className="vibrant-input" style={{ marginBottom: '20px' }} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+            </>
+          ) : (
+            <>
+              <input type="email" name="email" placeholder={mode === 'staff_login' ? t('staffEmail') : t('emailAddress')} required className="vibrant-input" style={{ marginBottom: '14px' }} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
+              <input type="password" name="password" placeholder={t('passwordPlaceholder')} required minLength={6} className="vibrant-input" style={{ marginBottom: '20px' }} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+            </>
+          )}
+
+          {mode === 'customer_register' && (
+            <div style={{ background: '#f8fafc', padding: '18px', borderRadius: '14px', border: '1px solid var(--card-border)', marginBottom: '24px' }}>
+              <p style={{ margin: '0 0 12px 0', fontWeight: 800, fontSize: '0.85rem', color: 'var(--accent-green)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                🚘 {t('addPrimaryVehicle')}
+              </p>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <Autocomplete options={availableMakes} value={firstCarMake} onChange={(val) => { setFirstCarMake(val); setFirstCarModel(''); }} placeholder={t('makePlaceholder')} isObject={false} />
+                <Autocomplete options={availableModels} value={firstCarModel} onChange={(val) => setFirstCarModel(val)} placeholder={t('modelPlaceholder')} isObject={false} />
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <input placeholder={t('colorPlaceholder')} className="vibrant-input" value={firstCarColor} onChange={(e) => setFirstCarColor(e.target.value)} autoComplete="off" />
+                <input placeholder={t('platePlaceholder')} className="vibrant-input" style={{ textTransform: 'uppercase', fontWeight: 700 }} value={firstCarPlate} onChange={(e) => setFirstCarPlate(e.target.value)} autoComplete="off" />
+              </div>
+            </div>
+          )}
+
+          <button type="submit" disabled={submitting} className={mode === 'staff_login' ? "btn-dev" : "btn-green"}>
+            {submitting ? t('pleaseWait') : mode === 'customer_register' ? t('register') : t('login')}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
