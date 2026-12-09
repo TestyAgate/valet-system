@@ -131,7 +131,17 @@ export default function GuestTicketView({ ticketId, onBack }) {
   return (
     <div className="app-container center-wrapper">
       <div className="vibrant-card animate-slide-up" style={{ padding: '24px' }}>
-        <div style={{ background: 'var(--accent-green)', padding: '20px 24px 24px 24px', margin: '-24px -24px 24px -24px', color: 'white', boxShadow: 'var(--shadow-sm)' }}>
+        <div
+          style={{
+            background: 'var(--accent-green)',
+            padding: '20px 24px 24px 24px',
+            margin: '-24px -24px 24px -24px',
+            width: 'calc(100% + 48px)',
+            boxSizing: 'border-box',
+            color: 'white',
+            boxShadow: 'var(--shadow-sm)'
+          }}
+        >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', gap: '8px' }}>
             {onBack ? (
               <button onClick={onBack} style={{ background: 'rgba(255,255,255,0.2)', border: 'none', color: 'white', padding: '6px 12px', borderRadius: '8px', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font-ui)' }}>
