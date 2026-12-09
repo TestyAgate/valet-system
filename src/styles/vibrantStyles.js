@@ -793,4 +793,6 @@ export const vibrantStyles = `
   [dir="rtl"] .luxury-table {
     text-align: right;
   }
+
+  .vibrant-card.no-pad { padding: 0 !important; }
 `;

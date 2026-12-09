@@ -107,18 +107,20 @@ export default function GuestTicketView({ ticketId, onBack }) {
   if (status === 'draft') {
     return (
       <div className="app-container center-wrapper">
-        <div className="vibrant-card animate-slide-up">
-          <div style={{ background: 'var(--draft-purple)', padding: '24px', margin: '-32px -32px 32px -32px', color: 'white' }}>
+        <div className="vibrant-card no-pad animate-slide-up">
+          <div style={{ background: 'var(--draft-purple)', padding: '24px', color: 'white' }}>
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '8px' }}>
               <LanguageSwitcher darkSurface={true} />
             </div>
             <h2 style={{ margin: 0, fontSize: '1.5rem', fontWeight: 800 }}>{venueName || 'SKY VALET'}</h2>
           </div>
-          <h3 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '16px' }}>{t('securingVehicle')}</h3>
-          <p style={{ color: 'var(--text-muted)', marginBottom: '32px', fontWeight: 500 }}>{t('securingVehicleDesc')}</p>
-          <div style={{ display: 'flex', justifyContent: 'center' }}><div style={{ width: '40px', height: '40px', border: '4px solid #e2e8f0', borderTopColor: 'var(--draft-purple)', borderRadius: '50%', animation: 'spin 1s linear infinite' }} /></div>
-          <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
-          {onBack && <button onClick={onBack} className="btn-outline" style={{ width: '100%', marginTop: '24px' }}>{backArrow} {t('back')}</button>}
+          <div style={{ padding: '24px' }}>
+            <h3 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '16px', marginTop: 0 }}>{t('securingVehicle')}</h3>
+            <p style={{ color: 'var(--text-muted)', marginBottom: '32px', fontWeight: 500 }}>{t('securingVehicleDesc')}</p>
+            <div style={{ display: 'flex', justifyContent: 'center' }}><div style={{ width: '40px', height: '40px', border: '4px solid #e2e8f0', borderTopColor: 'var(--draft-purple)', borderRadius: '50%', animation: 'spin 1s linear infinite' }} /></div>
+            <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
+            {onBack && <button onClick={onBack} className="btn-outline" style={{ width: '100%', marginTop: '24px' }}>{backArrow} {t('back')}</button>}
+          </div>
         </div>
       </div>
     );
@@ -130,14 +132,11 @@ export default function GuestTicketView({ ticketId, onBack }) {
 
   return (
     <div className="app-container center-wrapper">
-      <div className="vibrant-card animate-slide-up" style={{ padding: '24px' }}>
+      <div className="vibrant-card no-pad animate-slide-up">
         <div
           style={{
             background: 'var(--accent-green)',
             padding: '20px 24px 24px 24px',
-            margin: '-24px -24px 24px -24px',
-            width: 'calc(100% + 48px)',
-            boxSizing: 'border-box',
             color: 'white',
             boxShadow: 'var(--shadow-sm)'
           }}
@@ -154,65 +153,67 @@ export default function GuestTicketView({ ticketId, onBack }) {
           <p style={{ margin: '4px 0 0 0', opacity: 0.9, fontSize: '0.9rem', fontWeight: 500 }}>{t('digitalParkingPass')}</p>
         </div>
 
-        <h3 style={{ fontSize: '1.75rem', fontWeight: 800, margin: '0 0 4px 0' }}>{vehicle?.make || 'Unknown'} {vehicle?.model || ''}</h3>
-        <p style={{ color: 'var(--text-muted)', fontSize: '1.1rem', margin: '0 0 24px 0', fontWeight: 600 }}>{vehicle?.licensePlate || ''} • {vehicle?.color || ''}</p>
+        <div style={{ padding: '24px' }}>
+          <h3 style={{ fontSize: '1.75rem', fontWeight: 800, margin: '0 0 4px 0' }}>{vehicle?.make || 'Unknown'} {vehicle?.model || ''}</h3>
+          <p style={{ color: 'var(--text-muted)', fontSize: '1.1rem', margin: '0 0 24px 0', fontWeight: 600 }}>{vehicle?.licensePlate || ''} • {vehicle?.color || ''}</p>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '32px' }}>
-          {wantsWash && (
-            <div style={{ background: '#f0f9ff', border: '2px solid #bae6fd', borderRadius: '16px', padding: '20px', boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.02)' }}>
-              <p style={{ margin: '0 0 8px 0', fontSize: '0.85rem', fontWeight: 700, color: 'var(--accent-blue)', textTransform: 'uppercase', letterSpacing: '1px' }}>{t('carWashStatus')}</p>
-              {washStatus === 'queued' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--warning-yellow)', fontWeight: 800 }}>🚗 {t('washInQueue')}</h4>}
-              {washStatus === 'washing' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--accent-blue)', fontWeight: 800 }}>🫧 {t('washingNow')}</h4>}
-              {washStatus === 'completed' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--accent-green)', fontWeight: 800 }}>✨ {t('shiningReady')}</h4>}
-            </div>
-          )}
-
-          {(status === 'requested' || status === 'incoming' || status === 'ready') && ticket.handoverPin && (
-            <div style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', border: '2px solid #10b981', borderRadius: '16px', padding: '18px', color: '#ffffff', boxShadow: 'var(--shadow-md)' }}>
-              <p style={{ margin: '0 0 6px 0', fontSize: '0.78rem', fontWeight: 800, color: '#34d399', textTransform: 'uppercase', letterSpacing: '1.4px' }}>
-                🔐 Secret Anti-Theft Handover PIN
-              </p>
-              <div style={{ fontSize: '2.2rem', fontWeight: 900, fontFamily: 'monospace', letterSpacing: '8px', color: '#ffffff', margin: '4px 0' }}>
-                {ticket.handoverPin}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '32px' }}>
+            {wantsWash && (
+              <div style={{ background: '#f0f9ff', border: '2px solid #bae6fd', borderRadius: '16px', padding: '20px', boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.02)' }}>
+                <p style={{ margin: '0 0 8px 0', fontSize: '0.85rem', fontWeight: 700, color: 'var(--accent-blue)', textTransform: 'uppercase', letterSpacing: '1px' }}>{t('carWashStatus')}</p>
+                {washStatus === 'queued' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--warning-yellow)', fontWeight: 800 }}>🚗 {t('washInQueue')}</h4>}
+                {washStatus === 'washing' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--accent-blue)', fontWeight: 800 }}>🫧 {t('washingNow')}</h4>}
+                {washStatus === 'completed' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--accent-green)', fontWeight: 800 }}>✨ {t('shiningReady')}</h4>}
               </div>
-              <p style={{ margin: '6px 0 0 0', fontSize: '0.82rem', color: '#cbd5e1', fontWeight: 500 }}>
-                Only share this one-time code with your valet at the door to release your keys.
+            )}
+
+            {(status === 'requested' || status === 'incoming' || status === 'ready') && ticket.handoverPin && (
+              <div style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', border: '2px solid #10b981', borderRadius: '16px', padding: '18px', color: '#ffffff', boxShadow: 'var(--shadow-md)' }}>
+                <p style={{ margin: '0 0 6px 0', fontSize: '0.78rem', fontWeight: 800, color: '#34d399', textTransform: 'uppercase', letterSpacing: '1.4px' }}>
+                  🔐 Secret Anti-Theft Handover PIN
+                </p>
+                <div style={{ fontSize: '2.2rem', fontWeight: 900, fontFamily: 'monospace', letterSpacing: '8px', color: '#ffffff', margin: '4px 0' }}>
+                  {ticket.handoverPin}
+                </div>
+                <p style={{ margin: '6px 0 0 0', fontSize: '0.82rem', color: '#cbd5e1', fontWeight: 500 }}>
+                  Only share this one-time code with your valet at the door to release your keys.
+                </p>
+              </div>
+            )}
+
+            <div style={{ background: '#f8fafc', border: '2px solid #e2e8f0', borderRadius: '16px', padding: '20px', boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.02)' }}>
+              <p style={{ margin: '0 0 8px 0', fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '1px' }}>{t('valetStatus')}</p>
+              {status === 'parked' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: '#0f172a', fontWeight: 800 }}>{t('safelyParked')}</h4>}
+              {status === 'requested' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--danger-red)', fontWeight: 800 }}>{t('preparingVehicle')}</h4>}
+              {status === 'incoming' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--warning-yellow)', fontWeight: 800 }}>{t('onTheWay')}</h4>}
+              {status === 'ready' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--accent-green)', fontWeight: 800 }}>{t('readyAtDoor')}</h4>}
+              {status === 'retrieved' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: '#0f172a', fontWeight: 800 }}>{t('delivered')}</h4>}
+              {status === 'parked' && <p style={{ margin: '8px 0 0 0', fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 600 }}>{t('parkedFor', { h: hoursParked, m: minsParked })}</p>}
+            </div>
+          </div>
+
+          {status !== 'retrieved' && (
+            <div style={{ textAlign: isRtl ? 'right' : 'left', marginBottom: '32px' }}>
+              <p style={{ margin: '0 0 8px 0', fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+                {t('yourValet')}: <span style={{ color: 'var(--text-main)' }}>{parkedByName || t('teamMember')}</span>
               </p>
+              <div className="contact-bar">
+                <a href={`https://wa.me/${parkedByPhone?.replace('+', '')}`} className="btn-contact btn-outline" target="_blank" rel="noreferrer">💬 {t('chatWithValet')}</a>
+              </div>
             </div>
           )}
 
-          <div style={{ background: '#f8fafc', border: '2px solid #e2e8f0', borderRadius: '16px', padding: '20px', boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.02)' }}>
-            <p style={{ margin: '0 0 8px 0', fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '1px' }}>{t('valetStatus')}</p>
-            {status === 'parked' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: '#0f172a', fontWeight: 800 }}>{t('safelyParked')}</h4>}
-            {status === 'requested' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--danger-red)', fontWeight: 800 }}>{t('preparingVehicle')}</h4>}
-            {status === 'incoming' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--warning-yellow)', fontWeight: 800 }}>{t('onTheWay')}</h4>}
-            {status === 'ready' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--accent-green)', fontWeight: 800 }}>{t('readyAtDoor')}</h4>}
-            {status === 'retrieved' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: '#0f172a', fontWeight: 800 }}>{t('delivered')}</h4>}
-            {status === 'parked' && <p style={{ margin: '8px 0 0 0', fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 600 }}>{t('parkedFor', { h: hoursParked, m: minsParked })}</p>}
-          </div>
-        </div>
-
-        {status !== 'retrieved' && (
-          <div style={{ textAlign: isRtl ? 'right' : 'left', marginBottom: '32px' }}>
-            <p style={{ margin: '0 0 8px 0', fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-              {t('yourValet')}: <span style={{ color: 'var(--text-main)' }}>{parkedByName || t('teamMember')}</span>
-            </p>
-            <div className="contact-bar">
-              <a href={`https://wa.me/${parkedByPhone?.replace('+', '')}`} className="btn-contact btn-outline" target="_blank" rel="noreferrer">💬 {t('chatWithValet')}</a>
+          {status === 'parked' && (
+            <div className="animate-scale-in">
+              {!wantsWash && venueSettings.tier === 2 && venueSettings.carWashEnabled && (
+                <button onClick={() => setShowPaymentModal(true)} className="btn-blue" style={{ marginBottom: '16px' }}>
+                  🫧 {t('premiumCarWash')} (${effectiveWashPrice})
+                </button>
+              )}
+              <button onClick={() => setShowRequestModal(true)} className="btn-green">{t('requestMyVehicle')}</button>
             </div>
-          </div>
-        )}
-
-        {status === 'parked' && (
-          <div className="animate-scale-in">
-            {!wantsWash && venueSettings.tier === 2 && venueSettings.carWashEnabled && (
-              <button onClick={() => setShowPaymentModal(true)} className="btn-blue" style={{ marginBottom: '16px' }}>
-                🫧 {t('premiumCarWash')} (${effectiveWashPrice})
-              </button>
-            )}
-            <button onClick={() => setShowRequestModal(true)} className="btn-green">{t('requestMyVehicle')}</button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {showRequestModal && (
