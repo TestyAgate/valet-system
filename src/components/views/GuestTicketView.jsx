@@ -18,7 +18,7 @@ export default function GuestTicketView({ ticketId, onBack }) {
   const [showRequestModal, setShowRequestModal] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showTipModal, setShowTipModal] = useState(false);
-  const [requestDetails, setRequestDetails] = useState({ location: 'Main Entrance' });
+  const [requestDetails, setRequestDetails] = useState({ location: 'Main Entrance', cabinClimate: 'none' });
 
   const [customTipAmount, setCustomTipAmount] = useState('');
   const [tipStep, setTipStep] = useState(1);
@@ -70,6 +70,7 @@ export default function GuestTicketView({ ticketId, onBack }) {
     await update(ref(db, `tickets/${ticketId}`), {
       status: "requested",
       returnLocation: requestDetails.location,
+      cabinClimate: ticket?.isVipMember && requestDetails.cabinClimate !== 'none' ? requestDetails.cabinClimate : null,
       handoverPin,
       "timestamps/requestedAt": Date.now()
     });
@@ -210,6 +211,20 @@ export default function GuestTicketView({ ticketId, onBack }) {
                   🫧 {t('premiumCarWash')} (${effectiveWashPrice})
                 </button>
               )}
+              {ticket.cabinClimate && (status === 'requested' || status === 'incoming' || status === 'ready') && (
+                <div style={{
+                  marginTop: '12px',
+                  display: 'inline-block',
+                  padding: '6px 12px',
+                  borderRadius: '999px',
+                  fontSize: '0.8rem',
+                  fontWeight: 800,
+                  background: ticket.cabinClimate === 'cool' ? '#e0f2fe' : '#ffedd5',
+                  color: ticket.cabinClimate === 'cool' ? '#0369a1' : '#c2410c'
+                }}>
+                  {ticket.cabinClimate === 'cool' ? '❄️ VIP Cabin Cooling Requested' : '🔥 VIP Cabin Warming Requested'}
+                </div>
+              )}
               <button onClick={() => setShowRequestModal(true)} className="btn-green">{t('requestMyVehicle')}</button>
             </div>
           )}
@@ -224,6 +239,42 @@ export default function GuestTicketView({ ticketId, onBack }) {
             <select className="vibrant-input" style={{ marginBottom: '32px', cursor: 'pointer' }} value={requestDetails.location} onChange={(e) => setRequestDetails({ ...requestDetails, location: e.target.value })}>
               {(venueSettings.returnLocations || ["Main Entrance"]).map(loc => <option key={loc}>{loc}</option>)}
             </select>
+            {ticket.isVipMember && (
+              <div style={{ marginTop: '-16px', marginBottom: '24px', textAlign: isRtl ? 'right' : 'left' }}>
+                <p style={{ fontWeight: 700, marginBottom: '8px', fontSize: '0.9rem', color: '#d97706' }}>
+                  👑 VIP Cabin Pre-Conditioning
+                </p>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
+                  {[
+                    { id: 'none', label: 'Off', activeBg: '#0f172a', activeColor: '#fff' },
+                    { id: 'cool', label: '❄️ Cool', activeBg: '#0284c7', activeColor: '#fff' },
+                    { id: 'warm', label: '🔥 Warm', activeBg: '#ea580c', activeColor: '#fff' }
+                  ].map((opt) => {
+                    const isSelected = requestDetails.cabinClimate === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setRequestDetails({ ...requestDetails, cabinClimate: opt.id })}
+                        style={{
+                          padding: '10px 8px',
+                          borderRadius: '12px',
+                          border: isSelected ? 'none' : '1.5px solid var(--card-border)',
+                          background: isSelected ? opt.activeBg : 'var(--bg-color)',
+                          color: isSelected ? opt.activeColor : 'var(--text-main)',
+                          fontWeight: 800,
+                          fontSize: '0.86rem',
+                          cursor: 'pointer',
+                          fontFamily: 'var(--font-ui)'
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <div style={{ display: 'flex', gap: '12px' }}>
               <button onClick={submitVehicleRequest} className="btn-green" style={{ flex: 2 }}>{t('confirmRequest')}</button>
               <button onClick={() => setShowRequestModal(false)} className="btn-outline" style={{ flex: 1 }}>{t('cancel')}</button>

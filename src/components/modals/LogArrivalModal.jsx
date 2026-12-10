@@ -4,11 +4,42 @@ import { ref, get, update, set } from 'firebase/database';
 import { CAR_DATABASE, COUNTRY_CODES } from '../../config/valetConfig';
 import Autocomplete from '../common/Autocomplete';
 
+const TOTAL_KEY_HOOKS = 60;
+
+const DAMAGE_ANGLES = [
+  { key: 'front', label: 'Front' },
+  { key: 'back', label: 'Back' },
+  { key: 'left', label: 'Left Side' },
+  { key: 'right', label: 'Right Side' }
+];
+
+const compressImageToDataUrl = (file, maxWidth = 720, quality = 0.65) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxWidth / img.width);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = reject;
+      img.src = ev.target.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+
 export default function LogArrivalModal({
   onClose,
   venueId,
   parkingMap,
   occupiedSpots,
+  occupiedKeyHooks = [],
   knownPlates,
   editingTicket = null,
   prefillVipData = null,
@@ -16,25 +47,70 @@ export default function LogArrivalModal({
 }) {
   const [newlyCreatedTicket, setNewlyCreatedTicket] = useState(null);
   const [isMapOpen, setIsMapOpen] = useState(false);
+  const [isHookPickerOpen, setIsHookPickerOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [damagePhotos, setDamagePhotos] = useState({
+    front: editingTicket?.damagePhotos?.front || null,
+    back: editingTicket?.damagePhotos?.back || null,
+    left: editingTicket?.damagePhotos?.left || null,
+    right: editingTicket?.damagePhotos?.right || null
+  });
+  const [damageNotes, setDamageNotes] = useState(editingTicket?.damageNotes || '');
 
-  const [formData, setFormData] = useState({ make: '', model: '', color: '', plate: '', spot: '', countryCode: '', phone: '', customerId: null });
+  const handlePhotoUpload = async (angleKey, file) => {
+    if (!file) return;
+    try {
+      const compressed = await compressImageToDataUrl(file);
+      setDamagePhotos(prev => ({ ...prev, [angleKey]: compressed }));
+    } catch {
+      setErrorMsg('⚠️ Could not process that photo. Please try again.');
+    }
+  };
+
+  const getNextFreeHook = () => {
+    for (let i = 1; i <= TOTAL_KEY_HOOKS; i++) {
+      if (!occupiedKeyHooks.includes(String(i))) return String(i);
+    }
+    return '';
+  };
+
+  const [formData, setFormData] = useState({
+    make: '',
+    model: '',
+    color: '',
+    plate: '',
+    spot: '',
+    keyHook: getNextFreeHook(),
+    countryCode: '',
+    phone: '',
+    customerId: null
+  });
 
   useEffect(() => {
     if (editingTicket && editingTicket.vehicle) {
-      const phoneParts = (editingTicket.guestPhone || "").split(' ');
+      const phoneParts = (editingTicket.guestPhone || '').split(' ');
       setFormData({
-        make: editingTicket.vehicle.make || '', model: editingTicket.vehicle.model || '',
-        color: editingTicket.vehicle.color || '', plate: editingTicket.vehicle.licensePlate || '',
-        spot: editingTicket.parkingSpot || '', countryCode: phoneParts[0] || '', phone: phoneParts.slice(1).join(' ') || '',
+        make: editingTicket.vehicle.make || '',
+        model: editingTicket.vehicle.model || '',
+        color: editingTicket.vehicle.color || '',
+        plate: editingTicket.vehicle.licensePlate || '',
+        spot: editingTicket.parkingSpot || '',
+        keyHook: editingTicket.keyHook ? String(editingTicket.keyHook) : getNextFreeHook(),
+        countryCode: phoneParts[0] || '',
+        phone: phoneParts.slice(1).join(' ') || '',
         customerId: editingTicket.customerId || null
       });
     } else if (prefillVipData) {
-      const phoneParts = (prefillVipData.phone || "").split(' ');
+      const phoneParts = (prefillVipData.phone || '').split(' ');
       setFormData({
-        make: prefillVipData.make || '', model: prefillVipData.model || '',
-        color: prefillVipData.color || '', plate: prefillVipData.licensePlate || '',
-        spot: '', countryCode: phoneParts[0] || '', phone: phoneParts.slice(1).join(' ') || '',
+        make: prefillVipData.make || '',
+        model: prefillVipData.model || '',
+        color: prefillVipData.color || '',
+        plate: prefillVipData.licensePlate || '',
+        spot: '',
+        keyHook: getNextFreeHook(),
+        countryCode: phoneParts[0] || '',
+        phone: phoneParts.slice(1).join(' ') || '',
         customerId: prefillVipData.customerId || null,
         isVipMember: Boolean(prefillVipData.isVipMember)
       });
@@ -80,11 +156,20 @@ export default function LogArrivalModal({
     }
 
     const fullPhone = `${formData.countryCode} ${formData.phone}`.trim();
+    const cleanedHook = formData.keyHook ? String(formData.keyHook).trim() : null;
+    const cleanedPhotos = {};
+    Object.entries(damagePhotos).forEach(([k, v]) => {
+      if (v) cleanedPhotos[k] = v;
+    });
+    const hasPhotos = Object.keys(cleanedPhotos).length > 0;
 
     if (editingTicket) {
       if (lockDetails) {
         await update(ref(db, `tickets/${editingTicket.id}`), {
-          parkingSpot: formData.spot
+          parkingSpot: formData.spot,
+          keyHook: cleanedHook,
+          damagePhotos: hasPhotos ? cleanedPhotos : null,
+          damageNotes: damageNotes.trim() || null
         });
       } else {
         await update(ref(db, `tickets/${editingTicket.id}`), {
@@ -92,8 +177,11 @@ export default function LogArrivalModal({
           customerId: formData.customerId || null,
           vehicle: { make: formData.make, model: formData.model, color: formData.color, licensePlate: normalizedPlate },
           parkingSpot: formData.spot,
-          status: editingTicket.status === "draft" ? "parked" : editingTicket.status,
-          "timestamps/parkedAt": editingTicket.status === "draft" ? Date.now() : (editingTicket.timestamps?.parkedAt || Date.now())
+          keyHook: cleanedHook,
+          damagePhotos: hasPhotos ? cleanedPhotos : null,
+          damageNotes: damageNotes.trim() || null,
+          status: editingTicket.status === 'draft' ? 'parked' : editingTicket.status,
+          'timestamps/parkedAt': editingTicket.status === 'draft' ? Date.now() : (editingTicket.timestamps?.parkedAt || Date.now())
         });
       }
       onClose();
@@ -105,7 +193,12 @@ export default function LogArrivalModal({
         customerId: formData.customerId || null,
         isVipMember: Boolean(formData.isVipMember),
         vehicle: { make: formData.make, model: formData.model, color: formData.color, licensePlate: normalizedPlate },
-        parkingSpot: formData.spot, status: "parked", parkedByUserId: auth.currentUser.uid,
+        parkingSpot: formData.spot,
+        keyHook: cleanedHook,
+        damagePhotos: hasPhotos ? cleanedPhotos : null,
+        damageNotes: damageNotes.trim() || null,
+        status: 'parked',
+        parkedByUserId: auth.currentUser.uid,
         timestamps: { parkedAt: Date.now(), requestedAt: null, retrievedAt: null }
       });
 
@@ -122,18 +215,25 @@ export default function LogArrivalModal({
     const plate = e.target.value.toUpperCase();
     if (knownPlates && knownPlates[plate]) {
       const past = knownPlates[plate];
-      const phoneParts = (past.guestPhone || "").split(' ');
+      const phoneParts = (past.guestPhone || '').split(' ');
       setFormData({
-        ...formData, plate: plate, make: past.vehicle?.make || '', model: past.vehicle?.model || '',
-        color: past.vehicle?.color || '', countryCode: phoneParts[0] || '', phone: phoneParts.slice(1).join(' ') || '',
+        ...formData,
+        plate: plate,
+        make: past.vehicle?.make || '',
+        model: past.vehicle?.model || '',
+        color: past.vehicle?.color || '',
+        countryCode: phoneParts[0] || '',
+        phone: phoneParts.slice(1).join(' ') || '',
         customerId: past.customerId || null
       });
     }
   };
 
+  const isWidePicker = isMapOpen || isHookPickerOpen;
+
   return (
     <div className="modal-overlay">
-      <div className="vibrant-card animate-scale-in" style={{ width: '94%', maxWidth: isMapOpen ? '850px' : '420px', padding: '24px 20px', maxHeight: '90vh', overflowY: 'auto', transition: 'max-width 0.4s cubic-bezier(0.16, 1, 0.3, 1)' }}>
+      <div className="vibrant-card animate-scale-in" style={{ width: '94%', maxWidth: isWidePicker ? '850px' : '420px', padding: '24px 20px', maxHeight: '90vh', overflowY: 'auto', transition: 'max-width 0.4s cubic-bezier(0.16, 1, 0.3, 1)' }}>
 
         {newlyCreatedTicket ? (
           <div className="animate-slide-up">
@@ -166,11 +266,40 @@ export default function LogArrivalModal({
             </div>
             <button onClick={() => setIsMapOpen(false)} className="btn-outline" style={{ width: '100%', marginTop: '24px' }}>Cancel Selection</button>
           </div>
+        ) : isHookPickerOpen ? (
+          <div className="animate-slide-up" style={{ textAlign: 'left' }}>
+            <h2 className="heading-brand" style={{ color: 'var(--text-main)', fontSize: '1.5rem', marginBottom: '4px' }}>🔑 SELECT KEY-BOARD HOOK</h2>
+            <p style={{ margin: '0 0 12px 0', color: 'var(--text-muted)', fontSize: '0.88rem', fontWeight: 500 }}>
+              Assign the physical podium hook where this vehicle's key is stored.
+            </p>
+            <div className="parking-map" style={{ maxHeight: '58vh' }}>
+              {Array.from({ length: TOTAL_KEY_HOOKS }, (_, idx) => String(idx + 1)).map(hook => {
+                const isOccupied = occupiedKeyHooks.includes(hook) && hook !== formData.keyHook;
+                const isSelected = formData.keyHook === hook;
+                return (
+                  <div
+                    key={hook}
+                    className={`spot-box ${isOccupied ? 'spot-occupied' : 'spot-empty'}`}
+                    style={isSelected ? { background: '#0f172a', color: '#34d399', borderColor: '#34d399' } : {}}
+                    onClick={() => {
+                      if (!isOccupied) {
+                        setFormData({ ...formData, keyHook: hook });
+                        setIsHookPickerOpen(false);
+                      }
+                    }}
+                  >
+                    #{hook}
+                  </div>
+                );
+              })}
+            </div>
+            <button onClick={() => setIsHookPickerOpen(false)} className="btn-outline" style={{ width: '100%', marginTop: '24px' }}>Cancel Selection</button>
+          </div>
         ) : (
           <form onSubmit={handleSubmit} className="animate-slide-up">
             <h2 className="heading-brand" style={{ color: 'var(--text-main)', fontSize: '1.5rem', marginBottom: '16px' }}>
               {editingTicket && editingTicket.id !== 'new'
-                ? (lockDetails ? 'CHANGE PARKING SPOT' : 'EDIT DETAILS')
+                ? (lockDetails ? 'CHANGE SPOT & KEY HOOK' : 'EDIT DETAILS')
                 : prefillVipData
                 ? (prefillVipData.isVipMember ? '👑 VIP PASS SCANNED' : '⚡ GUEST PASS SCANNED')
                 : 'LOG ARRIVAL'}
@@ -205,19 +334,34 @@ export default function LogArrivalModal({
                   </div>
                 </div>
 
-                <input
-                  readOnly
-                  placeholder="Tap to Select Parking Spot"
-                  className="vibrant-input"
-                  style={{
-                    marginBottom: '20px', textAlign: 'center', fontSize: '1rem', fontWeight: '800', cursor: 'pointer',
-                    color: formData.spot ? 'var(--accent-green)' : 'var(--danger-red)',
-                    border: formData.spot ? '2px solid var(--accent-green)' : '2px dashed var(--danger-red)',
-                    background: formData.spot ? '#ecfdf5' : '#fef2f2'
-                  }}
-                  value={formData.spot ? `Spot: ${formData.spot} (Tap to Change)` : 'Tap to Select Spot'}
-                  onClick={() => setIsMapOpen(true)}
-                />
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '20px' }}>
+                  <input
+                    readOnly
+                    placeholder="Select Spot"
+                    className="vibrant-input"
+                    style={{
+                      textAlign: 'center', fontSize: '0.95rem', fontWeight: '800', cursor: 'pointer',
+                      color: formData.spot ? 'var(--accent-green)' : 'var(--danger-red)',
+                      border: formData.spot ? '2px solid var(--accent-green)' : '2px dashed var(--danger-red)',
+                      background: formData.spot ? '#ecfdf5' : '#fef2f2'
+                    }}
+                    value={formData.spot ? `Spot: ${formData.spot}` : 'Select Spot'}
+                    onClick={() => setIsMapOpen(true)}
+                  />
+                  <input
+                    readOnly
+                    placeholder="Key Hook"
+                    className="vibrant-input"
+                    style={{
+                      textAlign: 'center', fontSize: '0.95rem', fontWeight: '800', cursor: 'pointer',
+                      color: '#34d399',
+                      border: '2px solid #334155',
+                      background: '#0f172a'
+                    }}
+                    value={formData.keyHook ? `🔑 Hook #${formData.keyHook}` : '🔑 Pick Hook'}
+                    onClick={() => setIsHookPickerOpen(true)}
+                  />
+                </div>
               </>
             ) : (
               <>
@@ -228,11 +372,15 @@ export default function LogArrivalModal({
                   <Autocomplete options={availableModels} value={formData.model} onChange={(val) => setFormData({ ...formData, model: val })} placeholder="Model" isObject={false} />
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                  <input placeholder="Color" className="vibrant-input" style={{ marginBottom: '12px' }} value={formData.color} onChange={e => setFormData({ ...formData, color: e.target.value })} autoComplete="off" />
+                <input placeholder="Color" className="vibrant-input" style={{ marginBottom: '12px' }} value={formData.color} onChange={e => setFormData({ ...formData, color: e.target.value })} autoComplete="off" />
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
                   <input readOnly placeholder="Select Spot" className="vibrant-input"
-                    style={{ marginBottom: '12px', textAlign: 'center', color: formData.spot ? 'var(--accent-green)' : 'var(--danger-red)', fontWeight: '700', cursor: 'pointer', border: formData.spot ? '1.5px solid var(--accent-green)' : '1.5px dashed var(--danger-red)' }}
-                    value={formData.spot || "Select Spot"} onClick={() => setIsMapOpen(true)} />
+                    style={{ textAlign: 'center', color: formData.spot ? 'var(--accent-green)' : 'var(--danger-red)', fontWeight: '700', cursor: 'pointer', border: formData.spot ? '1.5px solid var(--accent-green)' : '1.5px dashed var(--danger-red)' }}
+                    value={formData.spot || 'Select Spot'} onClick={() => setIsMapOpen(true)} />
+                  <input readOnly placeholder="Key Hook" className="vibrant-input"
+                    style={{ textAlign: 'center', color: '#34d399', background: '#0f172a', border: '1.5px solid #334155', fontWeight: '800', cursor: 'pointer' }}
+                    value={formData.keyHook ? `🔑 Hook #${formData.keyHook}` : '🔑 Pick Hook'} onClick={() => setIsHookPickerOpen(true)} />
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: '12px', alignItems: 'start', marginBottom: '8px' }}>
@@ -251,10 +399,75 @@ export default function LogArrivalModal({
               </>
             )}
 
+            <div style={{ background: 'var(--bg-color)', border: '1.5px solid var(--card-border)', borderRadius: '14px', padding: '12px', marginBottom: '16px', textAlign: 'left' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                <span style={{ fontWeight: 800, fontSize: '0.82rem', color: 'var(--text-main)' }}>
+                  🛡️ 360° Arrival Damage Shield
+                </span>
+                <span style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--accent-green)' }}>
+                  {Object.values(damagePhotos).filter(Boolean).length} / 4 Photos
+                </span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '10px' }}>
+                {DAMAGE_ANGLES.map(({ key, label }) => {
+                  const preview = damagePhotos[key];
+                  return (
+                    <label
+                      key={key}
+                      style={{
+                        position: 'relative',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        height: '76px',
+                        borderRadius: '10px',
+                        border: preview ? '1.5px solid var(--accent-green)' : '1.5px dashed var(--card-border)',
+                        background: preview ? '#0f172a' : 'var(--card-bg)',
+                        cursor: 'pointer',
+                        overflow: 'hidden'
+                      }}
+                    >
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        style={{ display: 'none' }}
+                        onChange={(e) => handlePhotoUpload(key, e.target.files?.[0])}
+                      />
+                      {preview ? (
+                        <>
+                          <img src={preview} alt={label} style={{ width: '100%', height: '100%', objectFit: 'cover', opacity: 0.85 }} />
+                          <span style={{ position: 'absolute', bottom: '4px', left: '6px', background: 'rgba(15,23,42,0.8)', color: '#fff', fontSize: '0.68rem', fontWeight: 800, padding: '2px 6px', borderRadius: '6px' }}>
+                            ✓ {label}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span style={{ fontSize: '1.1rem', lineHeight: 1 }}>📷</span>
+                          <span style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-muted)', marginTop: '4px' }}>{label}</span>
+                        </>
+                      )}
+                    </label>
+                  );
+                })}
+              </div>
+
+              <input
+                type="text"
+                placeholder="Optional: Note existing scratches or dents..."
+                className="vibrant-input"
+                style={{ marginBottom: 0, padding: '8px 12px', fontSize: '0.84rem' }}
+                value={damageNotes}
+                onChange={(e) => setDamageNotes(e.target.value)}
+              />
+            </div>
+
             <div style={{ display: 'flex', gap: '12px' }}>
               <button type="submit" className="btn-green" style={{ flex: 2 }}>
                 {editingTicket && editingTicket.id !== 'new'
-                  ? (lockDetails ? 'Update Spot' : 'Save Update')
+                  ? (lockDetails ? 'Update Spot & Hook' : 'Save Update')
                   : (prefillVipData || formData.customerId) ? 'Park Vehicle' : 'Generate Ticket'}
               </button>
               <button type="button" onClick={onClose} className="btn-outline" style={{ flex: 1 }}>Cancel</button>

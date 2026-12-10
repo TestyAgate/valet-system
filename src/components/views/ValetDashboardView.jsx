@@ -19,6 +19,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
   const [draftToEdit, setDraftToEdit] = useState(null);
   const [knownPlates, setKnownPlates] = useState({});
   const [promptConfig, setPromptConfig] = useState({ isOpen: false, ticketId: null, expectedPlate: '' });
+  const [inspectTicket, setInspectTicket] = useState(null);
 
   const currentDomain = window.location.origin;
 
@@ -37,7 +38,12 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
 
         if (!valetInitRef.current && prev) {
           if (prev.status !== 'requested' && t.status === 'requested') {
-            triggerPushNotification('🚨 Vehicle Retrieval Requested!', `Bring ${carName} from Spot ${t.parkingSpot} to ${t.returnLocation || 'Main Entrance'}.`);
+            const hookText = t.keyHook ? ` • Key Hook #${t.keyHook}` : '';
+            const climateText = t.cabinClimate === 'cool' ? ' • ❄️ Cool Cabin' : t.cabinClimate === 'warm' ? ' • 🔥 Warm Cabin' : '';
+            triggerPushNotification(
+              '🚨 Vehicle Retrieval Requested!',
+              `Bring ${carName} from Spot ${t.parkingSpot}${hookText}${climateText} to ${t.returnLocation || 'Main Entrance'}.`
+            );
           }
           if (!prev.wantsWash && t.wantsWash) {
             triggerPushNotification('🫧 New Car Wash Ordered!', `${carName} in Spot ${t.parkingSpot} just paid for a wash.`);
@@ -237,6 +243,10 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
   const incomingReady = tickets.filter(t => t.status === "incoming" || t.status === "ready");
   const parked = tickets.filter(t => t.status === "parked");
   const occupiedSpots = parked.map(t => t.parkingSpot);
+  const occupiedKeyHooks = tickets
+    .map(t => t.keyHook)
+    .filter(Boolean)
+    .map(h => String(h));
 
   return (
     <div className="app-container">
@@ -280,12 +290,33 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
                   </span>
                 )}
                 <h3 style={{ margin: '8px 0 0 0', fontWeight: 800 }}>{t.vehicle?.make || 'Unknown'} <span style={{ color: 'var(--text-muted)' }}>{t.vehicle?.licensePlate || ''}</span></h3>
-                <p style={{ margin: '4px 0 0 0', fontWeight: 700 }}>Spot: {t.parkingSpot}</p>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '6px' }}>
+                  <span style={{ fontWeight: 700, fontSize: '0.92rem' }}>Spot: {t.parkingSpot}</span>
+                  {t.keyHook && (
+                    <span style={{ background: '#0f172a', color: '#34d399', padding: '3px 9px', borderRadius: '6px', fontSize: '0.78rem', fontWeight: 800, fontFamily: 'monospace' }}>
+                      🔑 Hook #{t.keyHook}
+                    </span>
+                  )}
+                </div>
                 {t.wantsWash && (
                   <div style={{ marginTop: '8px', padding: '8px', background: '#f0f9ff', borderRadius: '8px', fontSize: '0.85rem', fontWeight: 700, border: '1px solid #bae6fd' }}>
                     {t.washStatus === 'queued' && <span style={{ color: 'var(--warning-yellow)' }}>🫧 Wash Queued</span>}
                     {t.washStatus === 'washing' && <span style={{ color: 'var(--accent-blue)' }}>🫧 Washing In Progress</span>}
                     {t.washStatus === 'completed' && <span style={{ color: 'var(--accent-green)' }}>✨ Wash Completed</span>}
+                  </div>
+                )}
+                {t.cabinClimate && (
+                  <div style={{
+                    marginTop: '8px',
+                    padding: '8px 10px',
+                    borderRadius: '8px',
+                    fontSize: '0.84rem',
+                    fontWeight: 800,
+                    background: t.cabinClimate === 'cool' ? '#e0f2fe' : '#ffedd5',
+                    color: t.cabinClimate === 'cool' ? '#0369a1' : '#c2410c',
+                    border: `1px solid ${t.cabinClimate === 'cool' ? '#7dd3fc' : '#fdba74'}`
+                  }}>
+                    {t.cabinClimate === 'cool' ? '❄️ VIP Pre-Conditioning: Turn AC ON (Cool)' : '🔥 VIP Pre-Conditioning: Turn Heat ON (Warm)'}
                   </div>
                 )}
                 <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '12px', fontSize: '0.9rem', fontWeight: 700, marginTop: '8px', border: '1px solid #e2e8f0' }}>
@@ -304,6 +335,11 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
                   {t.status === 'ready' ? 'Waiting at Door' : 'On The Way'}
                 </span>
                 <h3 style={{ margin: '8px 0 12px 0', fontWeight: 800 }}>{t.vehicle?.make || 'Unknown'} <span style={{ color: 'var(--text-muted)' }}>{t.vehicle?.licensePlate || ''}</span></h3>
+                {t.keyHook && (
+                  <p style={{ margin: '-6px 0 10px 0', fontSize: '0.82rem', fontWeight: 800, color: 'var(--text-muted)' }}>
+                    🔑 Key Hook #{t.keyHook} • Spot {t.parkingSpot}
+                  </p>
+                )}
                 {t.status === 'incoming' ? (
                   <button onClick={() => changeStatus(t.id, 'status', 'ready')} className="btn-green" style={{ boxShadow: 'none' }}>Mark "Ready at Door"</button>
                 ) : (
@@ -315,9 +351,20 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
                       hasPin: Boolean(t.handoverPin)
                     })}
                     className="btn-outline"
-                    style={{ borderColor: 'var(--accent-green)', color: 'var(--accent-green)', boxShadow: 'none' }}
+                    style={{
+                      borderColor: 'var(--accent-green)',
+                      color: 'var(--accent-green)',
+                      boxShadow: 'none',
+                      width: '100%',
+                      maxWidth: '100%',
+                      boxSizing: 'border-box',
+                      whiteSpace: 'normal',
+                      lineHeight: 1.25,
+                      padding: '10px 12px',
+                      fontSize: '0.88rem'
+                    }}
                   >
-                    🔐 Verify Guest PIN & Handover
+                    🔐 Verify PIN & Handover
                   </button>
                 )}
               </div>
@@ -331,9 +378,26 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
                 <button className="edit-icon-btn" onClick={() => setDraftToEdit(t)}>✏️</button>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <h3 style={{ margin: 0, fontWeight: 700 }}>{t.vehicle?.make || 'Unknown'}</h3>
-                  <span className="status-badge status-parked" style={{ background: '#f8fafc', border: '1px solid #e2e8f0' }}>{t.parkingSpot}</span>
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                    {t.keyHook && (
+                      <span className="status-badge" style={{ background: '#0f172a', color: '#34d399', border: '1px solid #334155', fontSize: '0.75rem', padding: '4px 8px', fontFamily: 'monospace' }}>
+                        🔑 #{t.keyHook}
+                      </span>
+                    )}
+                    <span className="status-badge status-parked" style={{ background: '#f8fafc', border: '1px solid #e2e8f0' }}>{t.parkingSpot}</span>
+                  </div>
                 </div>
                 <p style={{ margin: 0, color: 'var(--text-muted)', fontWeight: 600 }}>{t.vehicle?.licensePlate || ''}</p>
+                {t.damagePhotos && Object.keys(t.damagePhotos).length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setInspectTicket(t)}
+                    className="btn-outline"
+                    style={{ padding: '6px 10px', fontSize: '0.78rem', marginTop: '4px', boxShadow: 'none', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)' }}
+                  >
+                    🛡️ View {Object.keys(t.damagePhotos).length}/4 Arrival Photos
+                  </button>
+                )}
                 {t.wantsWash && (
                   <div style={{ marginTop: '4px', padding: '8px', background: '#f0f9ff', borderRadius: '8px', fontSize: '0.85rem', fontWeight: 700, border: '1px solid #bae6fd' }}>
                     {t.washStatus === 'queued' && <span style={{ color: 'var(--warning-yellow)' }}>🫧 Wash Queued</span>}
@@ -349,6 +413,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
 
       {(draftToEdit || scannedVipPrefill) && (
         <LogArrivalModal
+          occupiedKeyHooks={occupiedKeyHooks}
           onClose={() => { setDraftToEdit(null); setScannedVipPrefill(null); }}
           venueId={venueId}
           parkingMap={parkingMap}
@@ -357,6 +422,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
           editingTicket={draftToEdit}
           prefillVipData={scannedVipPrefill}
           lockDetails={Boolean(
+            
             scannedVipPrefill ||
             draftToEdit?.customerId ||
             registeredVipCars.some(
@@ -401,6 +467,49 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
         }}
         onCancel={() => setPromptConfig({ ...promptConfig, isOpen: false })}
       />
+
+      {inspectTicket && (
+        <div className="modal-overlay" onClick={() => setInspectTicket(null)}>
+          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '520px', textAlign: 'left', padding: '22px' }} onClick={e => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <div>
+                <span style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--accent-green)', textTransform: 'uppercase' }}>
+                  🛡️ 360° Arrival Inspection
+                </span>
+                <h3 style={{ margin: '2px 0 0 0', fontWeight: 900 }}>
+                  {inspectTicket.vehicle?.make} {inspectTicket.vehicle?.model} ({inspectTicket.vehicle?.licensePlate})
+                </h3>
+              </div>
+              <button type="button" onClick={() => setInspectTicket(null)} style={{ background: 'transparent', border: 'none', fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-muted)', cursor: 'pointer' }}>✕</button>
+            </div>
+
+            {inspectTicket.damageNotes && (
+              <div style={{ background: '#fef3c7', color: '#92400e', padding: '10px 12px', borderRadius: '10px', fontSize: '0.85rem', fontWeight: 700, marginBottom: '14px' }}>
+                📝 Note: {inspectTicket.damageNotes}
+              </div>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '16px' }}>
+              {['front', 'back', 'left', 'right'].map((angle) => {
+                const src = inspectTicket.damagePhotos?.[angle];
+                if (!src) return null;
+                return (
+                  <div key={angle} style={{ borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--card-border)', background: '#0f172a' }}>
+                    <img src={src} alt={angle} style={{ width: '100%', height: '130px', objectFit: 'cover', display: 'block' }} />
+                    <div style={{ padding: '6px 10px', color: '#fff', fontSize: '0.76rem', fontWeight: 800, textTransform: 'uppercase' }}>
+                      {angle}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <button type="button" onClick={() => setInspectTicket(null)} className="btn-outline" style={{ width: '100%' }}>
+              Close Inspection
+            </button>
+          </div>
+        </div>
+      )}
 
       {showScannerModal && (
         <div className="modal-overlay">

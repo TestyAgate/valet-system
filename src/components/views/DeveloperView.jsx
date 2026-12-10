@@ -20,6 +20,19 @@ export default function DeveloperView({ userProfile }) {
   const [newVenueId, setNewVenueId] = useState('');
   const [newVenueName, setNewVenueName] = useState('');
   const [newVenueTier, setNewVenueTier] = useState(1);
+  const [newVenueCategory, setNewVenueCategory] = useState('hotel');
+  const [newVenueLocation, setNewVenueLocation] = useState('');
+  const [editingVenue, setEditingVenue] = useState(null);
+  const [vipTrackerUser, setVipTrackerUser] = useState(null);
+
+  const parseCoords = (input = '') => {
+    const str = String(input).trim();
+    const match =
+      str.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) ||
+      str.match(/[?&](?:q|ll|destination)=(-?\d+\.\d+),(-?\d+\.\d+)/) ||
+      str.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
+    return match ? { lat: parseFloat(match[1]), lng: parseFloat(match[2]) } : null;
+  };
   const [customerSearch, setCustomerSearch] = useState('');
 
   useEffect(() => {
@@ -49,12 +62,34 @@ export default function DeveloperView({ userProfile }) {
   const handleCreateVenue = async (e) => {
     e.preventDefault();
     const cleanId = newVenueId.trim();
+    const coords = parseCoords(newVenueLocation);
     await set(ref(db, `venues/${cleanId}`), {
-      name: newVenueName, type: "hotel", isActive: true,
+      name: newVenueName,
+      category: newVenueCategory,
+      type: newVenueCategory,
+      location: newVenueLocation.trim(),
+      ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
+      isActive: true,
       settings: { tier: newVenueTier, carWashEnabled: newVenueTier === 2, carWashPrice: 25, returnLocations: ["Main Entrance"] }
     });
-    setNewVenueId(''); setNewVenueName('');
-    showNotice("Venue Created", `${newVenueName} (${cleanId}) is now live on Tier ${newVenueTier}.`, false);
+    setNewVenueId(''); setNewVenueName(''); setNewVenueLocation('');
+    showNotice("Venue Created", `${newVenueName} (${cleanId}) is now live in Nearby (${newVenueCategory}).`, false);
+  };
+
+  const handleSaveVenueEdit = async (e) => {
+    e.preventDefault();
+    if (!editingVenue) return;
+    const coords = parseCoords(editingVenue.location);
+    await update(ref(db, `venues/${editingVenue.id}`), {
+      name: editingVenue.name,
+      category: editingVenue.category,
+      type: editingVenue.category,
+      location: (editingVenue.location || '').trim(),
+      lat: coords ? coords.lat : null,
+      lng: coords ? coords.lng : null
+    });
+    setEditingVenue(null);
+    showNotice("Venue Updated", "Location and category saved to Nearby.", false);
   };
 
   const handleProvisionUser = async (e) => {
@@ -157,22 +192,37 @@ export default function DeveloperView({ userProfile }) {
         : `Manually activate VIP Black Card for ${customer.email || customer.name}?`,
       isDanger: currentlyVip,
       onConfirm: async () => {
+        const now = Date.now();
         if (currentlyVip) {
+          const revokeLog = {
+            id: `pay_${now}`,
+            plan: 'Sky Black Card',
+            price: 0,
+            method: 'Admin Action',
+            last4: '----',
+            date: now,
+            status: 'Revoked'
+          };
           await update(ref(db, `users/${customer.uid}`), {
             isVipMember: false,
-            "vipSubscription/status": "Revoked"
+            "vipSubscription/status": "Revoked",
+            [`vipPayments/${revokeLog.id}`]: revokeLog
           });
         } else {
+          const grantLog = {
+            id: `pay_${now}`,
+            plan: 'Sky Black Card',
+            price: 49,
+            method: customer.vipSubscription?.method || 'Admin Override',
+            last4: customer.vipSubscription?.last4 || 'COMP',
+            date: now,
+            nextRenewal: now + 30 * 24 * 60 * 60 * 1000,
+            status: 'Done'
+          };
           await update(ref(db, `users/${customer.uid}`), {
             isVipMember: true,
-            vipSubscription: {
-              plan: 'Sky Black Card',
-              price: 49,
-              method: customer.vipSubscription?.method || 'Admin Override',
-              last4: customer.vipSubscription?.last4 || 'COMP',
-              date: Date.now(),
-              status: 'Done'
-            }
+            vipSubscription: grantLog,
+            [`vipPayments/${grantLog.id}`]: grantLog
           });
         }
         setDevConfirm(prev => ({ ...prev, isOpen: false }));
@@ -230,9 +280,14 @@ export default function DeveloperView({ userProfile }) {
               <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'left', boxSizing: 'border-box' }}>
                 <h3 style={{ marginTop: 0, fontWeight: 800, color: 'var(--dev-black)' }}>Add New Client Venue</h3>
                 <form onSubmit={handleCreateVenue} style={{ display: 'flex', gap: '12px', alignItems: 'flex-start', flexWrap: 'wrap' }}>
-                  <input placeholder="Venue ID (e.g. venue_002)" required className="vibrant-input dev-focus" value={newVenueId} onChange={e => setNewVenueId(e.target.value.toLowerCase().replace(/\s+/g, '_'))} style={{ flex: 1, minWidth: '150px' }} />
-                  <input placeholder="Display Name (e.g. North Platte)" required className="vibrant-input dev-focus" value={newVenueName} onChange={e => setNewVenueName(e.target.value)} style={{ flex: 2, minWidth: '200px' }} />
-                  <select className="vibrant-input dev-focus" value={newVenueTier} onChange={e => setNewVenueTier(Number(e.target.value))} style={{ flex: 1, minWidth: '150px' }}>
+                  <input placeholder="Venue ID (e.g. venue_002)" required className="vibrant-input dev-focus" value={newVenueId} onChange={e => setNewVenueId(e.target.value.toLowerCase().replace(/\s+/g, '_'))} style={{ flex: 1, minWidth: '140px' }} />
+                  <input placeholder="Display Name (e.g. Waldorf Astoria)" required className="vibrant-input dev-focus" value={newVenueName} onChange={e => setNewVenueName(e.target.value)} style={{ flex: 2, minWidth: '180px' }} />
+                  <select className="vibrant-input dev-focus" value={newVenueCategory} onChange={e => setNewVenueCategory(e.target.value)} style={{ flex: 1, minWidth: '130px' }}>
+                    <option value="hotel">🏨 Hotel</option>
+                    <option value="restaurant">🍽️ Restaurant</option>
+                  </select>
+                  <input placeholder="Google Maps Link or Lat, Lng" className="vibrant-input dev-focus" value={newVenueLocation} onChange={e => setNewVenueLocation(e.target.value)} style={{ flex: 2, minWidth: '210px' }} />
+                  <select className="vibrant-input dev-focus" value={newVenueTier} onChange={e => setNewVenueTier(Number(e.target.value))} style={{ flex: 1, minWidth: '140px' }}>
                     <option value={1}>Tier 1 (Standard)</option>
                     <option value={2}>Tier 2 (Premium Wash)</option>
                   </select>
@@ -242,19 +297,31 @@ export default function DeveloperView({ userProfile }) {
 
               <div style={{ background: 'white', borderRadius: '16px', overflowX: 'auto', WebkitOverflowScrolling: 'touch', boxShadow: 'var(--shadow-lg)' }}>
                 <table className="luxury-table" style={{ boxShadow: 'none', margin: 0 }}>
-                  <thead><tr><th>Venue ID</th><th>Display Name</th><th>SaaS Tier</th><th>Status</th><th>Actions</th></tr></thead>
+                  <thead><tr><th>Venue ID</th><th>Display Name</th><th>Category</th><th>Location / GPS</th><th>SaaS Tier</th><th>Actions</th></tr></thead>
                   <tbody>
                     {allVenues.map(v => (
                       <tr key={v.id}>
                         <td style={{ fontWeight: '800', color: 'var(--dev-black)' }}>{v.id}</td>
                         <td style={{ fontWeight: '600', color: 'var(--dev-black)' }}>{v.name || 'Unnamed Venue'}</td>
+                        <td style={{ fontWeight: '700', textTransform: 'capitalize', color: 'var(--dev-black)' }}>
+                          {(v.category || v.type || 'hotel') === 'restaurant' ? '🍽️ Restaurant' : '🏨 Hotel'}
+                        </td>
+                        <td style={{ fontSize: '0.82rem', color: v.lat ? 'var(--accent-green)' : 'var(--text-muted)', fontWeight: 600 }}>
+                          {v.lat && v.lng ? `📍 GPS Linked` : (v.location ? '📍 Address Set' : 'Not set')}
+                        </td>
                         <td>
                           <span style={{ background: v.settings?.tier === 1 ? '#cbd5e1' : 'var(--warning-yellow)', color: v.settings?.tier === 1 ? '#475569' : '#fff', padding: '4px 12px', borderRadius: '6px', fontWeight: 800, fontSize: '0.8rem' }}>
                             Tier {v.settings?.tier || 1}
                           </span>
                         </td>
-                        <td style={{ color: 'var(--accent-green)', fontWeight: 700 }}>Active</td>
                         <td style={{ display: 'flex', gap: '8px' }}>
+                          <button
+                            onClick={() => setEditingVenue({ id: v.id, name: v.name || '', category: v.category || v.type || 'hotel', location: v.location || (v.lat && v.lng ? `${v.lat}, ${v.lng}` : '') })}
+                            className="btn-outline"
+                            style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none' }}
+                          >
+                            Edit Location
+                          </button>
                           <button onClick={() => promptToggleTier(v.id, v.settings?.tier || 1)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none' }}>Change Tier</button>
                           <button onClick={() => promptDeleteVenue(v.id)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none' }}>Delete</button>
                         </td>
@@ -602,6 +669,13 @@ export default function DeveloperView({ userProfile }) {
                                     <button onClick={() => handleResetPassword(c.email)} className="btn-outline" style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto' }}>
                                       Reset Pass
                                     </button>
+                                    <button
+                                      onClick={() => setVipTrackerUser(c)}
+                                      className="btn-outline"
+                                      style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)' }}
+                                    >
+                                      Billing
+                                    </button>
                                     <button onClick={() => promptToggleCustomerVip(c)} className="btn-outline" style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto', borderColor: '#f59e0b', color: '#b45309' }}>
                                       {c.isVipMember ? 'Revoke VIP' : 'Make VIP'}
                                     </button>
@@ -623,6 +697,146 @@ export default function DeveloperView({ userProfile }) {
           })()}
         </div>
       </div>
+
+      {vipTrackerUser && (() => {
+        const liveUser = allUsers.find(u => u.uid === vipTrackerUser.uid) || vipTrackerUser;
+        const paymentsObj = liveUser.vipPayments || {};
+        let history = Object.values(paymentsObj);
+        if (history.length === 0 && liveUser.vipSubscription) {
+          history = [liveUser.vipSubscription];
+        }
+        history.sort((a, b) => (b.date || 0) - (a.date || 0));
+
+        const totalPaid = history
+          .filter(p => p.status === 'Done')
+          .reduce((sum, p) => sum + (Number(p.price) || 0), 0);
+        const latestPaid = history.find(p => p.status === 'Done');
+        const nextRenewalTs = latestPaid?.nextRenewal || (latestPaid?.date ? latestPaid.date + 30 * 24 * 60 * 60 * 1000 : 0);
+        const nextRenewalDate = nextRenewalTs
+          ? new Date(nextRenewalTs).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
+          : 'N/A';
+        const isCurrentCyclePaid = Boolean(liveUser.isVipMember && nextRenewalTs > Date.now());
+        
+        const handleLogRenewal = async () => {
+          if (isCurrentCyclePaid) return;
+          const now = Date.now();
+          const renewalRecord = {
+            id: `pay_${now}`,
+            plan: 'Sky Black Card',
+            price: 49,
+            method: 'Dev Manual Renewal',
+            last4: 'ADMIN',
+            date: now,
+            nextRenewal: now + 30 * 24 * 60 * 60 * 1000,
+            status: 'Done'
+          };
+          await update(ref(db, `users/${liveUser.uid}`), {
+            isVipMember: true,
+            vipSubscription: renewalRecord,
+            [`vipPayments/${renewalRecord.id}`]: renewalRecord
+          });
+        };
+
+        return (
+          <div className="modal-overlay" onClick={() => setVipTrackerUser(null)}>
+            <div className="vibrant-card animate-scale-in" style={{ maxWidth: '580px', textAlign: 'left', padding: '24px' }} onClick={e => e.stopPropagation()}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', marginBottom: '16px' }}>
+                <div>
+                  <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#f59e0b', textTransform: 'uppercase', letterSpacing: '1px' }}>
+                    👑 VIP Payment Tracker
+                  </span>
+                  <h3 style={{ margin: '4px 0 2px 0', fontWeight: 900, fontSize: '1.35rem' }}>{liveUser.name || 'Unnamed Guest'}</h3>
+                  <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 600 }}>{liveUser.email}</div>
+                </div>
+                <button type="button" onClick={() => setVipTrackerUser(null)} style={{ background: 'transparent', border: 'none', fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-muted)', cursor: 'pointer' }}>✕</button>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px', marginBottom: '18px' }}>
+                <div style={{ background: 'var(--bg-color)', padding: '12px', borderRadius: '12px', border: '1px solid var(--card-border)' }}>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Status</div>
+                  <div style={{ fontSize: '1rem', fontWeight: 900, color: liveUser.isVipMember ? 'var(--accent-green)' : 'var(--text-muted)', marginTop: '4px' }}>
+                    {liveUser.isVipMember ? 'Active VIP' : 'Standard'}
+                  </div>
+                </div>
+                <div style={{ background: 'var(--bg-color)', padding: '12px', borderRadius: '12px', border: '1px solid var(--card-border)' }}>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total Paid</div>
+                  <div style={{ fontSize: '1rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>${totalPaid}.00</div>
+                </div>
+                <div style={{ background: 'var(--bg-color)', padding: '12px', borderRadius: '12px', border: '1px solid var(--card-border)' }}>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Next Renewal</div>
+                  <div style={{ fontSize: '0.92rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>
+                    {liveUser.isVipMember ? nextRenewalDate : '-'}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ maxHeight: '38vh', overflowY: 'auto', marginBottom: '18px', border: '1px solid var(--card-border)', borderRadius: '12px' }}>
+                {history.length === 0 ? (
+                  <p style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', margin: 0 }}>No VIP payments recorded for this account yet.</p>
+                ) : (
+                  <table className="luxury-table" style={{ boxShadow: 'none', borderRadius: 0 }}>
+                    <thead>
+                      <tr><th>Date</th><th>Method</th><th>Amount</th><th>Status</th></tr>
+                    </thead>
+                    <tbody>
+                      {history.map((p, idx) => {
+                        const { date, time } = formatTxDateTime(p.date);
+                        return (
+                          <tr key={p.id || idx}>
+                            <td style={{ fontSize: '0.84rem', fontWeight: 600 }}>{date} <span style={{ color: 'var(--text-muted)' }}>{time}</span></td>
+                            <td style={{ fontSize: '0.84rem', fontWeight: 600 }}>{p.method} {p.last4 && p.last4 !== '----' ? `•••• ${p.last4}` : ''}</td>
+                            <td style={{ fontSize: '0.88rem', fontWeight: 800 }}>${p.price || 0}.00</td>
+                            <td>
+                              <span style={{ background: p.status === 'Done' ? '#ecfdf5' : '#fef2f2', color: p.status === 'Done' ? 'var(--accent-green)' : 'var(--danger-red)', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '0.75rem' }}>
+                                {p.status}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', gap: '10px' }}>
+                <button
+                  type="button"
+                  onClick={handleLogRenewal}
+                  disabled={isCurrentCyclePaid}
+                  className="btn-green"
+                  style={{ flex: 2 }}
+                >
+                  {isCurrentCyclePaid ? `✓ Paid Until ${nextRenewalDate}` : '+ Log $49 Renewal'}
+                </button>
+                <button type="button" onClick={() => setVipTrackerUser(null)} className="btn-outline" style={{ flex: 1 }}>
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {editingVenue && (
+        <div className="modal-overlay" onClick={() => setEditingVenue(null)}>
+          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '440px', textAlign: 'left' }} onClick={e => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0, fontWeight: 800 }}>Edit Venue Location</h3>
+            <form onSubmit={handleSaveVenueEdit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <input className="vibrant-input" placeholder="Display Name" required value={editingVenue.name} onChange={e => setEditingVenue({ ...editingVenue, name: e.target.value })} />
+              <select className="vibrant-input" value={editingVenue.category} onChange={e => setEditingVenue({ ...editingVenue, category: e.target.value })}>
+                <option value="hotel">🏨 Hotel</option>
+                <option value="restaurant">🍽️ Restaurant</option>
+              </select>
+              <input className="vibrant-input" placeholder="Paste Google Maps Link or Lat, Lng" value={editingVenue.location} onChange={e => setEditingVenue({ ...editingVenue, location: e.target.value })} />
+              <div style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>
+                <button type="submit" className="btn-green" style={{ flex: 2 }}>Save Location</button>
+                <button type="button" onClick={() => setEditingVenue(null)} className="btn-outline" style={{ flex: 1 }}>Cancel</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       <CustomConfirmWidget
         isOpen={devConfirm.isOpen}

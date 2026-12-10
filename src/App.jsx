@@ -36,9 +36,6 @@ function App() {
   const requestedTicketId = searchParams.get('ticket');
 
   useEffect(() => {
-    const styleSheet = document.createElement("style");
-    styleSheet.innerText = vibrantStyles;
-    document.head.appendChild(styleSheet);
 
     if (requestedTicketId) {
       setActiveTicketOverlay(requestedTicketId);
@@ -75,7 +72,6 @@ function App() {
     return () => {
       unsubscribeAuth();
       if (unsubUserProfile) unsubUserProfile();
-      document.head.removeChild(styleSheet);
     };
   }, [requestedTicketId]);
 
@@ -178,6 +174,7 @@ function App() {
 
   return (
     <>
+      <style>{vibrantStyles}</style>
       {showIntro && (
         <AppIntroSplash
           ready={!authLoading}

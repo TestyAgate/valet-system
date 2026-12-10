@@ -714,6 +714,7 @@ export const vibrantStyles = `
   }
   .account-menu-row {
     width: 100%;
+    box-sizing: border-box;
     background: transparent;
     border: none;
     border-bottom: 1px solid var(--card-border);
@@ -795,4 +796,357 @@ export const vibrantStyles = `
   }
 
   .vibrant-card.no-pad { padding: 0 !important; }
+
+  /* --- DARK MODE PALETTE (DEEP NAVY SLATE #0f172a) --- */
+  [data-theme="dark"] {
+    --bg-color: #0f172a;
+    --card-bg: #1e293b;
+    --card-border: #334155;
+    --text-main: #f8fafc;
+    --text-muted: #94a3b8;
+    --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.35);
+    --shadow-md: 0 8px 20px rgba(0, 0, 0, 0.45);
+    --shadow-lg: 0 20px 40px rgba(0, 0, 0, 0.55);
+  }
+
+  [data-theme="dark"] body,
+  [data-theme="dark"] #root,
+  [data-theme="dark"] .app-container {
+    background-color: var(--bg-color);
+    color: var(--text-main);
+  }
+
+  [data-theme="dark"] .vibrant-input {
+    background-color: #0f172a;
+    border-color: #334155;
+    color: #f8fafc;
+  }
+  [data-theme="dark"] .vibrant-input::placeholder {
+    color: #64748b;
+  }
+  [data-theme="dark"] .btn-outline {
+    background: #1e293b;
+    border-color: #334155;
+    color: #f8fafc;
+  }
+  [data-theme="dark"] .lang-pill-light {
+    background: #1e293b;
+    border-color: #334155;
+    color: #f8fafc;
+  }
+  [data-theme="dark"] .lang-option-btn {
+    background: #0f172a;
+    border-color: #334155;
+    color: #f8fafc;
+  }
+  [data-theme="dark"] .lang-option-btn.active {
+    background: rgba(16, 185, 129, 0.16);
+    border-color: #10b981;
+    color: #34d399;
+  }
+  [data-theme="dark"] .segmented-tabs {
+    background: #1e293b;
+    border: 1px solid #334155;
+  }
+  [data-theme="dark"] .segmented-tab-btn.active {
+    background: #0f172a;
+    color: #34d399;
+  }
+  [data-theme="dark"] .luxury-table th {
+    background: #0f172a;
+    color: #94a3b8;
+    border-bottom-color: #334155;
+  }
+  [data-theme="dark"] .luxury-table td {
+    border-bottom-color: #334155;
+    color: #f8fafc;
+  }
+  [data-theme="dark"] .app-bottom-nav {
+    background: rgba(15, 23, 42, 0.85);
+    border-top-color: #334155;
+  }
+  [data-theme="dark"] .landing-nav {
+    background: rgba(15, 23, 42, 0.9);
+    border-bottom-color: #1e293b;
+  }
+  
+  /* --- APPLE-STYLE SMOOTH TOGGLE SWITCH --- */
+  .ios-switch {
+    position: relative;
+    width: 52px;
+    height: 32px;
+    border-radius: 999px;
+    border: none;
+    padding: 2px;
+    background: #cbd5e1;
+    cursor: pointer;
+    transition: background-color 0.28s cubic-bezier(0.25, 0.8, 0.25, 1);
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+  [data-theme="dark"] .ios-switch {
+    background: #334155;
+  }
+  .ios-switch.on {
+    background: var(--accent-green);
+  }
+  .ios-switch-thumb {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22), 0 0 1px rgba(15, 23, 42, 0.12);
+    transition: transform 0.28s cubic-bezier(0.34, 1.35, 0.64, 1), width 0.2s ease;
+    transform: translateX(0);
+  }
+  .ios-switch.on .ios-switch-thumb {
+    transform: translateX(20px);
+  }
+  [dir="rtl"] .ios-switch.on .ios-switch-thumb {
+    transform: translateX(-20px);
+  }
+  .ios-switch:active .ios-switch-thumb {
+    width: 31px;
+  }
+  .ios-switch.on:active .ios-switch-thumb {
+    transform: translateX(17px);
+  }
+  [dir="rtl"] .ios-switch.on:active .ios-switch-thumb {
+    transform: translateX(-17px);
+  }
+
+  /* --- LIQUID GLASS FLOATING DOCK & TOP ACTION CIRCLES --- */
+  .has-bottom-nav {
+    padding-bottom: calc(114px + env(safe-area-inset-bottom)) !important;
+  }
+
+  .glass-dock-wrapper {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 950;
+    padding: 0 16px calc(16px + env(safe-area-inset-bottom)) 16px;
+    pointer-events: none;
+  }
+  .glass-dock-inner {
+    max-width: 460px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    pointer-events: auto;
+  }
+
+  .glass-dock-pill {
+    flex: 1;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 4px;
+    padding: 6px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.22) 100%);
+    backdrop-filter: blur(22px) saturate(200%);
+    -webkit-backdrop-filter: blur(22px) saturate(200%);
+    border: 1px solid rgba(255, 255, 255, 0.65);
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), inset 0 1.5px 1px rgba(255, 255, 255, 0.85);
+  }
+  [data-theme="dark"] .glass-dock-pill {
+    background: linear-gradient(135deg, rgba(30, 41, 59, 0.48) 0%, rgba(15, 23, 42, 0.32) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), inset 0 1px 1px rgba(255, 255, 255, 0.16);
+  }
+
+  .glass-dock-btn {
+    position: relative;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 52px;
+    padding: 6px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-family: var(--font-ui);
+    transition: background 0.22s ease, color 0.22s ease, transform 0.14s ease;
+  }
+  .glass-dock-btn.active {
+    background: rgba(16, 185, 129, 0.16);
+    color: var(--accent-green);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  }
+  [data-theme="dark"] .glass-dock-btn.active {
+    background: rgba(16, 185, 129, 0.22);
+    color: #34d399;
+  }
+  .glass-dock-icon-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .glass-dock-label {
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.2px;
+  }
+  .glass-dock-badge {
+    position: absolute;
+    top: -6px;
+    right: -10px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--accent-green);
+    color: #fff;
+    font-size: 0.66rem;
+    font-weight: 900;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 8px rgba(16, 185, 129, 0.5);
+  }
+
+  /* Detached Circular Glass + Action Button */
+  .glass-dock-fab {
+    width: 62px;
+    height: 62px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    border: 1px solid rgba(255, 255, 255, 0.65);
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.24) 100%);
+    backdrop-filter: blur(22px) saturate(200%);
+    -webkit-backdrop-filter: blur(22px) saturate(200%);
+    color: var(--text-main);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16), inset 0 1.5px 1px rgba(255, 255, 255, 0.85);
+    transition: transform 0.24s cubic-bezier(0.34, 1.4, 0.64, 1), background 0.2s ease, color 0.2s ease;
+  }
+  [data-theme="dark"] .glass-dock-fab {
+    background: linear-gradient(135deg, rgba(30, 41, 59, 0.52) 0%, rgba(15, 23, 42, 0.34) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    color: #f8fafc;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), inset 0 1px 1px rgba(255, 255, 255, 0.18);
+  }
+  .glass-dock-fab.open {
+    background: var(--accent-green);
+    color: #ffffff;
+    border-color: rgba(255, 255, 255, 0.35);
+    transform: rotate(45deg);
+  }
+
+  /* Top Bar Glass Icon Buttons (Notification Bell + Account) */
+  .glass-icon-btn {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 1px solid var(--card-border);
+    background: rgba(255, 255, 255, 0.78);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    color: var(--text-main);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    box-shadow: var(--shadow-sm);
+    padding: 0;
+    font-family: var(--font-ui);
+    font-weight: 800;
+  }
+  [data-theme="dark"] .glass-icon-btn {
+    background: rgba(30, 41, 59, 0.75);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #f8fafc;
+  }
+  .glass-icon-btn.active {
+    border-color: var(--accent-green);
+    color: var(--accent-green);
+    background: rgba(16, 185, 129, 0.14);
+  }
+  .glass-notif-dot {
+    position: absolute;
+    top: 9px;
+    right: 10px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--danger-red);
+    border: 2px solid var(--card-bg);
+  }
+
+  /* Thumb-Friendly Quick Action Bottom Sheet */
+  .quick-sheet-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 960;
+    background: rgba(15, 23, 42, 0.48);
+    backdrop-filter: blur(6px);
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding: 16px 16px calc(92px + env(safe-area-inset-bottom)) 16px;
+    animation: fadeIn 0.18s ease-out;
+  }
+  .quick-sheet-card {
+    width: 100%;
+    max-width: 440px;
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(22px) saturate(180%);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    border-radius: 26px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    box-shadow: 0 24px 56px rgba(15, 23, 42, 0.25);
+  }
+  [data-theme="dark"] .quick-sheet-card {
+    background: rgba(30, 41, 59, 0.9);
+    border-color: rgba(255, 255, 255, 0.14);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  }
+  .quick-sheet-action {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 58px;
+    padding: 12px 16px;
+    border-radius: 18px;
+    border: 1px solid var(--card-border);
+    background: var(--card-bg);
+    color: var(--text-main);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    cursor: pointer;
+    font-family: var(--font-ui);
+    text-align: start;
+  }
+  .quick-sheet-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
+    background: rgba(16, 185, 129, 0.14);
+    color: var(--accent-green);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.25rem;
+    flex-shrink: 0;
+  }
 `;

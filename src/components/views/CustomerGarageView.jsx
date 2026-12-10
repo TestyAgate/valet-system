@@ -9,16 +9,48 @@ import { ApplePayLogo, GooglePayLogo } from '../common/PaymentLogos';
 import Autocomplete from '../common/Autocomplete';
 import AppBottomNav from '../common/AppBottomNav';
 import LanguageSwitcher, { LanguagePickerModal } from '../common/LanguageSwitcher';
+import CustomConfirmWidget from '../common/CustomConfirmWidget';
+import { useTheme } from '../../context/ThemeContext';
+import IosSwitch from '../common/IosSwitch';
 
 export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket, isAppMode = false }) {
   const { t, currentLanguage, isRtl } = useLanguage();
+  const { isDark, toggleTheme } = useTheme();
   const [activeTab, setActiveTab] = useState('garage');
   const [myTickets, setMyTickets] = useState([]);
   const [allVenues, setAllVenues] = useState({});
+  const [venueOccupiedCounts, setVenueOccupiedCounts] = useState({});
+  const [nearbyFilter, setNearbyFilter] = useState('hotel');
+  const [userCoords, setUserCoords] = useState(null);
+  const [directionsVenue, setDirectionsVenue] = useState(null);
+
+  useEffect(() => {
+    if (activeTab !== 'nearby' || !navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => setUserCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      () => {},
+      { enableHighAccuracy: false, timeout: 8000 }
+    );
+  }, [activeTab]);
+
+  const getDistanceKm = (lat1, lon1, lat2, lon2) => {
+    const R = 6371;
+    const dLat = ((lat2 - lat1) * Math.PI) / 180;
+    const dLon = ((lon2 - lon1) * Math.PI) / 180;
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  };
   const [showAddCarModal, setShowAddCarModal] = useState(false);
   const [selectedPassCar, setSelectedPassCar] = useState(null);
   const [showVipModal, setShowVipModal] = useState(false);
   const [showLangModal, setShowLangModal] = useState(false);
+  const [carToDelete, setCarToDelete] = useState(null);
+  const [showQuickActions, setShowQuickActions] = useState(false);
+  const [showNotifModal, setShowNotifModal] = useState(false);
+  const [notifHistory, setNotifHistory] = useState([]);
+  const [unreadNotifs, setUnreadNotifs] = useState(0);
   const [manualTicketCode, setManualTicketCode] = useState('');
 
   const [tippingTicket, setTippingTicket] = useState(null);
@@ -35,17 +67,21 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
   };
 
   const handleSubscribeVip = async (method) => {
+    const now = Date.now();
     const subRecord = {
+      id: `pay_${now}`,
       plan: 'Sky Black Card',
       price: 49,
       method,
       last4: Math.floor(1000 + Math.random() * 9000),
-      date: Date.now(),
+      date: now,
+      nextRenewal: now + 30 * 24 * 60 * 60 * 1000,
       status: 'Done'
     };
     await update(ref(db, `users/${uid}`), {
       isVipMember: true,
-      vipSubscription: subRecord
+      vipSubscription: subRecord,
+      [`vipPayments/${subRecord.id}`]: subRecord
     });
     setShowVipModal(false);
     triggerPushNotification('👑 Sky Black Card Activated', 'You now have #1 Priority Retrieval and 50% off all car washes!');
@@ -65,6 +101,13 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
       if (snap.exists()) {
         const data = snap.val();
         const all = Object.keys(data).map(k => ({ id: k, ...data[k] }));
+        const occupiedMap = {};
+        all.forEach((tk) => {
+          if (tk.status !== 'retrieved' && tk.venueId) {
+            occupiedMap[tk.venueId] = (occupiedMap[tk.venueId] || 0) + 1;
+          }
+        });
+        setVenueOccupiedCounts(occupiedMap);
         const matched = all.filter(tk =>
           tk.customerId === uid ||
           (tk.vehicle?.licensePlate && myPlates.includes(tk.vehicle.licensePlate.toUpperCase()))
@@ -103,6 +146,20 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
 
     return () => { unsubVenues(); unsubTickets(); };
   }, [uid, JSON.stringify(myPlates)]);
+
+  useEffect(() => {
+    const onNotify = (e) => {
+      const detail = e.detail || {};
+      if (!detail.title) return;
+      setNotifHistory((prev) => [
+        { id: Date.now(), title: detail.title, body: detail.body || '', time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) },
+        ...prev
+      ].slice(0, 15));
+      setUnreadNotifs((c) => c + 1);
+    };
+    window.addEventListener('sky-valet-notify', onNotify);
+    return () => window.removeEventListener('sky-valet-notify', onNotify);
+  }, []);
 
   const handleAddCar = async (e) => {
     e.preventDefault();
@@ -173,8 +230,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
   const appNavItems = [
     { id: 'garage', label: t('navGarage'), icon: '🚘' },
     { id: 'live', label: t('navLive'), icon: '⚡', badge: liveBadgeCount > 0 ? liveBadgeCount : null },
-    { id: 'history', label: t('navHistory'), icon: '🧾' },
-    { id: 'account', label: t('navAccount'), icon: '⚙️' }
+    { id: 'nearby', label: 'Nearby', icon: '📍' }
   ];
 
   const renderLiveAndTipCards = () => (
@@ -185,10 +241,23 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
             const venueName = allVenues[activeT.venueId]?.name || 'Partner Venue';
             return (
               <div key={activeT.id} className="animate-scale-in" style={{ background: 'linear-gradient(135deg, #065f46 0%, #10b981 100%)', color: 'white', borderRadius: '20px', padding: '22px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px', boxShadow: 'var(--shadow-btn)' }}>
-                <div>
-                  <span style={{ background: 'rgba(255,255,255,0.2)', padding: '4px 12px', borderRadius: '999px', fontSize: '0.78rem', fontWeight: 800, textTransform: 'uppercase' }}>
-                    🟢 {t('liveParkedVehicle')} • {venueName}
-                  </span>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <span
+                  style={{
+                  display: 'inline-block',
+                  maxWidth: '100%',
+                  boxSizing: 'border-box',
+                  background: 'rgba(255,255,255,0.2)',
+                  padding: '6px 12px',
+                  borderRadius: '12px',
+                  fontSize: '0.75rem',
+                  fontWeight: 800,
+                  textTransform: 'uppercase',
+                  lineHeight: 1.35
+                }}
+              >
+                🟢 {t('liveParkedVehicle')} • {venueName}
+              </span>
                   <h3 style={{ margin: '10px 0 4px 0', fontSize: '1.45rem', fontWeight: 900 }}>
                     {activeT.vehicle?.make} {activeT.vehicle?.model} ({activeT.vehicle?.licensePlate})
                   </h3>
@@ -273,31 +342,47 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
       <div className="dashboard-wrapper" style={{ maxWidth: '1050px' }}>
         {isAppMode ? (
           <div className="app-top-bar">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
               <img
                 src="/icon-192.png"
                 alt="Sky Valet"
                 style={{ width: '38px', height: '38px', borderRadius: '10px', objectFit: 'cover', flexShrink: 0, boxShadow: 'var(--shadow-sm)' }}
               />
-              <div style={{ minWidth: 0 }}>
-                <span style={{ color: 'var(--accent-green)', fontWeight: 800, fontSize: '0.72rem', letterSpacing: '1.2px', textTransform: 'uppercase', display: 'block' }}>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <span style={{ color: 'var(--accent-green)', fontWeight: 800, fontSize: '0.7rem', letterSpacing: '0.8px', textTransform: 'uppercase', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {activeVenueName ? `📍 ${activeVenueName}` : (isSubscribed ? '👑 Sky Black Card' : 'Sky Valet')}
                 </span>
-                <h1 className="heading-dashboard" style={{ fontSize: '1.35rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <h1 className="heading-dashboard" style={{ fontSize: '1.3rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {activeTab === 'garage' && t('hiUser', { name: userProfile?.name?.split(' ')[0] || 'VIP' })}
                   {activeTab === 'live' && t('liveValet')}
                   {activeTab === 'history' && t('visitHistory')}
                   {activeTab === 'account' && t('accountSettings')}
+                  {activeTab === 'nearby' && 'Nearby Valet Spots'}
                 </h1>
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-              {activeTab !== 'account' && <LanguageSwitcher />}
-              {activeTab === 'garage' && (
-                <button onClick={() => setShowAddCarModal(true)} className="btn-green" style={{ width: 'auto', padding: '9px 14px', fontSize: '0.84rem' }}>
-                  {t('addCar')}
-                </button>
-              )}
+              <button
+                type="button"
+                className="glass-icon-btn"
+                aria-label="Notifications"
+                onClick={() => { setShowNotifModal(true); setUnreadNotifs(0); }}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                  <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                </svg>
+                {unreadNotifs > 0 && <span className="glass-notif-dot" />}
+              </button>
+
+              <button
+                type="button"
+                className={`glass-icon-btn ${activeTab === 'account' ? 'active' : ''}`}
+                aria-label="Account & Settings"
+                onClick={() => setActiveTab(activeTab === 'account' ? 'garage' : 'account')}
+              >
+                {(userProfile?.name || 'V').charAt(0).toUpperCase()}
+              </button>
             </div>
           </div>
         ) : (
@@ -336,18 +421,18 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
             type="button"
             onClick={() => setActiveTab('live')}
             style={{
-              width: '100%', marginBottom: '18px', padding: '14px 18px', borderRadius: '16px', border: 'none',
+              width: '100%', marginBottom: '18px', padding: '14px 16px', borderRadius: '16px', border: 'none',
               background: 'linear-gradient(135deg, #065f46 0%, #10b981 100%)', color: '#fff',
-              display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer',
-              fontFamily: 'var(--font-ui)', fontWeight: 800, fontSize: '0.92rem', boxShadow: 'var(--shadow-btn)'
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', cursor: 'pointer',
+              fontFamily: 'var(--font-ui)', fontWeight: 800, fontSize: '0.9rem', boxShadow: 'var(--shadow-btn)'
             }}
           >
-            <span>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
               {activeParkedTickets.length > 0
-                ? `🟢 ${activeParkedTickets[0].vehicle?.make} (${activeParkedTickets[0].status})`
+                ? `🟢 ${activeParkedTickets[0].vehicle?.make || ''} ${activeParkedTickets[0].vehicle?.model || ''} • ${activeParkedTickets[0].status.toUpperCase()}`
                 : `🔑 ${t('leaveTip')}`}
             </span>
-            <span>{t('open')} {arrow}</span>
+            <span style={{ flexShrink: 0 }}>{t('open')} {arrow}</span>
           </button>
         )}
 
@@ -383,7 +468,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px' }}>
                       <span className="plate-pill">{car.licensePlate}</span>
-                      <button onClick={() => handleDeleteCar(car.id)} style={{ background: 'rgba(255,255,255,0.1)', border: 'none', color: '#cbd5e1', borderRadius: '8px', padding: '6px 10px', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700 }}>
+                      <button onClick={() => setCarToDelete(car)} style={{ background: 'rgba(255,255,255,0.1)', border: 'none', color: '#cbd5e1', borderRadius: '8px', padding: '6px 10px', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700 }}>
                         {t('remove')}
                       </button>
                     </div>
@@ -440,6 +525,108 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
             )}
           </div>
         )}
+
+        {isAppMode && activeTab === 'nearby' && (() => {
+          const filteredVenues = Object.entries(allVenues)
+            .filter(([, venue]) => (venue.category || venue.type || 'hotel').toLowerCase() === nearbyFilter)
+            .map(([vId, venue]) => {
+              const distKm =
+                userCoords && typeof venue.lat === 'number' && typeof venue.lng === 'number'
+                  ? getDistanceKm(userCoords.lat, userCoords.lng, venue.lat, venue.lng)
+                  : null;
+              return { vId, venue, distKm };
+            })
+            .sort((a, b) => (a.distKm ?? Infinity) - (b.distKm ?? Infinity));
+
+          return (
+            <div className="animate-slide-up" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div className="segmented-tabs" style={{ marginBottom: '4px' }}>
+                <button
+                  type="button"
+                  onClick={() => setNearbyFilter('hotel')}
+                  className={`segmented-tab-btn ${nearbyFilter === 'hotel' ? 'active' : ''}`}
+                >
+                  🏨 Hotels
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNearbyFilter('restaurant')}
+                  className={`segmented-tab-btn ${nearbyFilter === 'restaurant' ? 'active' : ''}`}
+                >
+                  🍽️ Restaurants
+                </button>
+              </div>
+
+              {filteredVenues.map(({ vId, venue, distKm }) => {
+                const totalSpots = Array.isArray(venue.parkingMap)
+                  ? venue.parkingMap.reduce((sum, z) => sum + (Array.isArray(z.spots) ? z.spots.length : 0), 0)
+                  : 24;
+                const occupied = venueOccupiedCounts[vId] || 0;
+                const available = Math.max(0, totalSpots - occupied);
+                const isLow = available > 0 && available <= 4;
+                const isFull = available === 0;
+                const badgeColor = isFull ? 'var(--danger-red)' : isLow ? 'var(--warning-yellow)' : 'var(--accent-green)';
+
+                const rawLoc = (venue.locationUrl || venue.location || '').trim();
+                const directionsHref = rawLoc.startsWith('http://') || rawLoc.startsWith('https://')
+                  ? rawLoc
+                  : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(rawLoc || venue.name || 'Valet Parking')}`;
+
+                return (
+                  <div key={vId} className="mobile-receipt-card" style={{ gap: '12px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
+                      <div>
+                        <strong style={{ fontSize: '1.1rem', fontWeight: 900, display: 'block' }}>
+                          {venue.name || vId}
+                        </strong>
+                        <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                          {distKm !== null ? `📍 ${distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm.toFixed(1)} km`} away • ` : ''}
+                          {venue.settings?.carWashEnabled ? '🫧 Luxury Wash Bay' : '🚘 Express QR Valet'}
+                        </span>
+                        {venue.location &&
+  !venue.location.startsWith('http') &&
+  !/^-?\d+\.\d+\s*,\s*-?\d+\.\d+$/.test(venue.location.trim()) && (
+    <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginTop: '2px' }}>
+      📍 {venue.location}
+    </span>
+)}
+                      </div>
+                      <span
+                        style={{
+                          padding: '5px 11px',
+                          borderRadius: '999px',
+                          fontSize: '0.76rem',
+                          fontWeight: 900,
+                          background: `${badgeColor}20`,
+                          color: badgeColor,
+                          border: `1px solid ${badgeColor}55`,
+                          whiteSpace: 'nowrap'
+                        }}
+                      >
+                        {isFull ? 'FULL' : `${available} / ${totalSpots} OPEN`}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setDirectionsVenue(venue)}
+                      className="btn-green"
+                      style={{ width: '100%', padding: '11px 14px', fontSize: '0.9rem' }}
+                    >
+                      🧭 Directions
+                    </button>
+                  </div>
+                );
+              })}
+
+              {filteredVenues.length === 0 && (
+                <div className="editor-card" style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-muted)' }}>
+                  No partner {nearbyFilter === 'hotel' ? 'hotels' : 'restaurants'} listed yet.
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {activeTab === 'history' && (
           isAppMode ? (
@@ -546,13 +733,22 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                 </span>
               </button>
 
-              <div className="account-menu-row" style={{ cursor: 'default' }}>
-                <div>
-                  <div style={{ fontWeight: 800, fontSize: '0.96rem' }}>🎨 {t('appearance')}</div>
-                  <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 500 }}>{t('lightMode')}</div>
-                </div>
-                <span style={{ fontWeight: 800, fontSize: '0.82rem', color: 'var(--text-muted)' }}>Next</span>
-              </div>
+              <div
+             className="account-menu-row"
+             onClick={toggleTheme}
+             role="button"
+             tabIndex={0}
+           >
+             <div>
+               <div style={{ fontWeight: 800, fontSize: '0.96rem' }}>
+                 {isDark ? '🌙' : '☀️'} {t('appearance')}
+               </div>
+               <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+                 {isDark ? 'Dark Mode' : t('lightMode')}
+               </div>
+             </div>
+             <IosSwitch checked={isDark} onChange={toggleTheme} ariaLabel="Toggle Dark Mode" />
+           </div>
             </div>
 
             <button onClick={() => signOut(auth)} className="btn-action" style={{ width: '100%', padding: '15px', borderRadius: '14px', fontSize: '0.98rem' }}>
@@ -563,10 +759,179 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
       </div>
 
       {isAppMode && (
-        <AppBottomNav items={appNavItems} activeId={activeTab} onChange={(id) => setActiveTab(id)} />
+        <AppBottomNav
+          items={appNavItems}
+          activeId={activeTab}
+          onChange={(id) => { setShowQuickActions(false); setActiveTab(id); }}
+          onQuickAction={() => setShowQuickActions((prev) => !prev)}
+          quickActionOpen={showQuickActions}
+        />
+      )}
+
+      {showQuickActions && (
+        <div className="quick-sheet-backdrop" onClick={() => setShowQuickActions(false)}>
+          <div className="quick-sheet-card animate-slide-up" onClick={(e) => e.stopPropagation()}>
+            {garageCars.length > 0 && (
+              <button
+                type="button"
+                className="quick-sheet-action"
+                onClick={() => { setShowQuickActions(false); setSelectedPassCar(garageCars[0]); }}
+              >
+                <span className="quick-sheet-icon">📲</span>
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>{t('showQrPass')}</div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+                    {garageCars[0].make} {garageCars[0].model} ({garageCars[0].licensePlate})
+                  </div>
+                </div>
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="quick-sheet-action"
+              onClick={() => { setShowQuickActions(false); setShowAddCarModal(true); }}
+            >
+              <span className="quick-sheet-icon">🚘</span>
+              <div>
+                <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>{t('addVehicleTitle')}</div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+                  Save a new car to your VIP fleet
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className="quick-sheet-action"
+              onClick={() => { setShowQuickActions(false); setActiveTab('live'); }}
+            >
+              <span className="quick-sheet-icon">🎟️</span>
+              <div>
+                <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>{t('trackLiveTicket')}</div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+                  Check live status or enter a paper ticket ID
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className="quick-sheet-action"
+              onClick={() => { setShowQuickActions(false); setActiveTab('history'); }}
+            >
+              <span className="quick-sheet-icon">🧾</span>
+              <div>
+                <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>{t('visitHistory')}</div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+                  {pastTickets.length} past valet receipts & tips
+                </div>
+              </div>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {directionsVenue && (() => {
+        const hasCoords = typeof directionsVenue.lat === 'number' && typeof directionsVenue.lng === 'number';
+        const fallbackQuery = encodeURIComponent(
+          (directionsVenue.location && !directionsVenue.location.startsWith('http') ? directionsVenue.location : '') ||
+          directionsVenue.name ||
+          'Valet Parking'
+        );
+        const wazeUrl = hasCoords
+          ? `https://waze.com/ul?ll=${directionsVenue.lat},${directionsVenue.lng}&navigate=yes`
+          : `https://waze.com/ul?q=${fallbackQuery}&navigate=yes`;
+        const googleMapsUrl = hasCoords
+          ? `https://www.google.com/maps/dir/?api=1&destination=${directionsVenue.lat},${directionsVenue.lng}`
+          : (directionsVenue.location?.startsWith('http')
+              ? directionsVenue.location
+              : `https://www.google.com/maps/search/?api=1&query=${fallbackQuery}`);
+
+        return (
+          <div className="quick-sheet-backdrop" onClick={() => setDirectionsVenue(null)}>
+            <div className="quick-sheet-card animate-slide-up" onClick={(e) => e.stopPropagation()}>
+              <div style={{ padding: '6px 8px 4px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong style={{ fontSize: '1rem', fontWeight: 900 }}>Navigate to {directionsVenue.name}</strong>
+                <button type="button" onClick={() => setDirectionsVenue(null)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: '1.1rem', fontWeight: 800, cursor: 'pointer' }}>✕</button>
+              </div>
+
+              <a
+                href={wazeUrl}
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => setDirectionsVenue(null)}
+                className="quick-sheet-action"
+                style={{ textDecoration: 'none' }}
+              >
+                <span className="quick-sheet-icon" style={{ background: 'rgba(51, 204, 255, 0.16)', color: '#0284c7' }}>🚗</span>
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>Open in Waze</div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 500 }}>Live traffic & turn-by-turn navigation</div>
+                </div>
+              </a>
+
+              <a
+                href={googleMapsUrl}
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => setDirectionsVenue(null)}
+                className="quick-sheet-action"
+                style={{ textDecoration: 'none' }}
+              >
+                <span className="quick-sheet-icon">🗺️</span>
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>Open in Google Maps</div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 500 }}>Route & arrival time</div>
+                </div>
+              </a>
+            </div>
+          </div>
+        );
+      })()}
+
+      {showNotifModal && (
+        <div className="modal-overlay" onClick={() => setShowNotifModal(false)}>
+          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '420px', padding: '24px 20px', textAlign: isRtl ? 'right' : 'left' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 900 }}>🔔 Notifications</h3>
+              <button type="button" onClick={() => setShowNotifModal(false)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: '1.2rem', fontWeight: 800, cursor: 'pointer' }}>✕</button>
+            </div>
+            {notifHistory.length === 0 ? (
+              <p style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '24px 0', margin: 0, fontWeight: 500 }}>
+                No new alerts yet. Live parking, car wash, and retrieval updates will appear here.
+              </p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '55vh', overflowY: 'auto' }}>
+                {notifHistory.map((n) => (
+                  <div key={n.id} style={{ padding: '12px 14px', borderRadius: '14px', background: 'var(--bg-color)', border: '1px solid var(--card-border)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', marginBottom: '4px' }}>
+                      <strong style={{ fontSize: '0.92rem' }}>{n.title}</strong>
+                      <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 700 }}>{n.time}</span>
+                    </div>
+                    <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-muted)', fontWeight: 500 }}>{n.body}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       <LanguagePickerModal isOpen={showLangModal} onClose={() => setShowLangModal(false)} />
+
+      <CustomConfirmWidget
+        isOpen={Boolean(carToDelete)}
+        title="Remove Vehicle?"
+        message={`Are you sure you want to remove ${carToDelete?.make || ''} ${carToDelete?.model || ''} (${carToDelete?.licensePlate || ''}) from your garage?`}
+        confirmText={t('remove')}
+        isDanger={true}
+        onConfirm={async () => {
+          if (carToDelete) await handleDeleteCar(carToDelete.id);
+          setCarToDelete(null);
+        }}
+        onCancel={() => setCarToDelete(null)}
+      />  
 
       {tippingTicket && (
         <div className="modal-overlay">
@@ -627,6 +992,35 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
               <h3 style={{ margin: '6px 0 0 0', fontSize: '1.6rem', fontWeight: 900 }}>{selectedPassCar.make} {selectedPassCar.model}</h3>
               <p style={{ margin: '4px 0 0 0', color: '#94a3b8', fontWeight: 600 }}>{selectedPassCar.licensePlate} • {selectedPassCar.color}</p>
             </div>
+
+            {garageCars.length > 1 && (
+              <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '6px', marginBottom: '14px', justifyContent: 'center' }}>
+                {garageCars.map((car) => {
+                  const isCurrent = car.id === selectedPassCar.id;
+                  return (
+                    <button
+                      key={car.id}
+                      type="button"
+                      onClick={() => setSelectedPassCar(car)}
+                      style={{
+                        padding: '7px 12px',
+                        borderRadius: '999px',
+                        border: isCurrent ? '1.5px solid var(--accent-green)' : '1.5px solid var(--card-border)',
+                        background: isCurrent ? 'rgba(16, 185, 129, 0.14)' : 'transparent',
+                        color: isCurrent ? 'var(--accent-green)' : 'var(--text-muted)',
+                        fontWeight: 800,
+                        fontSize: '0.8rem',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                        fontFamily: 'var(--font-ui)'
+                      }}
+                    >
+                      🚘 {car.make} • {car.licensePlate}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', margin: '0 0 16px 0', fontWeight: 500 }}>
               {t('expressPassDesc')}

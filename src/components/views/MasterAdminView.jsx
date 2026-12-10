@@ -6,6 +6,7 @@ import { DEFAULT_VENUE_SETTINGS, getZonePrefix } from '../../config/valetConfig'
 import CustomConfirmWidget from '../common/CustomConfirmWidget';
 import LogArrivalModal from '../modals/LogArrivalModal';
 
+const PHOTO_RETENTION_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
 export default function MasterAdminView({ parkingMap, venueId, venueName, userProfile }) {
   const [history, setHistory] = useState([]);
   const [parkedCars, setParkedCars] = useState([]);
@@ -13,6 +14,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
   const [draftToEdit, setDraftToEdit] = useState(null);
   const [editingMap, setEditingMap] = useState([]);
   const [qrModalTicket, setQrModalTicket] = useState(null);
+  const [inspectTicket, setInspectTicket] = useState(null);
   const [knownPlates, setKnownPlates] = useState({});
   const [confirmConfig, setConfirmConfig] = useState({ isOpen: false, title: '', message: '', onConfirm: null, isDanger: true });
 
@@ -40,6 +42,14 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
           }
         });
         setKnownPlates(memory);
+
+        const now = Date.now();
+        allTickets.forEach(t => {
+          const refTime = t.timestamps?.retrievedAt || t.timestamps?.parkedAt || 0;
+          if (t.status === 'retrieved' && t.damagePhotos && refTime > 0 && (now - refTime) > PHOTO_RETENTION_MS) {
+            update(ref(db, `tickets/${t.id}`), { damagePhotos: null });
+          }
+        });
       } else {
         setParkedCars([]);
         setHistory([]);
@@ -208,6 +218,9 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                         <td style={{ display: 'flex', gap: '8px' }}>
                           <button onClick={() => setDraftToEdit(t)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none' }}>Edit</button>
                           <button onClick={() => setQrModalTicket(t.id)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none' }}>QR</button>
+                          {t.damagePhotos && Object.keys(t.damagePhotos).length > 0 && (
+                            <button onClick={() => setInspectTicket(t)} className="btn-outline" style={{ padding: '6px 10px', fontSize: '0.8rem', boxShadow: 'none', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)' }}>🛡️</button>
+                          )}
                           <button onClick={() => handleAdminDelete(t.id)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none' }}>Del</button>
                         </td>
                       </tr>
@@ -220,7 +233,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
 
             {activeTab === 'metrics' && (
               <table className="luxury-table animate-slide-up">
-                <thead><tr><th>Vehicle</th><th>Plate</th><th>Arrival Date</th><th>Wash</th><th>Tip</th><th>Retrieval Time</th></tr></thead>
+                <thead><tr><th>Vehicle</th><th>Plate</th><th>Arrival Date</th><th>Wash</th><th>Tip</th><th>Retrieval Time</th><th>Inspection</th></tr></thead>
                 <tbody>
                   {history.map(t => {
                     const { date } = formatDateTime(t.timestamps?.parkedAt);
@@ -240,10 +253,28 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                         <td style={{ fontWeight: 700, color: t.washPaid ? '#0ea5e9' : 'var(--text-muted)' }}>{t.washPaid ? 'Yes' : 'No'}</td>
                         <td style={{ fontWeight: 700, color: 'var(--accent-green)' }}>{t.tippedAmount ? `$${t.tippedAmount}` : '-'}</td>
                         <td style={{ color: mins > 5 ? 'var(--danger-red)' : 'var(--accent-green)', fontWeight: '800' }}>{mins}m {secs}s</td>
+                        <td>
+                          {t.damagePhotos && Object.keys(t.damagePhotos).length > 0 ? (() => {
+                            const refTime = t.timestamps?.retrievedAt || t.timestamps?.parkedAt || Date.now();
+                            const daysLeft = Math.max(1, Math.ceil((PHOTO_RETENTION_MS - (Date.now() - refTime)) / (24 * 60 * 60 * 1000)));
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => setInspectTicket(t)}
+                                className="btn-outline"
+                                style={{ padding: '5px 10px', fontSize: '0.76rem', boxShadow: 'none', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)', whiteSpace: 'nowrap' }}
+                              >
+                                🛡️ {Object.keys(t.damagePhotos).length}/4 ({daysLeft}d)
+                              </button>
+                            );
+                          })() : (
+                            <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>-</span>
+                          )}
+                        </td>
                       </tr>
                     );
                   })}
-                  {history.length === 0 && <tr><td colSpan="6" style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)' }}>No completed retrieval data.</td></tr>}
+                  {history.length === 0 && <tr><td colSpan="7" style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)' }}>No completed retrieval data.</td></tr>}
                 </tbody>
               </table>
             )}
@@ -334,6 +365,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
 
       {draftToEdit && (
         <LogArrivalModal
+          occupiedKeyHooks={parkedCars.map(t => t.keyHook).filter(Boolean).map(String)}
           onClose={() => setDraftToEdit(null)}
           venueId={venueId}
           parkingMap={parkingMap}
@@ -349,6 +381,84 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
             )
           }
         />
+      )}
+
+      {inspectTicket && (
+        <div className="modal-overlay" onClick={() => setInspectTicket(null)}>
+          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '520px', textAlign: 'left', padding: '22px' }} onClick={e => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <div>
+                <span style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--accent-green)', textTransform: 'uppercase' }}>
+                  🛡️ 360° Arrival Inspection (14-Day Archive)
+                </span>
+                <h3 style={{ margin: '2px 0 0 0', fontWeight: 900 }}>
+                  {inspectTicket.vehicle?.make} {inspectTicket.vehicle?.model} ({inspectTicket.vehicle?.licensePlate})
+                </h3>
+              </div>
+              <button type="button" onClick={() => setInspectTicket(null)} style={{ background: 'transparent', border: 'none', fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-muted)', cursor: 'pointer' }}>✕</button>
+            </div>
+
+            {inspectTicket.damageNotes && (
+              <div style={{ background: '#fef3c7', color: '#92400e', padding: '10px 12px', borderRadius: '10px', fontSize: '0.85rem', fontWeight: 700, marginBottom: '14px' }}>
+                📝 Note: {inspectTicket.damageNotes}
+              </div>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '16px' }}>
+              {['front', 'back', 'left', 'right'].map((angle) => {
+                const src = inspectTicket.damagePhotos?.[angle];
+                if (!src) return null;
+                const safePlate = (inspectTicket.vehicle?.licensePlate || 'vehicle').replace(/[^a-zA-Z0-9_-]/g, '');
+                const fileName = `${safePlate}_${angle}_arrival.jpg`;
+                return (
+                  <div key={angle} style={{ borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--card-border)', background: '#0f172a' }}>
+                    <img src={src} alt={angle} style={{ width: '100%', height: '130px', objectFit: 'cover', display: 'block' }} />
+                    <div style={{ padding: '6px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ color: '#fff', fontSize: '0.76rem', fontWeight: 800, textTransform: 'uppercase' }}>
+                        {angle}
+                      </span>
+                      <a
+                        href={src}
+                        download={fileName}
+                        style={{ color: '#34d399', fontSize: '0.74rem', fontWeight: 800, textDecoration: 'none' }}
+                      >
+                        ⬇ Save
+                      </a>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div style={{ display: 'flex', gap: '10px' }}>
+              <button
+                type="button"
+                className="btn-green"
+                style={{ flex: 2 }}
+                onClick={() => {
+                  const safePlate = (inspectTicket.vehicle?.licensePlate || 'vehicle').replace(/[^a-zA-Z0-9_-]/g, '');
+                  ['front', 'back', 'left', 'right'].forEach((angle, idx) => {
+                    const src = inspectTicket.damagePhotos?.[angle];
+                    if (!src) return;
+                    setTimeout(() => {
+                      const a = document.createElement('a');
+                      a.href = src;
+                      a.download = `${safePlate}_${angle}_arrival.jpg`;
+                      document.body.appendChild(a);
+                      a.click();
+                      document.body.removeChild(a);
+                    }, idx * 200);
+                  });
+                }}
+              >
+                ⬇ Download All Photos
+              </button>
+              <button type="button" onClick={() => setInspectTicket(null)} className="btn-outline" style={{ flex: 1 }}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {qrModalTicket && (
