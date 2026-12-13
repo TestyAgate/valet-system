@@ -42,3 +42,11 @@ export function useTheme() {
   if (!ctx) throw new Error('useTheme must be used inside a ThemeProvider');
   return ctx;
 }
+
+const isAppMode = new URLSearchParams(window.location.search).get('mode') === 'app'
+  || window.matchMedia('(display-mode: standalone)').matches;
+
+useEffect(() => {
+  const effectiveTheme = isAppMode && isDark ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', effectiveTheme);
+}, [isDark, isAppMode]);
