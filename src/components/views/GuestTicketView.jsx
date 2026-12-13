@@ -10,13 +10,15 @@ import LanguageSwitcher from '../common/LanguageSwitcher';
 export default function GuestTicketView({ ticketId, onBack }) {
   const { t, isRtl } = useLanguage();
   const [ticket, setTicket] = useState(null);
-  const prevStatusRef = useRef({ status: null, wash: null });
+  const prevStatusRef = useRef({ status: null, wash: null, ev: null });
   const [venueSettings, setVenueSettings] = useState(DEFAULT_VENUE_SETTINGS);
   const [venueName, setVenueName] = useState('');
   const [loading, setLoading] = useState(true);
+  
 
   const [showRequestModal, setShowRequestModal] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [checkoutService, setCheckoutService] = useState('wash'); // 'wash' | 'ev'
   const [showTipModal, setShowTipModal] = useState(false);
   const [requestDetails, setRequestDetails] = useState({ location: 'Main Entrance', cabinClimate: 'none' });
 
@@ -51,8 +53,15 @@ export default function GuestTicketView({ ticketId, onBack }) {
               triggerPushNotification('✨ Car Wash Complete!', `Your ${data.vehicle?.make || 'vehicle'} is spotless and ready.`);
             }
           }
+          if (data.evStatus !== prev.ev) {
+            if (data.evStatus === 'charging') {
+              triggerPushNotification('⚡ EV Charging Started', `Your ${data.vehicle?.make || 'vehicle'} is now plugged in and charging.`);
+            } else if (data.evStatus === 'completed') {
+              triggerPushNotification('🔋 EV Charge Complete!', `Your ${data.vehicle?.make || 'vehicle'} has finished charging and is ready.`);
+            }
+          }
         }
-        prevStatusRef.current = { status: data.status, wash: data.washStatus };
+        prevStatusRef.current = { status: data.status, wash: data.washStatus, ev: data.evStatus };
       }
       setLoading(false);
     });
@@ -62,6 +71,18 @@ export default function GuestTicketView({ ticketId, onBack }) {
   const handleWashCheckout = async (method) => {
     const transaction = { date: Date.now(), last4: Math.floor(1000 + Math.random() * 9000), status: 'Done', method: method, amount: effectiveWashPrice };
     await update(ref(db, `tickets/${ticketId}`), { wantsWash: true, washPaid: true, washStatus: 'queued', "timestamps/washRequestedAt": Date.now(), washTransaction: transaction });
+    setShowPaymentModal(false);
+  };
+
+  const handleEvCheckout = async (method) => {
+    const transaction = { date: Date.now(), last4: Math.floor(1000 + Math.random() * 9000), status: 'Done', method, amount: evChargePrice };
+    await update(ref(db, `tickets/${ticketId}`), {
+      wantsEvCharge: true,
+      evPaid: true,
+      evStatus: 'queued',
+      "timestamps/evRequestedAt": Date.now(),
+      evTransaction: transaction
+    });
     setShowPaymentModal(false);
   };
 
@@ -104,6 +125,7 @@ export default function GuestTicketView({ ticketId, onBack }) {
   const { vehicle, status, parkedByPhone, parkedByName, wantsWash, washStatus } = ticket;
   const baseWashPrice = venueSettings.carWashPrice || 25;
   const effectiveWashPrice = ticket.isVipMember ? Math.round(baseWashPrice * 0.5) : baseWashPrice;
+  const evChargePrice = venueSettings.evChargingPrice ?? 20;
 
   if (status === 'draft') {
     return (
@@ -168,6 +190,15 @@ export default function GuestTicketView({ ticketId, onBack }) {
               </div>
             )}
 
+            {ticket.wantsEvCharge && (
+              <div style={{ background: '#fffbeb', border: '2px solid #fde68a', borderRadius: '16px', padding: '20px', boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.02)' }}>
+                <p style={{ margin: '0 0 8px 0', fontSize: '0.85rem', fontWeight: 700, color: '#b45309', textTransform: 'uppercase', letterSpacing: '1px' }}>EV Charging Status</p>
+                {ticket.evStatus === 'queued' && <h4 style={{ margin: 0, fontSize: '1.45rem', color: '#d97706', fontWeight: 800 }}>🔌 Waiting for EV Bay</h4>}
+                {ticket.evStatus === 'charging' && <h4 style={{ margin: 0, fontSize: '1.45rem', color: '#0284c7', fontWeight: 800 }}>⚡ Charging In Progress</h4>}
+                {ticket.evStatus === 'completed' && <h4 style={{ margin: 0, fontSize: '1.45rem', color: 'var(--accent-green)', fontWeight: 800 }}>🔋 Charged & Ready</h4>}
+              </div>
+            )}
+
             {(status === 'requested' || status === 'incoming' || status === 'ready') && ticket.handoverPin && (
               <div style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', border: '2px solid #10b981', borderRadius: '16px', padding: '18px', color: '#ffffff', boxShadow: 'var(--shadow-md)' }}>
                 <p style={{ margin: '0 0 6px 0', fontSize: '0.78rem', fontWeight: 800, color: '#34d399', textTransform: 'uppercase', letterSpacing: '1.4px' }}>
@@ -190,6 +221,25 @@ export default function GuestTicketView({ ticketId, onBack }) {
               {status === 'ready' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--accent-green)', fontWeight: 800 }}>{t('readyAtDoor')}</h4>}
               {status === 'retrieved' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: '#0f172a', fontWeight: 800 }}>{t('delivered')}</h4>}
               {status === 'parked' && <p style={{ margin: '8px 0 0 0', fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 600 }}>{t('parkedFor', { h: hoursParked, m: minsParked })}</p>}
+              {status === 'parked' && ticket.billSyncStatus === 'prestaged' && (
+                <div style={{ marginTop: '10px', display: 'inline-block', padding: '6px 12px', borderRadius: '999px', fontSize: '0.8rem', fontWeight: 800, background: '#ecfdf5', color: 'var(--accent-green)', border: '1px solid #a7f3d0' }}>
+                  ✨ Pre-Staged for Fast Exit
+                </div>
+              )}
+              {ticket.cabinClimate && (status === 'requested' || status === 'incoming' || status === 'ready') && (
+                <div style={{
+                  marginTop: '12px',
+                  display: 'inline-block',
+                  padding: '6px 12px',
+                  borderRadius: '999px',
+                  fontSize: '0.8rem',
+                  fontWeight: 800,
+                  background: ticket.cabinClimate === 'cool' ? '#e0f2fe' : '#ffedd5',
+                  color: ticket.cabinClimate === 'cool' ? '#0369a1' : '#c2410c'
+                }}>
+                  {ticket.cabinClimate === 'cool' ? '❄️ VIP Cabin Cooling Requested' : '🔥 VIP Cabin Warming Requested'}
+                </div>
+              )}
             </div>
           </div>
 
@@ -207,23 +257,18 @@ export default function GuestTicketView({ ticketId, onBack }) {
           {status === 'parked' && (
             <div className="animate-scale-in">
               {!wantsWash && venueSettings.tier === 2 && venueSettings.carWashEnabled && (
-                <button onClick={() => setShowPaymentModal(true)} className="btn-blue" style={{ marginBottom: '16px' }}>
+                <button onClick={() => { setCheckoutService('wash'); setShowPaymentModal(true); }} className="btn-blue" style={{ marginBottom: '12px' }}>
                   🫧 {t('premiumCarWash')} (${effectiveWashPrice})
                 </button>
               )}
-              {ticket.cabinClimate && (status === 'requested' || status === 'incoming' || status === 'ready') && (
-                <div style={{
-                  marginTop: '12px',
-                  display: 'inline-block',
-                  padding: '6px 12px',
-                  borderRadius: '999px',
-                  fontSize: '0.8rem',
-                  fontWeight: 800,
-                  background: ticket.cabinClimate === 'cool' ? '#e0f2fe' : '#ffedd5',
-                  color: ticket.cabinClimate === 'cool' ? '#0369a1' : '#c2410c'
-                }}>
-                  {ticket.cabinClimate === 'cool' ? '❄️ VIP Cabin Cooling Requested' : '🔥 VIP Cabin Warming Requested'}
-                </div>
+              {!ticket.wantsEvCharge && venueSettings.tier === 2 && venueSettings.evChargingEnabled && (
+                <button
+                  onClick={() => { setCheckoutService('ev'); setShowPaymentModal(true); }}
+                  className="btn-green"
+                  style={{ marginBottom: '12px', background: '#f59e0b', color: '#0f172a', boxShadow: '0 4px 14px rgba(245, 158, 11, 0.35)' }}
+                >
+                  ⚡ EV Charging Top-Up (${evChargePrice})
+                </button>
               )}
               <button onClick={() => setShowRequestModal(true)} className="btn-green">{t('requestMyVehicle')}</button>
             </div>
@@ -287,10 +332,13 @@ export default function GuestTicketView({ ticketId, onBack }) {
         <div className="modal-overlay">
           <div className="vibrant-card animate-slide-up">
             <h3 style={{ fontSize: '1.5rem', fontWeight: 800, margin: '0 0 8px 0' }}>{t('completePayment')}</h3>
-            <p style={{ color: 'var(--text-muted)', marginBottom: '24px', fontWeight: 500 }}>{t('premiumWashService')}: <strong>${effectiveWashPrice}.00</strong></p>
+            <p style={{ color: 'var(--text-muted)', marginBottom: '24px', fontWeight: 500 }}>
+              {checkoutService === 'ev' ? 'EV Charging Top-Up' : t('premiumWashService')}:{' '}
+              <strong>${checkoutService === 'ev' ? evChargePrice : effectiveWashPrice}.00</strong>
+            </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '24px' }}>
-              <button onClick={() => handleWashCheckout('Apple Pay')} className="btn-apple-pay"><ApplePayLogo /></button>
-              <button onClick={() => handleWashCheckout('Google Pay')} className="btn-google-pay"><GooglePayLogo /></button>
+              <button onClick={() => checkoutService === 'ev' ? handleEvCheckout('Apple Pay') : handleWashCheckout('Apple Pay')} className="btn-apple-pay"><ApplePayLogo /></button>
+              <button onClick={() => checkoutService === 'ev' ? handleEvCheckout('Google Pay') : handleWashCheckout('Google Pay')} className="btn-google-pay"><GooglePayLogo /></button>
             </div>
             <button onClick={() => setShowPaymentModal(false)} className="btn-outline" style={{ width: '100%' }}>{t('cancel')}</button>
           </div>

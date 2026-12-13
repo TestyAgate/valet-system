@@ -143,14 +143,21 @@ export default function LogArrivalModal({
       const duplicateId = Object.keys(allTickets).find(id => {
         const t = allTickets[id];
         const samePlate = t.vehicle?.licensePlate?.trim().toUpperCase() === normalizedPlate;
+        const sameMake = (t.vehicle?.make || '').trim().toUpperCase() === formData.make.trim().toUpperCase();
+        const sameModel = (t.vehicle?.model || '').trim().toUpperCase() === formData.model.trim().toUpperCase();
         const isStillParked = t.status !== 'retrieved';
         const isNotCurrentEdit = !editingTicket || id !== editingTicket.id;
-        return samePlate && isStillParked && isNotCurrentEdit;
+        return samePlate && sameMake && sameModel && isStillParked && isNotCurrentEdit;
       });
 
       if (duplicateId) {
         const dup = allTickets[duplicateId];
-        setErrorMsg(`⚠️ ${normalizedPlate} is already parked (${dup.parkingSpot || 'Draft'})!`);
+        const isSameVenue = dup.venueId === venueId;
+        setErrorMsg(
+          isSameVenue
+            ? `⚠️ ${normalizedPlate} is already parked here at Spot ${dup.parkingSpot || 'Draft'}!`
+            : `⚠️ ${normalizedPlate} is currently parked at another location!`
+        );
         return;
       }
     }

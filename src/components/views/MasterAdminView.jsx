@@ -7,6 +7,10 @@ import CustomConfirmWidget from '../common/CustomConfirmWidget';
 import LogArrivalModal from '../modals/LogArrivalModal';
 
 const PHOTO_RETENTION_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
+const getLocalDateKey = (ts) => {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 export default function MasterAdminView({ parkingMap, venueId, venueName, userProfile }) {
   const [history, setHistory] = useState([]);
   const [parkedCars, setParkedCars] = useState([]);
@@ -21,6 +25,9 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
   const [venueSettings, setVenueSettings] = useState(DEFAULT_VENUE_SETTINGS);
   const [newLocationInput, setNewLocationInput] = useState('');
   const [registeredPlates, setRegisteredPlates] = useState([]);
+  const [staffDirectory, setStaffDirectory] = useState({});
+  const [selectedPayoutDate, setSelectedPayoutDate] = useState(() => getLocalDateKey(Date.now()));
+  const [showAllMetricsDates, setShowAllMetricsDates] = useState(false);
 
   const currentDomain = window.location.origin;
 
@@ -63,8 +70,11 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
 
     const unsubscribeUsers = onValue(ref(db, 'users'), (snap) => {
       if (snap.exists()) {
+        const usersObj = snap.val();
         const plates = [];
-        Object.values(snap.val()).forEach(u => {
+        const staffMap = {};
+        Object.entries(usersObj).forEach(([uid, u]) => {
+          staffMap[uid] = { name: u.name || '', email: u.email || '', role: u.role || '' };
           if (u.garage) {
             Object.values(u.garage).forEach(car => {
               if (car.licensePlate) plates.push(car.licensePlate.trim().toUpperCase());
@@ -72,8 +82,10 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
           }
         });
         setRegisteredPlates(plates);
+        setStaffDirectory(staffMap);
       } else {
         setRegisteredPlates([]);
+        setStaffDirectory({});
       }
     });
 
@@ -143,7 +155,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
   };
 
   const handleToggleWash = async (e) => { await update(ref(db, `venues/${venueId}/settings`), { carWashEnabled: e.target.checked }); };
-  const handlePriceChange = async (e) => { await update(ref(db, `venues/${venueId}/settings`), { carWashPrice: Number(e.target.value) }); };
+  const handleToggleEv = async (e) => { await update(ref(db, `venues/${venueId}/settings`), { evChargingEnabled: e.target.checked }); };
   const handleAddLocation = async () => {
     if (!newLocationInput.trim()) return;
     const locs = [...(venueSettings.returnLocations || []), newLocationInput.trim()];
@@ -213,6 +225,13 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                           {t.wantsWash && t.washStatus === 'queued' && <span className="status-badge wash-queued">Queued</span>}
                           {t.wantsWash && t.washStatus === 'washing' && <span className="status-badge wash-washing">Washing</span>}
                           {t.wantsWash && t.washStatus === 'completed' && <span className="status-badge wash-completed">Completed</span>}
+                          {t.wantsEvCharge && (
+                            <div style={{ marginTop: t.wantsWash ? '6px' : 0 }}>
+                              <span className="status-badge" style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a', fontSize: '0.74rem', padding: '3px 8px' }}>
+                                {t.evStatus === 'completed' ? '🔋 EV Done' : t.evStatus === 'charging' ? '⚡ Charging' : '⚡ EV Queued'}
+                              </span>
+                            </div>
+                          )}
                         </td>
                         <td style={{ fontWeight: 500 }}>{t.status === 'draft' ? '-' : time}</td>
                         <td style={{ display: 'flex', gap: '8px' }}>
@@ -231,53 +250,176 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
               </table>
             )}
 
-            {activeTab === 'metrics' && (
-              <table className="luxury-table animate-slide-up">
-                <thead><tr><th>Vehicle</th><th>Plate</th><th>Arrival Date</th><th>Wash</th><th>Tip</th><th>Retrieval Time</th><th>Inspection</th></tr></thead>
-                <tbody>
-                  {history.map(t => {
-                    const { date } = formatDateTime(t.timestamps?.parkedAt);
+            {activeTab === 'metrics' && (() => {
+              const tipFeePct = Number(venueSettings.tipFeePercent ?? 5);
+              const washFeePct = Number(venueSettings.washFeePercent ?? 5);
+              const evFeePct = Number(venueSettings.evFeePercent ?? 5);
 
-                    const retrievedAt = (t.timestamps && t.timestamps.retrievedAt) ? t.timestamps.retrievedAt : 0;
-                    const requestedAt = (t.timestamps && t.timestamps.requestedAt) ? t.timestamps.requestedAt : 0;
-                    const ms = (retrievedAt > requestedAt && requestedAt > 0) ? retrievedAt - requestedAt : 0;
+              const filteredHistory = showAllMetricsDates
+                ? history
+                : history.filter((t) => {
+                    const refTs = t.timestamps?.retrievedAt || t.timestamps?.parkedAt;
+                    return refTs ? getLocalDateKey(refTs) === selectedPayoutDate : false;
+                  });
 
-                    const mins = Math.floor(ms / 60000);
-                    const secs = ((ms % 60000) / 1000).toFixed(0);
+              let grossTipsTotal = 0;
+              let grossWashTotal = 0;
+              let grossEvTotal = 0;
+              const valetBuckets = {};
 
-                    return (
-                      <tr key={t.id}>
-                        <td style={{ color: 'var(--text-main)', fontWeight: '700' }}>{t.vehicle?.make || 'Unknown'} {t.vehicle?.model || ''}</td>
-                        <td style={{ fontWeight: 600 }}>{t.vehicle?.licensePlate || ''}</td>
-                        <td style={{ fontWeight: 500 }}>{date}</td>
-                        <td style={{ fontWeight: 700, color: t.washPaid ? '#0ea5e9' : 'var(--text-muted)' }}>{t.washPaid ? 'Yes' : 'No'}</td>
-                        <td style={{ fontWeight: 700, color: 'var(--accent-green)' }}>{t.tippedAmount ? `$${t.tippedAmount}` : '-'}</td>
-                        <td style={{ color: mins > 5 ? 'var(--danger-red)' : 'var(--accent-green)', fontWeight: '800' }}>{mins}m {secs}s</td>
-                        <td>
-                          {t.damagePhotos && Object.keys(t.damagePhotos).length > 0 ? (() => {
-                            const refTime = t.timestamps?.retrievedAt || t.timestamps?.parkedAt || Date.now();
-                            const daysLeft = Math.max(1, Math.ceil((PHOTO_RETENTION_MS - (Date.now() - refTime)) / (24 * 60 * 60 * 1000)));
-                            return (
-                              <button
-                                type="button"
-                                onClick={() => setInspectTicket(t)}
-                                className="btn-outline"
-                                style={{ padding: '5px 10px', fontSize: '0.76rem', boxShadow: 'none', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)', whiteSpace: 'nowrap' }}
-                              >
-                                🛡️ {Object.keys(t.damagePhotos).length}/4 ({daysLeft}d)
-                              </button>
-                            );
-                          })() : (
-                            <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>-</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {history.length === 0 && <tr><td colSpan="7" style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)' }}>No completed retrieval data.</td></tr>}
-                </tbody>
-              </table>
-            )}
+              filteredHistory.forEach((t) => {
+                const valetUid = t.retrievedByUserId || t.parkedByUserId || 'team';
+                const staffRec = staffDirectory[valetUid];
+                const valetName = staffRec?.name || staffRec?.email || t.retrievedByName || t.parkedByName || 'Valet Team';
+
+                if (!valetBuckets[valetUid]) {
+                  valetBuckets[valetUid] = { uid: valetUid, name: valetName, cars: 0, grossTips: 0, netTips: 0 };
+                }
+                valetBuckets[valetUid].cars += 1;
+
+                if (t.tippedAmount) {
+                  const gross = Number(t.tippedAmount) || 0;
+                  const net = +(gross * (1 - tipFeePct / 100)).toFixed(2);
+                  grossTipsTotal += gross;
+                  valetBuckets[valetUid].grossTips += gross;
+                  valetBuckets[valetUid].netTips = +(valetBuckets[valetUid].netTips + net).toFixed(2);
+                }
+                if (t.washPaid) grossWashTotal += Number(t.washTransaction?.amount ?? venueSettings.carWashPrice ?? 25);
+                if (t.evPaid) grossEvTotal += Number(t.evTransaction?.amount ?? venueSettings.evChargingPrice ?? 20);
+              });
+
+              const netTipsTotal = +(grossTipsTotal * (1 - tipFeePct / 100)).toFixed(2);
+              const netWashRev = +(grossWashTotal * (1 - washFeePct / 100)).toFixed(2);
+              const netEvRev = +(grossEvTotal * (1 - evFeePct / 100)).toFixed(2);
+              const valetRows = Object.values(valetBuckets).sort((a, b) => b.netTips - a.netTips);
+
+              return (
+                <div className="animate-slide-up" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                  {/* DAILY PAYOUT & SETTLEMENT HEADER */}
+                  <div className="editor-card" style={{ marginBottom: 0 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '18px' }}>
+                      <div>
+                        <h3 style={{ margin: 0, fontWeight: 900, fontSize: '1.35rem' }}>
+                          💸 Daily Valet Tip Payouts & Settlement
+                        </h3>
+                        <p style={{ margin: '4px 0 0 0', fontSize: '0.88rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+                          Net tip amounts ready to distribute to your valets ({tipFeePct}% platform processing fee already deducted).
+                        </p>
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                        <input
+                          type="date"
+                          className="vibrant-input"
+                          style={{ width: 'auto', marginBottom: 0, padding: '8px 12px' }}
+                          value={selectedPayoutDate}
+                          onChange={(e) => { setSelectedPayoutDate(e.target.value); setShowAllMetricsDates(false); }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowAllMetricsDates((prev) => !prev)}
+                          className={showAllMetricsDates ? 'btn-green' : 'btn-outline'}
+                          style={{ width: 'auto', padding: '9px 14px', fontSize: '0.82rem', boxShadow: 'none' }}
+                        >
+                          {showAllMetricsDates ? 'Showing: All Time' : 'View All Dates'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px', marginBottom: '18px' }}>
+                      <div style={{ background: 'var(--bg-color)', border: '1.5px solid var(--accent-green)', borderRadius: '14px', padding: '14px' }}>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--accent-green)', textTransform: 'uppercase' }}>Total Net Tips to Pay</div>
+                        <div style={{ fontSize: '1.55rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>${netTipsTotal.toFixed(2)}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Gross: ${grossTipsTotal.toFixed(2)}</div>
+                      </div>
+                      <div style={{ background: 'var(--bg-color)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '14px' }}>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Cars Delivered</div>
+                        <div style={{ fontSize: '1.55rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>{filteredHistory.length}</div>
+                      </div>
+                      <div style={{ background: 'var(--bg-color)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '14px' }}>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Venue Net Wash + EV</div>
+                        <div style={{ fontSize: '1.55rem', fontWeight: 900, color: 'var(--accent-blue)', marginTop: '4px' }}>${(netWashRev + netEvRev).toFixed(2)}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Wash ${netWashRev.toFixed(2)} • EV ${netEvRev.toFixed(2)}</div>
+                      </div>
+                    </div>
+
+                    {valetRows.length > 0 && (
+                      <div style={{ overflowX: 'auto', border: '1px solid var(--card-border)', borderRadius: '12px' }}>
+                        <table className="luxury-table" style={{ boxShadow: 'none', borderRadius: 0 }}>
+                          <thead>
+                            <tr><th>Valet Staff</th><th>Cars Handled</th><th>Gross Tips</th><th>Net Payout to Valet</th></tr>
+                          </thead>
+                          <tbody>
+                            {valetRows.map((v) => (
+                              <tr key={v.uid}>
+                                <td style={{ fontWeight: 800 }}>{v.name}</td>
+                                <td style={{ fontWeight: 600 }}>{v.cars}</td>
+                                <td style={{ fontWeight: 600, color: 'var(--text-muted)' }}>${v.grossTips.toFixed(2)}</td>
+                                <td style={{ fontWeight: 900, color: 'var(--accent-green)', fontSize: '1.02rem' }}>${v.netTips.toFixed(2)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* INDIVIDUAL RETRIEVAL HISTORY */}
+                  <table className="luxury-table">
+                    <thead><tr><th>Vehicle</th><th>Plate</th><th>Valet</th><th>Date</th><th>Services</th><th>Net Tip</th><th>Retrieval Time</th><th>Inspection</th></tr></thead>
+                    <tbody>
+                      {filteredHistory.map(t => {
+                        const { date } = formatDateTime(t.timestamps?.parkedAt);
+                        const retrievedAt = t.timestamps?.retrievedAt || 0;
+                        const requestedAt = t.timestamps?.requestedAt || 0;
+                        const ms = (retrievedAt > requestedAt && requestedAt > 0) ? retrievedAt - requestedAt : 0;
+                        const mins = Math.floor(ms / 60000);
+                        const secs = ((ms % 60000) / 1000).toFixed(0);
+                        const valetUid = t.retrievedByUserId || t.parkedByUserId;
+                        const valetLabel = staffDirectory[valetUid]?.name || staffDirectory[valetUid]?.email || t.retrievedByName || t.parkedByName || '-';
+                        const netTip = t.tippedAmount ? +(Number(t.tippedAmount) * (1 - tipFeePct / 100)).toFixed(2) : 0;
+
+                        return (
+                          <tr key={t.id}>
+                            <td style={{ color: 'var(--text-main)', fontWeight: '700' }}>{t.vehicle?.make || 'Unknown'} {t.vehicle?.model || ''}</td>
+                            <td style={{ fontWeight: 600 }}>{t.vehicle?.licensePlate || ''}</td>
+                            <td style={{ fontWeight: 600, color: 'var(--text-muted)', fontSize: '0.86rem' }}>{valetLabel}</td>
+                            <td style={{ fontWeight: 500 }}>{date}</td>
+                            <td style={{ fontWeight: 700, color: (t.washPaid || t.evPaid) ? '#0ea5e9' : 'var(--text-muted)' }}>
+                              {t.washPaid ? 'Wash' : ''}{t.washPaid && t.evPaid ? ' + ' : ''}{t.evPaid ? '⚡ EV' : ''}{!t.washPaid && !t.evPaid ? 'No' : ''}
+                            </td>
+                            <td style={{ fontWeight: 800, color: 'var(--accent-green)' }}>
+                              {t.tippedAmount ? `$${netTip.toFixed(2)}` : '-'}
+                            </td>
+                            <td style={{ color: mins > 5 ? 'var(--danger-red)' : 'var(--accent-green)', fontWeight: '800' }}>{mins}m {secs}s</td>
+                            <td>
+                              {t.damagePhotos && Object.keys(t.damagePhotos).length > 0 ? (() => {
+                                const refTime = t.timestamps?.retrievedAt || t.timestamps?.parkedAt || Date.now();
+                                const daysLeft = Math.max(1, Math.ceil((PHOTO_RETENTION_MS - (Date.now() - refTime)) / (24 * 60 * 60 * 1000)));
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => setInspectTicket(t)}
+                                    className="btn-outline"
+                                    style={{ padding: '5px 10px', fontSize: '0.76rem', boxShadow: 'none', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)', whiteSpace: 'nowrap' }}
+                                  >
+                                    🛡️ {Object.keys(t.damagePhotos).length}/4 ({daysLeft}d)
+                                  </button>
+                                );
+                              })() : (
+                                <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>-</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {filteredHistory.length === 0 && (
+                        <tr><td colSpan="8" style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)' }}>No completed retrievals for this date.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })()}
 
             {activeTab === 'settings' && (
               <div style={{ maxWidth: '800px', margin: '0 auto' }} className="animate-slide-up">
@@ -292,8 +434,10 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
 
                   <div className="settings-row" style={{ opacity: venueSettings.tier === 1 ? 0.5 : 1 }}>
                     <div>
-                      <p style={{ margin: '0 0 4px 0', fontWeight: 700 }}>Enable Car Wash Service</p>
-                      <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 500 }}>Allow guests to request a wash on their ticket.</p>
+                      <p style={{ margin: '0 0 4px 0', fontWeight: 700 }}>🫧 Car Wash Available</p>
+                      <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+                        Turn off when the wash bay is closed or full. Rate: <strong>${venueSettings.carWashPrice ?? 25}</strong>
+                      </p>
                       {venueSettings.tier === 1 && <p style={{ margin: '8px 0 0 0', fontSize: '0.85rem', color: 'var(--danger-red)', fontWeight: 700 }}>Please contact software provider to unlock.</p>}
                     </div>
                     <label className="toggle-switch">
@@ -302,11 +446,27 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                     </label>
                   </div>
 
-                  <div className="settings-row" style={{ borderBottom: 'none', opacity: venueSettings.tier === 1 ? 0.5 : 1 }}>
+                  <div className="settings-row" style={{ opacity: venueSettings.tier === 1 ? 0.5 : 1 }}>
                     <div>
-                      <p style={{ margin: '0 0 4px 0', fontWeight: 700 }}>Car Wash Price ($)</p>
+                      <p style={{ margin: '0 0 4px 0', fontWeight: 700 }}>⚡ EV Charging Available</p>
+                      <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+                        Allow guests to order an EV battery top-up. Rate: <strong>${venueSettings.evChargingPrice ?? 20}</strong>
+                      </p>
+                      {venueSettings.tier === 1 && <p style={{ margin: '8px 0 0 0', fontSize: '0.85rem', color: 'var(--danger-red)', fontWeight: 700 }}>Please contact software provider to unlock.</p>}
                     </div>
-                    <input type="number" className="vibrant-input" style={{ width: '100px', marginBottom: 0, padding: '12px', textAlign: 'center' }} value={venueSettings.carWashPrice || 25} onChange={handlePriceChange} disabled={venueSettings.tier === 1} />
+                    <label className="toggle-switch">
+                      <input type="checkbox" checked={venueSettings.tier === 1 ? false : Boolean(venueSettings.evChargingEnabled)} onChange={handleToggleEv} disabled={venueSettings.tier === 1} />
+                      <span className="toggle-slider"></span>
+                    </label>
+                  </div>
+
+                  <div className="settings-row" style={{ borderBottom: 'none', paddingBottom: 0 }}>
+                    <div>
+                      <p style={{ margin: '0 0 4px 0', fontWeight: 700 }}>🔒 Service Pricing (Managed by Sky Valet HQ)</p>
+                      <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+                        Car Wash: <strong>${venueSettings.carWashPrice ?? 25}</strong> • EV Charging: <strong>${venueSettings.evChargingPrice ?? 20}</strong> — Contact Sky Valet support to request a price change.
+                      </p>
+                    </div>
                   </div>
                 </div>
 

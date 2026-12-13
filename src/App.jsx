@@ -16,6 +16,7 @@ import DeveloperView from './components/views/DeveloperView';
 import MasterAdminView from './components/views/MasterAdminView';
 import WashBayView from './components/views/WashBayView';
 import ValetDashboardView from './components/views/ValetDashboardView';
+import HostessView from './components/views/HostessView';
 
 function App() {
   const [isAppMode] = useState(() => detectAppMode());
@@ -167,6 +168,8 @@ function App() {
       activeScreen = <MasterAdminView parkingMap={globalParkingMap} venueId={userVenueId} venueName={globalVenueName} userProfile={userProfile} />;
     } else if (userRole === "wash_team") {
       activeScreen = <WashBayView venueId={userVenueId} venueName={globalVenueName} userProfile={userProfile} />;
+    } else if (userRole === "hostess") {
+      activeScreen = <HostessView venueId={userVenueId} venueName={globalVenueName} userProfile={userProfile} />;
     } else {
       activeScreen = <ValetDashboardView parkingMap={globalParkingMap} venueId={userVenueId} venueName={globalVenueName} userProfile={userProfile} />;
     }

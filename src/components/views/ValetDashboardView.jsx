@@ -12,6 +12,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
   const [showScannerModal, setShowScannerModal] = useState(false);
   const [scanInputCode, setScanInputCode] = useState('');
   const [scanError, setScanError] = useState('');
+  const [scanMatches, setScanMatches] = useState([]);
   const [registeredVipCars, setRegisteredVipCars] = useState([]);
   const [scannedVipPrefill, setScannedVipPrefill] = useState(null);
 
@@ -48,11 +49,22 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
           if (!prev.wantsWash && t.wantsWash) {
             triggerPushNotification('🫧 New Car Wash Ordered!', `${carName} in Spot ${t.parkingSpot} just paid for a wash.`);
           }
+          if (!prev.wantsEvCharge && t.wantsEvCharge) {
+            triggerPushNotification('⚡ EV Charging Ordered!', `${carName} in Spot ${t.parkingSpot} requested an EV top-up.`);
+          }
+          if (prev.billSyncStatus !== 'prestage_requested' && t.billSyncStatus === 'prestage_requested') {
+            const tableText = t.tableNumber ? ` (Table ${t.tableNumber})` : '';
+            const hookText = t.keyHook ? ` • Hook #${t.keyHook}` : '';
+            triggerPushNotification(
+              '🧾 Check Requested — Pre-Stage Car!',
+              `${carName}${tableText} in Spot ${t.parkingSpot}${hookText} is paying the bill. Pull vehicle forward.`
+            );
+          }
           if (!prev.tippedAmount && t.tippedAmount) {
-            triggerPushNotification('💸 Valet Tip Received!', `Guest just sent a $${t.tippedAmount}.00 tip for ${carName}!`);
+            triggerPushNotification('💸 Gratuity Logged', `Guest left a tip for ${carName}. Added to daily manager payout.`);
           }
         }
-        prevValetTicketsRef.current[id] = { status: t.status, wantsWash: t.wantsWash, tippedAmount: t.tippedAmount };
+        prevValetTicketsRef.current[id] = { status: t.status, wantsWash: t.wantsWash, wantsEvCharge: t.wantsEvCharge, billSyncStatus: t.billSyncStatus, tippedAmount: t.tippedAmount };
       });
       valetInitRef.current = false;
     });
@@ -111,35 +123,61 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
 
   const videoRef = useRef(null);
 
+  const selectMatchedCar = (match) => {
+    const targetPlate = (match.licensePlate || '').replace(/\s+/g, '').toUpperCase();
+    const targetMake = (match.make || '').trim().toUpperCase();
+    const targetModel = (match.model || '').trim().toUpperCase();
+
+    const alreadyParked = activeTicketsRef.current.find(t => {
+      const samePlate = t.vehicle?.licensePlate && t.vehicle.licensePlate.replace(/\s+/g, '').toUpperCase() === targetPlate;
+      const sameMake = (t.vehicle?.make || '').trim().toUpperCase() === targetMake;
+      const sameModel = (t.vehicle?.model || '').trim().toUpperCase() === targetModel;
+      return samePlate && sameMake && sameModel;
+    });
+
+    if (alreadyParked) {
+      const isSameVenue = alreadyParked.venueId === venueId;
+      setScanError(
+        isSameVenue
+          ? `⚠️ ${match.make} ${match.model || ''} (${match.licensePlate}) is already parked here at Spot ${alreadyParked.parkingSpot || 'Draft'}!`
+          : `⚠️ ${match.make} ${match.model || ''} (${match.licensePlate}) is currently parked at another location!`
+      );
+      return;
+    }
+
+    setShowScannerModal(false);
+    setScanInputCode('');
+    setScanMatches([]);
+    setScanError('');
+    setScannedVipPrefill(match);
+  };
+
   const matchScannedCode = (rawText) => {
     const query = String(rawText || '').trim().toUpperCase();
     if (!query) return false;
     const cleanQuery = query.replace(/\s+/g, '');
 
-    const match =
-      registeredVipCars.find(c =>
-        (c.vipCode && c.vipCode.toUpperCase() === query) ||
-        (c.rawCode && c.rawCode === cleanQuery)
-      ) ||
-      registeredVipCars.find(c =>
-        c.licensePlate && c.licensePlate.replace(/\s+/g, '').toUpperCase() === cleanQuery
-      );
+    const codeMatches = registeredVipCars.filter(c =>
+      (c.vipCode && c.vipCode.toUpperCase() === query) ||
+      (c.rawCode && c.rawCode === cleanQuery)
+    );
+    const plateMatches = registeredVipCars.filter(c =>
+      c.licensePlate && c.licensePlate.replace(/\s+/g, '').toUpperCase() === cleanQuery
+    );
 
-    if (match) {
-      const targetPlate = (match.licensePlate || '').replace(/\s+/g, '').toUpperCase();
-      const alreadyParked = activeTicketsRef.current.find(
-        t => t.vehicle?.licensePlate && t.vehicle.licensePlate.replace(/\s+/g, '').toUpperCase() === targetPlate
-      );
-      if (alreadyParked) {
-        setScanError(`⚠️ ${match.make} (${match.licensePlate}) is already parked (${alreadyParked.parkingSpot || 'Draft'})!`);
-        return true;
-      }
+    const matches = codeMatches.length > 0 ? codeMatches : plateMatches;
 
-      setShowScannerModal(false);
-      setScanInputCode('');
-      setScannedVipPrefill(match);
+    if (matches.length === 1) {
+      selectMatchedCar(matches[0]);
       return true;
     }
+
+    if (matches.length > 1) {
+      setScanError('');
+      setScanMatches(matches);
+      return true;
+    }
+
     return false;
   };
 
@@ -223,7 +261,11 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
 
   const changeStatus = async (ticketId, field, newStatus) => {
     const updates = { [field]: newStatus };
-    if (newStatus === 'retrieved') updates["timestamps/retrievedAt"] = Date.now();
+    if (newStatus === 'retrieved') {
+      updates["timestamps/retrievedAt"] = Date.now();
+      updates.retrievedByUserId = auth.currentUser?.uid || null;
+      updates.retrievedByName = userProfile?.name || userProfile?.email || auth.currentUser?.email || 'Valet Staff';
+    }
     await update(ref(db, `tickets/${ticketId}`), updates);
   };
 
@@ -241,7 +283,12 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
     .filter(t => t.status === "requested")
     .sort((a, b) => (b.isVipMember ? 1 : 0) - (a.isVipMember ? 1 : 0));
   const incomingReady = tickets.filter(t => t.status === "incoming" || t.status === "ready");
-  const parked = tickets.filter(t => t.status === "parked");
+  const parked = tickets
+    .filter(t => t.status === "parked")
+    .sort((a, b) => {
+      const rank = (x) => (x.billSyncStatus === 'prestage_requested' ? 2 : x.billSyncStatus === 'prestaged' ? 1 : 0);
+      return rank(b) - rank(a);
+    });
   const occupiedSpots = parked.map(t => t.parkingSpot);
   const occupiedKeyHooks = tickets
     .map(t => t.keyHook)
@@ -262,7 +309,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
             <button onClick={() => signOut(auth)} className="btn-outline" style={{ fontSize: '0.85rem', padding: '8px 16px', boxShadow: 'none', width: 'auto' }}>Logout</button>
           </div>
           <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-            <button onClick={() => { setScanError(''); setShowScannerModal(true); }} className="btn-outline" style={{ width: 'auto', background: 'white' }}>📷 Scan Guest Pass</button>
+            <button onClick={() => { setScanError(''); setScanMatches([]); setShowScannerModal(true); }} className="btn-outline" style={{ width: 'auto', background: 'white' }}>📷 Scan Guest Pass</button>
             <button onClick={handleQuickDropOff} className="btn-purple" style={{ width: 'auto' }}>⚡ Quick QR Drop-Off</button>
           </div>
         </div>
@@ -305,6 +352,16 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
                     {t.washStatus === 'completed' && <span style={{ color: 'var(--accent-green)' }}>✨ Wash Completed</span>}
                   </div>
                 )}
+                {t.wantsEvCharge && (
+                  <div style={{ marginTop: '8px', padding: '8px', background: '#fffbeb', borderRadius: '8px', fontSize: '0.84rem', fontWeight: 800, border: '1px solid #fde68a', color: t.evStatus === 'completed' ? 'var(--accent-green)' : '#b45309' }}>
+                    {t.evStatus === 'completed'
+                      ? '🔋 EV Charge Completed'
+                      : t.evStatus === 'charging'
+                      ? '⚡ EV Plugged In — Unplug Before Moving!'
+                      : '🔌 EV Charge Was Queued (Not Started)'}
+                  </div>
+                )}
+                
                 {t.cabinClimate && (
                   <div style={{
                     marginTop: '8px',
@@ -344,12 +401,24 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
                   <button onClick={() => changeStatus(t.id, 'status', 'ready')} className="btn-green" style={{ boxShadow: 'none' }}>Mark "Ready at Door"</button>
                 ) : (
                   <button
-                    onClick={() => setPromptConfig({
-                      isOpen: true,
-                      ticketId: t.id,
-                      expectedPlate: t.handoverPin || t.vehicle?.licensePlate || '',
-                      hasPin: Boolean(t.handoverPin)
-                    })}
+                    onClick={() => {
+                      const phoneDigits = String(t.guestPhone || '').replace(/\D/g, '');
+                      const last4Phone = phoneDigits.length >= 4 ? phoneDigits.slice(-4) : '';
+                      const verifyType = t.handoverPin ? 'pin' : last4Phone ? 'phone' : 'plate';
+                      const expectedValue =
+                        verifyType === 'pin'
+                          ? t.handoverPin
+                          : verifyType === 'phone'
+                          ? last4Phone
+                          : (t.vehicle?.licensePlate || '');
+
+                      setPromptConfig({
+                        isOpen: true,
+                        ticketId: t.id,
+                        expectedPlate: expectedValue,
+                        verifyType
+                      });
+                    }}
                     className="btn-outline"
                     style={{
                       borderColor: 'var(--accent-green)',
@@ -388,6 +457,26 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
                   </div>
                 </div>
                 <p style={{ margin: 0, color: 'var(--text-muted)', fontWeight: 600 }}>{t.vehicle?.licensePlate || ''}</p>
+                {t.billSyncStatus === 'prestage_requested' && (
+                  <div style={{ marginTop: '4px', padding: '10px', background: '#fffbeb', borderRadius: '10px', fontSize: '0.84rem', fontWeight: 800, border: '1.5px solid #f59e0b', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <span style={{ color: '#b45309' }}>
+                      🧾 Check Requested{t.tableNumber ? ` (Table ${t.tableNumber})` : ''} — Pull Forward!
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => changeStatus(t.id, 'billSyncStatus', 'prestaged')}
+                      className="btn-green"
+                      style={{ padding: '7px 10px', fontSize: '0.78rem', boxShadow: 'none' }}
+                    >
+                      ✓ Mark Pre-Staged Up Front
+                    </button>
+                  </div>
+                )}
+                {t.billSyncStatus === 'prestaged' && (
+                  <div style={{ marginTop: '4px', padding: '8px 10px', background: '#ecfdf5', borderRadius: '8px', fontSize: '0.82rem', fontWeight: 800, color: 'var(--accent-green)', border: '1px solid #a7f3d0' }}>
+                    ✨ Pre-Staged Up Front{t.tableNumber ? ` • Table ${t.tableNumber}` : ''}
+                  </div>
+                )}
                 {t.damagePhotos && Object.keys(t.damagePhotos).length > 0 && (
                   <button
                     type="button"
@@ -403,6 +492,27 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
                     {t.washStatus === 'queued' && <span style={{ color: 'var(--warning-yellow)' }}>🫧 Wash Queued</span>}
                     {t.washStatus === 'washing' && <span style={{ color: 'var(--accent-blue)' }}>🫧 Washing In Progress</span>}
                     {t.washStatus === 'completed' && <span style={{ color: 'var(--accent-green)' }}>✨ Wash Completed</span>}
+                  </div>
+                )}
+                {t.wantsEvCharge && (
+                  <div style={{ marginTop: '4px', padding: '10px', background: '#fffbeb', borderRadius: '10px', fontSize: '0.84rem', fontWeight: 700, border: '1px solid #fde68a', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {t.evStatus === 'queued' && (
+                      <>
+                        <span style={{ color: '#b45309' }}>🔌 EV Charge Queued</span>
+                        <button onClick={() => changeStatus(t.id, 'evStatus', 'charging')} className="btn-outline" style={{ padding: '6px 10px', fontSize: '0.78rem', borderColor: '#f59e0b', color: '#b45309', boxShadow: 'none' }}>
+                          ⚡ Plug In & Start Charging
+                        </button>
+                      </>
+                    )}
+                    {t.evStatus === 'charging' && (
+                      <>
+                        <span style={{ color: 'var(--accent-blue)' }}>⚡ Charging Now</span>
+                        <button onClick={() => changeStatus(t.id, 'evStatus', 'completed')} className="btn-green" style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none' }}>
+                          🔋 Mark Charged
+                        </button>
+                      </>
+                    )}
+                    {t.evStatus === 'completed' && <span style={{ color: 'var(--accent-green)' }}>🔋 EV Charge Completed</span>}
                   </div>
                 )}
               </div>
@@ -447,19 +557,35 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
 
       <CustomPromptWidget
         isOpen={promptConfig.isOpen}
-        title={promptConfig.hasPin ? 'Verify Secret Guest PIN' : 'Verify Handover'}
+        title={
+          promptConfig.verifyType === 'pin'
+            ? 'Verify Secret Guest PIN'
+            : promptConfig.verifyType === 'phone'
+            ? 'Verify Guest Phone (Last 4)'
+            : 'Verify Handover'
+        }
         message={
-          promptConfig.hasPin
-            ? 'Ask the guest for the 4-digit Anti-Theft PIN shown on their phone before handing over the keys.'
+          promptConfig.verifyType === 'pin'
+            ? 'Ask the guest for the 4-digit Anti-Theft PIN shown on their phone (or given by the hostess) before handing over the keys.'
+            : promptConfig.verifyType === 'phone'
+            ? 'No PIN on this ticket. Ask the guest for the last 4 digits of their mobile number before handing over the keys.'
             : 'Type the license plate number of this vehicle to confirm handover.'
         }
-        placeholder={promptConfig.hasPin ? '4-Digit Guest PIN' : 'Type License Plate'}
+        placeholder={
+          promptConfig.verifyType === 'pin'
+            ? '4-Digit Guest PIN'
+            : promptConfig.verifyType === 'phone'
+            ? 'Last 4 Phone Digits'
+            : 'Type License Plate'
+        }
         mismatchMessage={
-          promptConfig.hasPin
+          promptConfig.verifyType === 'pin'
             ? 'Incorrect Handover PIN. Do not hand over keys.'
+            : promptConfig.verifyType === 'phone'
+            ? 'Last 4 phone digits do not match. Do not hand over keys.'
             : 'Incorrect License Plate. Do not hand over keys.'
         }
-        isNumericPin={Boolean(promptConfig.hasPin)}
+        isNumericPin={promptConfig.verifyType === 'pin' || promptConfig.verifyType === 'phone'}
         expectedValue={promptConfig.expectedPlate || 'N/A'}
         onMatch={() => {
           changeStatus(promptConfig.ticketId, 'status', 'retrieved');
@@ -529,12 +655,56 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
                 className="vibrant-input"
                 style={{ textTransform: 'uppercase', fontWeight: 700 }}
                 value={scanInputCode}
-                onChange={(e) => setScanInputCode(e.target.value)}
+                onChange={(e) => { setScanInputCode(e.target.value); setScanMatches([]); setScanError(''); }}
               />
               <button type="submit" className="btn-green" style={{ width: 'auto', padding: '0 20px' }}>Load</button>
             </form>
 
-            <button onClick={() => setShowScannerModal(false)} className="btn-outline" style={{ width: '100%', padding: '14px' }}>Close Scanner</button>
+            {scanMatches.length > 1 && (
+              <div style={{ textAlign: 'left', marginBottom: '16px' }}>
+                <p style={{ margin: '0 0 8px 0', fontSize: '0.82rem', fontWeight: 800, color: 'var(--warning-yellow)', textTransform: 'uppercase' }}>
+                  ⚠️ {scanMatches.length} vehicles match — select the car in front of you:
+                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '210px', overflowY: 'auto' }}>
+                  {scanMatches.map((car, idx) => (
+                    <button
+                      key={car.id || `${car.customerId}_${idx}`}
+                      type="button"
+                      onClick={() => selectMatchedCar(car)}
+                      style={{
+                        width: '100%',
+                        textAlign: 'left',
+                        padding: '12px 14px',
+                        borderRadius: '12px',
+                        border: '1.5px solid var(--card-border)',
+                        background: 'var(--bg-color)',
+                        color: 'var(--text-main)',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '10px',
+                        fontFamily: 'var(--font-ui)'
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 800, fontSize: '0.96rem' }}>
+                          🚘 {car.make} {car.model} {car.isVipMember ? '👑' : ''}
+                        </div>
+                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                          {car.color || 'Unknown Color'} • {car.ownerName} • {car.vipCode}
+                        </div>
+                      </div>
+                      <span style={{ fontWeight: 800, fontSize: '0.82rem', color: 'var(--accent-green)', whiteSpace: 'nowrap' }}>
+                        Select →
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <button onClick={() => { setShowScannerModal(false); setScanMatches([]); }} className="btn-outline" style={{ width: '100%', padding: '14px' }}>Close Scanner</button>
           </div>
         </div>
       )}
