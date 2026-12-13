@@ -852,6 +852,9 @@ export const vibrantStyles = `
     background: #0f172a;
     color: #34d399;
   }
+  [data-theme="dark"] .luxury-table {
+    background: var(--card-bg);
+  }
   [data-theme="dark"] .luxury-table th {
     background: #0f172a;
     color: #94a3b8;

@@ -106,11 +106,29 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
         </div>
 
         {mode !== 'staff_login' && (
-          <div style={{ display: 'flex', background: '#f1f5f9', padding: '6px', borderRadius: '14px', marginBottom: '24px', gap: '6px' }}>
-            <button type="button" onClick={() => { setMode('customer_login'); setError(''); }} style={{ flex: 1, padding: '10px', borderRadius: '10px', border: 'none', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font-ui)', background: mode === 'customer_login' ? '#fff' : 'transparent', color: mode === 'customer_login' ? 'var(--text-main)' : 'var(--text-muted)', boxShadow: mode === 'customer_login' ? 'var(--shadow-sm)' : 'none' }}>
+          <div style={{ display: 'flex', background: 'var(--bg-color)', border: '1px solid var(--card-border)', padding: '6px', borderRadius: '14px', marginBottom: '24px', gap: '6px' }}>
+            <button
+              type="button"
+              onClick={() => { setMode('customer_login'); setError(''); }}
+              style={{
+                flex: 1, padding: '10px', borderRadius: '10px', border: 'none', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font-ui)',
+                background: mode === 'customer_login' ? 'var(--card-bg)' : 'transparent',
+                color: mode === 'customer_login' ? 'var(--accent-green)' : 'var(--text-muted)',
+                boxShadow: mode === 'customer_login' ? 'var(--shadow-sm)' : 'none'
+              }}
+            >
               {t('login')}
             </button>
-            <button type="button" onClick={() => { setMode('customer_register'); setError(''); }} style={{ flex: 1, padding: '10px', borderRadius: '10px', border: 'none', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font-ui)', background: mode === 'customer_register' ? '#fff' : 'transparent', color: mode === 'customer_register' ? 'var(--accent-green)' : 'var(--text-muted)', boxShadow: mode === 'customer_register' ? 'var(--shadow-sm)' : 'none' }}>
+            <button
+              type="button"
+              onClick={() => { setMode('customer_register'); setError(''); }}
+              style={{
+                flex: 1, padding: '10px', borderRadius: '10px', border: 'none', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font-ui)',
+                background: mode === 'customer_register' ? 'var(--card-bg)' : 'transparent',
+                color: mode === 'customer_register' ? 'var(--accent-green)' : 'var(--text-muted)',
+                boxShadow: mode === 'customer_register' ? 'var(--shadow-sm)' : 'none'
+              }}
+            >
               {t('register')}
             </button>
           </div>
