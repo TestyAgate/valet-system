@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Globe, X } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 
 export function LanguagePickerModal({ isOpen, onClose }) {
@@ -15,15 +16,17 @@ export function LanguagePickerModal({ isOpen, onClose }) {
         onClick={(e) => e.stopPropagation()}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
-          <h3 style={{ margin: 0, fontSize: '1.3rem', fontWeight: 900, color: 'var(--text-main)' }}>
-            🌐 {t('selectLanguage')}
+          <h3 className="inline-icon-row" style={{ margin: 0, fontSize: '1.25rem', fontWeight: 900, color: 'var(--text-main)' }}>
+            <Globe size={20} strokeWidth={2.2} color="var(--accent-green)" />
+            {t('selectLanguage')}
           </h3>
           <button
             type="button"
             onClick={onClose}
-            style={{ background: 'transparent', border: 'none', fontSize: '1.25rem', cursor: 'pointer', color: 'var(--text-muted)', fontWeight: 800, padding: '4px 8px' }}
+            aria-label="Close"
+            style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: '4px', display: 'inline-flex', alignItems: 'center' }}
           >
-            ✕
+            <X size={20} strokeWidth={2.4} />
           </button>
         </div>
 
@@ -62,9 +65,11 @@ export default function LanguageSwitcher({ darkSurface = false }) {
         type="button"
         onClick={() => setOpen(true)}
         className={darkSurface ? 'app-welcome-pill-btn' : 'lang-pill-light'}
+        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
         aria-label="Change Language"
       >
-        🌐 {currentLanguage.short}
+        <Globe size={15} strokeWidth={2.2} />
+        <span>{currentLanguage.short}</span>
       </button>
       <LanguagePickerModal isOpen={open} onClose={() => setOpen(false)} />
     </>

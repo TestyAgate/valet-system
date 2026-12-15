@@ -1,3 +1,4 @@
+import NetworkStatusBanner from './components/common/NetworkStatusBanner';
 import { useState, useEffect } from 'react';
 import { db, auth } from './firebase';
 import { ref, onValue, set } from 'firebase/database';
@@ -37,7 +38,6 @@ function App() {
   const requestedTicketId = searchParams.get('ticket');
 
   useEffect(() => {
-
     if (requestedTicketId) {
       setActiveTicketOverlay(requestedTicketId);
     }
@@ -154,14 +154,14 @@ function App() {
         );
       }
     } else if (userRole === "customer") {
-    activeScreen = (
-      <CustomerGarageView
-        userProfile={userProfile}
-        uid={currentUid}
-        onOpenLiveTicket={(id) => setActiveTicketOverlay(id)}
-        isAppMode={isAppMode}
-      />
-    );
+      activeScreen = (
+        <CustomerGarageView
+          userProfile={userProfile}
+          uid={currentUid}
+          onOpenLiveTicket={(id) => setActiveTicketOverlay(id)}
+          isAppMode={isAppMode}
+        />
+      );
     } else if (userRole === "developer") {
       activeScreen = <DeveloperView userProfile={userProfile} />;
     } else if (userRole === "master_admin") {
@@ -184,6 +184,7 @@ function App() {
           onFinish={() => setShowIntro(false)}
         />
       )}
+      <NetworkStatusBanner />
       <LiveNotificationToast />
       {activeScreen}
     </>

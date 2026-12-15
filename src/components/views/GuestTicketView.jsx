@@ -1,4 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
+import {
+  ArrowLeft, ArrowRight, Clock, Droplets, Sparkles, Plug, Zap,
+  BatteryCharging, ShieldCheck, Snowflake, Flame, MessageCircle, Crown
+} from 'lucide-react';
 import { db } from '../../firebase';
 import { ref, onValue, update, get } from 'firebase/database';
 import { DEFAULT_VENUE_SETTINGS } from '../../config/valetConfig';
@@ -14,7 +18,6 @@ export default function GuestTicketView({ ticketId, onBack }) {
   const [venueSettings, setVenueSettings] = useState(DEFAULT_VENUE_SETTINGS);
   const [venueName, setVenueName] = useState('');
   const [loading, setLoading] = useState(true);
-  
 
   const [showRequestModal, setShowRequestModal] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
@@ -39,25 +42,25 @@ export default function GuestTicketView({ ticketId, onBack }) {
         if (prev.status !== null) {
           if (data.status !== prev.status) {
             if (data.status === 'incoming') {
-              triggerPushNotification('🏃 Car On The Way!', `Your valet is bringing your ${data.vehicle?.make || 'vehicle'} to ${data.returnLocation || 'the entrance'}.`);
+              triggerPushNotification('Car On The Way', `Your valet is bringing your ${data.vehicle?.make || 'vehicle'} to ${data.returnLocation || 'the entrance'}.`);
             } else if (data.status === 'ready') {
-              triggerPushNotification('🟢 Car Ready at Door!', `Your ${data.vehicle?.make || 'vehicle'} is waiting at ${data.returnLocation || 'the entrance'}!`);
+              triggerPushNotification('Car Ready at Door', `Your ${data.vehicle?.make || 'vehicle'} is waiting at ${data.returnLocation || 'the entrance'}.`);
             } else if (data.status === 'retrieved') {
-              triggerPushNotification('🔑 Vehicle Delivered', 'Thank you for visiting! You can leave a tip anytime.');
+              triggerPushNotification('Vehicle Delivered', 'Thank you for visiting! You can leave a tip anytime.');
             }
           }
           if (data.washStatus !== prev.wash) {
             if (data.washStatus === 'washing') {
-              triggerPushNotification('🫧 Car Wash Started', `Your ${data.vehicle?.make || 'vehicle'} is now in the wash bay.`);
+              triggerPushNotification('Car Wash Started', `Your ${data.vehicle?.make || 'vehicle'} is now in the wash bay.`);
             } else if (data.washStatus === 'completed') {
-              triggerPushNotification('✨ Car Wash Complete!', `Your ${data.vehicle?.make || 'vehicle'} is spotless and ready.`);
+              triggerPushNotification('Car Wash Complete', `Your ${data.vehicle?.make || 'vehicle'} is spotless and ready.`);
             }
           }
           if (data.evStatus !== prev.ev) {
             if (data.evStatus === 'charging') {
-              triggerPushNotification('⚡ EV Charging Started', `Your ${data.vehicle?.make || 'vehicle'} is now plugged in and charging.`);
+              triggerPushNotification('EV Charging Started', `Your ${data.vehicle?.make || 'vehicle'} is now plugged in and charging.`);
             } else if (data.evStatus === 'completed') {
-              triggerPushNotification('🔋 EV Charge Complete!', `Your ${data.vehicle?.make || 'vehicle'} has finished charging and is ready.`);
+              triggerPushNotification('EV Charge Complete', `Your ${data.vehicle?.make || 'vehicle'} has finished charging and is ready.`);
             }
           }
         }
@@ -69,8 +72,8 @@ export default function GuestTicketView({ ticketId, onBack }) {
   }, [ticketId]);
 
   const handleWashCheckout = async (method) => {
-    const transaction = { date: Date.now(), last4: Math.floor(1000 + Math.random() * 9000), status: 'Done', method: method, amount: effectiveWashPrice };
-    await update(ref(db, `tickets/${ticketId}`), { wantsWash: true, washPaid: true, washStatus: 'queued', "timestamps/washRequestedAt": Date.now(), washTransaction: transaction });
+    const transaction = { date: Date.now(), last4: Math.floor(1000 + Math.random() * 9000), status: 'Done', method, amount: effectiveWashPrice };
+    await update(ref(db, `tickets/${ticketId}`), { wantsWash: true, washPaid: true, washStatus: 'queued', 'timestamps/washRequestedAt': Date.now(), washTransaction: transaction });
     setShowPaymentModal(false);
   };
 
@@ -80,7 +83,7 @@ export default function GuestTicketView({ ticketId, onBack }) {
       wantsEvCharge: true,
       evPaid: true,
       evStatus: 'queued',
-      "timestamps/evRequestedAt": Date.now(),
+      'timestamps/evRequestedAt': Date.now(),
       evTransaction: transaction
     });
     setShowPaymentModal(false);
@@ -89,11 +92,11 @@ export default function GuestTicketView({ ticketId, onBack }) {
   const submitVehicleRequest = async () => {
     const handoverPin = ticket?.handoverPin || String(Math.floor(1000 + Math.random() * 9000));
     await update(ref(db, `tickets/${ticketId}`), {
-      status: "requested",
+      status: 'requested',
       returnLocation: requestDetails.location,
       cabinClimate: ticket?.isVipMember && requestDetails.cabinClimate !== 'none' ? requestDetails.cabinClimate : null,
       handoverPin,
-      "timestamps/requestedAt": Date.now()
+      'timestamps/requestedAt': Date.now()
     });
     setShowRequestModal(false);
   };
@@ -104,12 +107,12 @@ export default function GuestTicketView({ ticketId, onBack }) {
   };
 
   const submitTip = async (method) => {
-    const transaction = { date: Date.now(), last4: Math.floor(1000 + Math.random() * 9000), status: 'Done', method: method, amount: selectedTip };
+    const transaction = { date: Date.now(), last4: Math.floor(1000 + Math.random() * 9000), status: 'Done', method, amount: selectedTip };
     await update(ref(db, `tickets/${ticketId}`), { tippedAmount: selectedTip, tipTransaction: transaction });
     setShowTipModal(false);
   };
 
-  const backArrow = isRtl ? '→' : '←';
+  const BackIcon = isRtl ? ArrowRight : ArrowLeft;
 
   if (loading) return <div className="app-container center-wrapper"><div className="animate-pulse" style={{ color: 'var(--accent-green)', letterSpacing: '2px', fontWeight: 800 }}>{t('loadingTicket')}</div></div>;
   if (!ticket) return (
@@ -117,7 +120,12 @@ export default function GuestTicketView({ ticketId, onBack }) {
       <div className="vibrant-card animate-scale-in">
         <h3 style={{ marginTop: 0 }}>{t('ticketNotFound')}</h3>
         <p style={{ color: 'var(--text-muted)' }}>{t('ticketNotFoundDesc')}</p>
-        {onBack && <button onClick={onBack} className="btn-outline" style={{ width: '100%', marginTop: '16px' }}>{backArrow} {t('returnBtn')}</button>}
+        {onBack && (
+          <button onClick={onBack} className="btn-outline" style={{ width: '100%', marginTop: '16px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+            <BackIcon size={16} />
+            <span>{t('returnBtn')}</span>
+          </button>
+        )}
       </div>
     </div>
   );
@@ -142,7 +150,12 @@ export default function GuestTicketView({ ticketId, onBack }) {
             <p style={{ color: 'var(--text-muted)', marginBottom: '32px', fontWeight: 500 }}>{t('securingVehicleDesc')}</p>
             <div style={{ display: 'flex', justifyContent: 'center' }}><div style={{ width: '40px', height: '40px', border: '4px solid #e2e8f0', borderTopColor: 'var(--draft-purple)', borderRadius: '50%', animation: 'spin 1s linear infinite' }} /></div>
             <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
-            {onBack && <button onClick={onBack} className="btn-outline" style={{ width: '100%', marginTop: '24px' }}>{backArrow} {t('back')}</button>}
+            {onBack && (
+              <button onClick={onBack} className="btn-outline" style={{ width: '100%', marginTop: '24px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+                <BackIcon size={16} />
+                <span>{t('back')}</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -166,8 +179,9 @@ export default function GuestTicketView({ ticketId, onBack }) {
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', gap: '8px' }}>
             {onBack ? (
-              <button onClick={onBack} style={{ background: 'rgba(255,255,255,0.2)', border: 'none', color: 'white', padding: '6px 12px', borderRadius: '8px', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font-ui)' }}>
-                {backArrow} {t('backToGarage')}
+              <button onClick={onBack} style={{ background: 'rgba(255,255,255,0.2)', border: 'none', color: 'white', padding: '6px 12px', borderRadius: '8px', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font-ui)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <BackIcon size={15} />
+                <span>{t('backToGarage')}</span>
               </button>
             ) : <div />}
             <LanguageSwitcher darkSurface={true} />
@@ -184,25 +198,50 @@ export default function GuestTicketView({ ticketId, onBack }) {
             {wantsWash && (
               <div style={{ background: '#f0f9ff', border: '2px solid #bae6fd', borderRadius: '16px', padding: '20px', boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.02)' }}>
                 <p style={{ margin: '0 0 8px 0', fontSize: '0.85rem', fontWeight: 700, color: 'var(--accent-blue)', textTransform: 'uppercase', letterSpacing: '1px' }}>{t('carWashStatus')}</p>
-                {washStatus === 'queued' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--warning-yellow)', fontWeight: 800 }}>🚗 {t('washInQueue')}</h4>}
-                {washStatus === 'washing' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--accent-blue)', fontWeight: 800 }}>🫧 {t('washingNow')}</h4>}
-                {washStatus === 'completed' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--accent-green)', fontWeight: 800 }}>✨ {t('shiningReady')}</h4>}
+                {washStatus === 'queued' && (
+                  <h4 className="inline-icon-row" style={{ margin: 0, fontSize: '1.4rem', color: 'var(--warning-yellow)', fontWeight: 800, justifyContent: 'center' }}>
+                    <Clock size={22} strokeWidth={2.3} /> <span>{t('washInQueue')}</span>
+                  </h4>
+                )}
+                {washStatus === 'washing' && (
+                  <h4 className="inline-icon-row" style={{ margin: 0, fontSize: '1.4rem', color: 'var(--accent-blue)', fontWeight: 800, justifyContent: 'center' }}>
+                    <Droplets size={22} strokeWidth={2.3} /> <span>{t('washingNow')}</span>
+                  </h4>
+                )}
+                {washStatus === 'completed' && (
+                  <h4 className="inline-icon-row" style={{ margin: 0, fontSize: '1.4rem', color: 'var(--accent-green)', fontWeight: 800, justifyContent: 'center' }}>
+                    <Sparkles size={22} strokeWidth={2.3} /> <span>{t('shiningReady')}</span>
+                  </h4>
+                )}
               </div>
             )}
 
             {ticket.wantsEvCharge && (
               <div style={{ background: '#fffbeb', border: '2px solid #fde68a', borderRadius: '16px', padding: '20px', boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.02)' }}>
                 <p style={{ margin: '0 0 8px 0', fontSize: '0.85rem', fontWeight: 700, color: '#b45309', textTransform: 'uppercase', letterSpacing: '1px' }}>EV Charging Status</p>
-                {ticket.evStatus === 'queued' && <h4 style={{ margin: 0, fontSize: '1.45rem', color: '#d97706', fontWeight: 800 }}>🔌 Waiting for EV Bay</h4>}
-                {ticket.evStatus === 'charging' && <h4 style={{ margin: 0, fontSize: '1.45rem', color: '#0284c7', fontWeight: 800 }}>⚡ Charging In Progress</h4>}
-                {ticket.evStatus === 'completed' && <h4 style={{ margin: 0, fontSize: '1.45rem', color: 'var(--accent-green)', fontWeight: 800 }}>🔋 Charged & Ready</h4>}
+                {ticket.evStatus === 'queued' && (
+                  <h4 className="inline-icon-row" style={{ margin: 0, fontSize: '1.4rem', color: '#d97706', fontWeight: 800, justifyContent: 'center' }}>
+                    <Plug size={22} strokeWidth={2.3} /> <span>Waiting for EV Bay</span>
+                  </h4>
+                )}
+                {ticket.evStatus === 'charging' && (
+                  <h4 className="inline-icon-row" style={{ margin: 0, fontSize: '1.4rem', color: '#0284c7', fontWeight: 800, justifyContent: 'center' }}>
+                    <Zap size={22} strokeWidth={2.3} /> <span>Charging In Progress</span>
+                  </h4>
+                )}
+                {ticket.evStatus === 'completed' && (
+                  <h4 className="inline-icon-row" style={{ margin: 0, fontSize: '1.4rem', color: 'var(--accent-green)', fontWeight: 800, justifyContent: 'center' }}>
+                    <BatteryCharging size={22} strokeWidth={2.3} /> <span>Charged & Ready</span>
+                  </h4>
+                )}
               </div>
             )}
 
             {(status === 'requested' || status === 'incoming' || status === 'ready') && ticket.handoverPin && (
               <div style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', border: '2px solid #10b981', borderRadius: '16px', padding: '18px', color: '#ffffff', boxShadow: 'var(--shadow-md)' }}>
-                <p style={{ margin: '0 0 6px 0', fontSize: '0.78rem', fontWeight: 800, color: '#34d399', textTransform: 'uppercase', letterSpacing: '1.4px' }}>
-                  🔐 Secret Anti-Theft Handover PIN
+                <p className="inline-icon-row" style={{ margin: '0 0 6px 0', fontSize: '0.78rem', fontWeight: 800, color: '#34d399', textTransform: 'uppercase', letterSpacing: '1.4px', justifyContent: 'center' }}>
+                  <ShieldCheck size={15} strokeWidth={2.4} />
+                  <span>Secret Anti-Theft Handover PIN</span>
                 </p>
                 <div style={{ fontSize: '2.2rem', fontWeight: 900, fontFamily: 'monospace', letterSpacing: '8px', color: '#ffffff', margin: '4px 0' }}>
                   {ticket.handoverPin}
@@ -213,31 +252,35 @@ export default function GuestTicketView({ ticketId, onBack }) {
               </div>
             )}
 
-            <div style={{ background: '#f8fafc', border: '2px solid #e2e8f0', borderRadius: '16px', padding: '20px', boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.02)' }}>
+            <div style={{ background: 'var(--bg-color)', border: '2px solid var(--card-border)', borderRadius: '16px', padding: '20px', boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.02)' }}>
               <p style={{ margin: '0 0 8px 0', fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '1px' }}>{t('valetStatus')}</p>
-              {status === 'parked' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: '#0f172a', fontWeight: 800 }}>{t('safelyParked')}</h4>}
+              {status === 'parked' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--text-main)', fontWeight: 800 }}>{t('safelyParked')}</h4>}
               {status === 'requested' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--danger-red)', fontWeight: 800 }}>{t('preparingVehicle')}</h4>}
               {status === 'incoming' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--warning-yellow)', fontWeight: 800 }}>{t('onTheWay')}</h4>}
               {status === 'ready' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--accent-green)', fontWeight: 800 }}>{t('readyAtDoor')}</h4>}
-              {status === 'retrieved' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: '#0f172a', fontWeight: 800 }}>{t('delivered')}</h4>}
+              {status === 'retrieved' && <h4 style={{ margin: 0, fontSize: '1.5rem', color: 'var(--text-main)', fontWeight: 800 }}>{t('delivered')}</h4>}
               {status === 'parked' && <p style={{ margin: '8px 0 0 0', fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 600 }}>{t('parkedFor', { h: hoursParked, m: minsParked })}</p>}
               {status === 'parked' && ticket.billSyncStatus === 'prestaged' && (
-                <div style={{ marginTop: '10px', display: 'inline-block', padding: '6px 12px', borderRadius: '999px', fontSize: '0.8rem', fontWeight: 800, background: '#ecfdf5', color: 'var(--accent-green)', border: '1px solid #a7f3d0' }}>
-                  ✨ Pre-Staged for Fast Exit
+                <div className="inline-icon-row" style={{ marginTop: '10px', padding: '6px 12px', borderRadius: '999px', fontSize: '0.8rem', fontWeight: 800, background: '#ecfdf5', color: 'var(--accent-green)', border: '1px solid #a7f3d0' }}>
+                  <Sparkles size={14} strokeWidth={2.4} />
+                  <span>Pre-Staged for Fast Exit</span>
                 </div>
               )}
               {ticket.cabinClimate && (status === 'requested' || status === 'incoming' || status === 'ready') && (
-                <div style={{
-                  marginTop: '12px',
-                  display: 'inline-block',
-                  padding: '6px 12px',
-                  borderRadius: '999px',
-                  fontSize: '0.8rem',
-                  fontWeight: 800,
-                  background: ticket.cabinClimate === 'cool' ? '#e0f2fe' : '#ffedd5',
-                  color: ticket.cabinClimate === 'cool' ? '#0369a1' : '#c2410c'
-                }}>
-                  {ticket.cabinClimate === 'cool' ? '❄️ VIP Cabin Cooling Requested' : '🔥 VIP Cabin Warming Requested'}
+                <div
+                  className="inline-icon-row"
+                  style={{
+                    marginTop: '12px',
+                    padding: '6px 12px',
+                    borderRadius: '999px',
+                    fontSize: '0.8rem',
+                    fontWeight: 800,
+                    background: ticket.cabinClimate === 'cool' ? '#e0f2fe' : '#ffedd5',
+                    color: ticket.cabinClimate === 'cool' ? '#0369a1' : '#c2410c'
+                  }}
+                >
+                  {ticket.cabinClimate === 'cool' ? <Snowflake size={14} strokeWidth={2.4} /> : <Flame size={14} strokeWidth={2.4} />}
+                  <span>{ticket.cabinClimate === 'cool' ? 'VIP Cabin Cooling Requested' : 'VIP Cabin Warming Requested'}</span>
                 </div>
               )}
             </div>
@@ -249,7 +292,10 @@ export default function GuestTicketView({ ticketId, onBack }) {
                 {t('yourValet')}: <span style={{ color: 'var(--text-main)' }}>{parkedByName || t('teamMember')}</span>
               </p>
               <div className="contact-bar">
-                <a href={`https://wa.me/${parkedByPhone?.replace('+', '')}`} className="btn-contact btn-outline" target="_blank" rel="noreferrer">💬 {t('chatWithValet')}</a>
+                <a href={`https://wa.me/${parkedByPhone?.replace('+', '')}`} className="btn-contact btn-outline" target="_blank" rel="noreferrer">
+                  <MessageCircle size={17} strokeWidth={2.2} color="var(--accent-green)" />
+                  <span>{t('chatWithValet')}</span>
+                </a>
               </div>
             </div>
           )}
@@ -258,7 +304,8 @@ export default function GuestTicketView({ ticketId, onBack }) {
             <div className="animate-scale-in">
               {!wantsWash && venueSettings.tier === 2 && venueSettings.carWashEnabled && (
                 <button onClick={() => { setCheckoutService('wash'); setShowPaymentModal(true); }} className="btn-blue" style={{ marginBottom: '12px' }}>
-                  🫧 {t('premiumCarWash')} (${effectiveWashPrice})
+                  <Droplets size={18} strokeWidth={2.2} />
+                  <span>{t('premiumCarWash')} (${effectiveWashPrice})</span>
                 </button>
               )}
               {!ticket.wantsEvCharge && venueSettings.tier === 2 && venueSettings.evChargingEnabled && (
@@ -267,7 +314,8 @@ export default function GuestTicketView({ ticketId, onBack }) {
                   className="btn-green"
                   style={{ marginBottom: '12px', background: '#f59e0b', color: '#0f172a', boxShadow: '0 4px 14px rgba(245, 158, 11, 0.35)' }}
                 >
-                  ⚡ EV Charging Top-Up (${evChargePrice})
+                  <Zap size={18} strokeWidth={2.3} />
+                  <span>EV Charging Top-Up (${evChargePrice})</span>
                 </button>
               )}
               <button onClick={() => setShowRequestModal(true)} className="btn-green">{t('requestMyVehicle')}</button>
@@ -282,18 +330,19 @@ export default function GuestTicketView({ ticketId, onBack }) {
             <h3 style={{ fontSize: '1.5rem', fontWeight: 800, margin: '0 0 24px 0' }}>{t('confirmReturnDetails')}</h3>
             <p style={{ textAlign: isRtl ? 'right' : 'left', fontWeight: 600, marginBottom: '8px' }}>{t('deliverCarTo')}</p>
             <select className="vibrant-input" style={{ marginBottom: '32px', cursor: 'pointer' }} value={requestDetails.location} onChange={(e) => setRequestDetails({ ...requestDetails, location: e.target.value })}>
-              {(venueSettings.returnLocations || ["Main Entrance"]).map(loc => <option key={loc}>{loc}</option>)}
+              {(venueSettings.returnLocations || ['Main Entrance']).map(loc => <option key={loc}>{loc}</option>)}
             </select>
             {ticket.isVipMember && (
               <div style={{ marginTop: '-16px', marginBottom: '24px', textAlign: isRtl ? 'right' : 'left' }}>
-                <p style={{ fontWeight: 700, marginBottom: '8px', fontSize: '0.9rem', color: '#d97706' }}>
-                  👑 VIP Cabin Pre-Conditioning
+                <p className="inline-icon-row" style={{ fontWeight: 700, marginBottom: '8px', fontSize: '0.9rem', color: '#d97706' }}>
+                  <Crown size={15} strokeWidth={2.4} />
+                  <span>VIP Cabin Pre-Conditioning</span>
                 </p>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
                   {[
-                    { id: 'none', label: 'Off', activeBg: '#0f172a', activeColor: '#fff' },
-                    { id: 'cool', label: '❄️ Cool', activeBg: '#0284c7', activeColor: '#fff' },
-                    { id: 'warm', label: '🔥 Warm', activeBg: '#ea580c', activeColor: '#fff' }
+                    { id: 'none', label: 'Off', icon: null, activeBg: '#0f172a', activeColor: '#fff' },
+                    { id: 'cool', label: 'Cool', icon: <Snowflake size={15} />, activeBg: '#0284c7', activeColor: '#fff' },
+                    { id: 'warm', label: 'Warm', icon: <Flame size={15} />, activeBg: '#ea580c', activeColor: '#fff' }
                   ].map((opt) => {
                     const isSelected = requestDetails.cabinClimate === opt.id;
                     return (
@@ -310,10 +359,15 @@ export default function GuestTicketView({ ticketId, onBack }) {
                           fontWeight: 800,
                           fontSize: '0.86rem',
                           cursor: 'pointer',
-                          fontFamily: 'var(--font-ui)'
+                          fontFamily: 'var(--font-ui)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '5px'
                         }}
                       >
-                        {opt.label}
+                        {opt.icon}
+                        <span>{opt.label}</span>
                       </button>
                     );
                   })}

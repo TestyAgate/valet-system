@@ -1,4 +1,7 @@
 import { useState, useEffect } from 'react';
+import {
+  KeyRound, Crown, Zap, Lock, ShieldCheck, Camera, Check, AlertTriangle, MapPin
+} from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, get, update, set } from 'firebase/database';
 import { CAR_DATABASE, COUNTRY_CODES } from '../../config/valetConfig';
@@ -63,7 +66,7 @@ export default function LogArrivalModal({
       const compressed = await compressImageToDataUrl(file);
       setDamagePhotos(prev => ({ ...prev, [angleKey]: compressed }));
     } catch {
-      setErrorMsg('⚠️ Could not process that photo. Please try again.');
+      setErrorMsg('Could not process that photo. Please try again.');
     }
   };
 
@@ -127,11 +130,11 @@ export default function LogArrivalModal({
 
     if (lockDetails) {
       if (!formData.spot) {
-        setErrorMsg('⚠️ Please select a parking spot.');
+        setErrorMsg('Please select a parking spot.');
         return;
       }
     } else if (!formData.plate || !formData.make || !formData.color || !formData.spot || !formData.countryCode || !formData.phone) {
-      setErrorMsg('⚠️ Please fill in all details and select a parking spot.');
+      setErrorMsg('Please fill in all details and select a parking spot.');
       return;
     }
 
@@ -155,8 +158,8 @@ export default function LogArrivalModal({
         const isSameVenue = dup.venueId === venueId;
         setErrorMsg(
           isSameVenue
-            ? `⚠️ ${normalizedPlate} is already parked here at Spot ${dup.parkingSpot || 'Draft'}!`
-            : `⚠️ ${normalizedPlate} is currently parked at another location!`
+            ? `${normalizedPlate} is already parked here at Spot ${dup.parkingSpot || 'Draft'}!`
+            : `${normalizedPlate} is currently parked at another location!`
         );
         return;
       }
@@ -253,7 +256,10 @@ export default function LogArrivalModal({
           </div>
         ) : isMapOpen ? (
           <div className="animate-slide-up" style={{ textAlign: 'left' }}>
-            <h2 className="heading-brand" style={{ color: 'var(--text-main)', fontSize: '1.5rem', marginBottom: '8px' }}>SELECT PARKING SPOT</h2>
+            <h2 className="heading-brand inline-icon-row" style={{ color: 'var(--text-main)', fontSize: '1.5rem', marginBottom: '8px' }}>
+              <MapPin size={22} strokeWidth={2.4} color="var(--accent-green)" />
+              <span>SELECT PARKING SPOT</span>
+            </h2>
             <div className="parking-map" style={{ maxHeight: '60vh' }}>
               {parkingMap.map((section, idx) => (
                 <div key={idx} style={{ display: 'contents' }}>
@@ -275,7 +281,10 @@ export default function LogArrivalModal({
           </div>
         ) : isHookPickerOpen ? (
           <div className="animate-slide-up" style={{ textAlign: 'left' }}>
-            <h2 className="heading-brand" style={{ color: 'var(--text-main)', fontSize: '1.5rem', marginBottom: '4px' }}>🔑 SELECT KEY-BOARD HOOK</h2>
+            <h2 className="heading-brand inline-icon-row" style={{ color: 'var(--text-main)', fontSize: '1.5rem', marginBottom: '4px' }}>
+              <KeyRound size={22} strokeWidth={2.4} color="var(--accent-green)" />
+              <span>SELECT KEY-BOARD HOOK</span>
+            </h2>
             <p style={{ margin: '0 0 12px 0', color: 'var(--text-muted)', fontSize: '0.88rem', fontWeight: 500 }}>
               Assign the physical podium hook where this vehicle's key is stored.
             </p>
@@ -304,34 +313,57 @@ export default function LogArrivalModal({
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="animate-slide-up">
-            <h2 className="heading-brand" style={{ color: 'var(--text-main)', fontSize: '1.5rem', marginBottom: '16px' }}>
-              {editingTicket && editingTicket.id !== 'new'
-                ? (lockDetails ? 'CHANGE SPOT & KEY HOOK' : 'EDIT DETAILS')
-                : prefillVipData
-                ? (prefillVipData.isVipMember ? '👑 VIP PASS SCANNED' : '⚡ GUEST PASS SCANNED')
-                : 'LOG ARRIVAL'}
+            <h2 className="heading-brand inline-icon-row" style={{ color: 'var(--text-main)', fontSize: '1.45rem', marginBottom: '16px', justifyContent: 'center' }}>
+              {editingTicket && editingTicket.id !== 'new' ? (
+                <span>{lockDetails ? 'CHANGE SPOT & KEY HOOK' : 'EDIT DETAILS'}</span>
+              ) : prefillVipData ? (
+                prefillVipData.isVipMember ? (
+                  <><Crown size={22} strokeWidth={2.4} color="#f59e0b" /><span>VIP PASS SCANNED</span></>
+                ) : (
+                  <><Zap size={22} strokeWidth={2.4} color="var(--accent-green)" /><span>GUEST PASS SCANNED</span></>
+                )
+              ) : (
+                <span>LOG ARRIVAL</span>
+              )}
             </h2>
 
             {prefillVipData && (
-              <div style={{
-                background: prefillVipData.isVipMember ? '#fef3c7' : '#ecfdf5',
-                color: prefillVipData.isVipMember ? '#b45309' : '#065f46',
-                padding: '10px 12px', borderRadius: '10px', marginBottom: '14px', fontWeight: 700, fontSize: '0.85rem',
-                border: prefillVipData.isVipMember ? '1px solid #f59e0b' : '1px solid #a7f3d0'
-              }}>
-                {prefillVipData.isVipMember ? '👑 VIP Black Card Member — ' : '✓ '}
-                Auto-filled from {prefillVipData.ownerName || 'Guest'}'s Garage. Just pick a spot!
+              <div
+                className="inline-icon-row"
+                style={{
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  justifyContent: 'center',
+                  background: prefillVipData.isVipMember ? '#fef3c7' : '#ecfdf5',
+                  color: prefillVipData.isVipMember ? '#b45309' : '#065f46',
+                  padding: '10px 12px', borderRadius: '10px', marginBottom: '14px', fontWeight: 700, fontSize: '0.84rem',
+                  border: prefillVipData.isVipMember ? '1px solid #f59e0b' : '1px solid #a7f3d0'
+                }}
+              >
+                {prefillVipData.isVipMember ? <Crown size={15} strokeWidth={2.4} /> : <Check size={15} strokeWidth={2.6} />}
+                <span>
+                  {prefillVipData.isVipMember ? 'VIP Black Card — ' : ''}
+                  Auto-filled from {prefillVipData.ownerName || 'Guest'}'s Garage. Just pick a spot!
+                </span>
               </div>
             )}
 
-            {errorMsg && <div style={{ background: '#fef2f2', color: 'var(--danger-red)', padding: '12px', borderRadius: '10px', marginBottom: '16px', fontSize: '0.9rem', fontWeight: 600, border: '1.5px solid #fecaca' }}>{errorMsg}</div>}
+            {errorMsg && (
+              <div className="inline-icon-row" style={{ width: '100%', boxSizing: 'border-box', justifyContent: 'center', background: '#fef2f2', color: 'var(--danger-red)', padding: '12px', borderRadius: '10px', marginBottom: '16px', fontSize: '0.9rem', fontWeight: 600, border: '1.5px solid #fecaca' }}>
+                <AlertTriangle size={16} strokeWidth={2.4} />
+                <span>{errorMsg}</span>
+              </div>
+            )}
 
             {lockDetails ? (
               <>
-                <div style={{ background: '#f8fafc', border: '1.5px solid var(--card-border)', borderRadius: '14px', padding: '16px', marginBottom: '16px', textAlign: 'left' }}>
+                <div style={{ background: 'var(--bg-color)', border: '1.5px solid var(--card-border)', borderRadius: '14px', padding: '16px', marginBottom: '16px', textAlign: 'left' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '8px' }}>
                     <span className="plate-pill" style={{ fontSize: '0.95rem', padding: '4px 10px' }}>{formData.plate}</span>
-                    <span style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>🔒 Verified Details</span>
+                    <span className="inline-icon-row" style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                      <Lock size={13} strokeWidth={2.4} />
+                      <span>Verified Details</span>
+                    </span>
                   </div>
                   <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-main)' }}>
                     {formData.make} {formData.model}
@@ -342,32 +374,34 @@ export default function LogArrivalModal({
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '20px' }}>
-                  <input
-                    readOnly
-                    placeholder="Select Spot"
-                    className="vibrant-input"
+                  <button
+                    type="button"
+                    onClick={() => setIsMapOpen(true)}
                     style={{
-                      textAlign: 'center', fontSize: '0.95rem', fontWeight: '800', cursor: 'pointer',
+                      display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
+                      padding: '12px 10px', borderRadius: '10px', fontSize: '0.94rem', fontWeight: 800, cursor: 'pointer', fontFamily: 'var(--font-ui)',
                       color: formData.spot ? 'var(--accent-green)' : 'var(--danger-red)',
                       border: formData.spot ? '2px solid var(--accent-green)' : '2px dashed var(--danger-red)',
                       background: formData.spot ? '#ecfdf5' : '#fef2f2'
                     }}
-                    value={formData.spot ? `Spot: ${formData.spot}` : 'Select Spot'}
-                    onClick={() => setIsMapOpen(true)}
-                  />
-                  <input
-                    readOnly
-                    placeholder="Key Hook"
-                    className="vibrant-input"
+                  >
+                    <MapPin size={15} strokeWidth={2.4} />
+                    <span>{formData.spot ? `Spot: ${formData.spot}` : 'Select Spot'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsHookPickerOpen(true)}
                     style={{
-                      textAlign: 'center', fontSize: '0.95rem', fontWeight: '800', cursor: 'pointer',
+                      display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
+                      padding: '12px 10px', borderRadius: '10px', fontSize: '0.94rem', fontWeight: 800, cursor: 'pointer', fontFamily: 'var(--font-ui)',
                       color: '#34d399',
                       border: '2px solid #334155',
                       background: '#0f172a'
                     }}
-                    value={formData.keyHook ? `🔑 Hook #${formData.keyHook}` : '🔑 Pick Hook'}
-                    onClick={() => setIsHookPickerOpen(true)}
-                  />
+                  >
+                    <KeyRound size={15} strokeWidth={2.4} />
+                    <span>{formData.keyHook ? `Hook #${formData.keyHook}` : 'Pick Hook'}</span>
+                  </button>
                 </div>
               </>
             ) : (
@@ -382,12 +416,32 @@ export default function LogArrivalModal({
                 <input placeholder="Color" className="vibrant-input" style={{ marginBottom: '12px' }} value={formData.color} onChange={e => setFormData({ ...formData, color: e.target.value })} autoComplete="off" />
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
-                  <input readOnly placeholder="Select Spot" className="vibrant-input"
-                    style={{ textAlign: 'center', color: formData.spot ? 'var(--accent-green)' : 'var(--danger-red)', fontWeight: '700', cursor: 'pointer', border: formData.spot ? '1.5px solid var(--accent-green)' : '1.5px dashed var(--danger-red)' }}
-                    value={formData.spot || 'Select Spot'} onClick={() => setIsMapOpen(true)} />
-                  <input readOnly placeholder="Key Hook" className="vibrant-input"
-                    style={{ textAlign: 'center', color: '#34d399', background: '#0f172a', border: '1.5px solid #334155', fontWeight: '800', cursor: 'pointer' }}
-                    value={formData.keyHook ? `🔑 Hook #${formData.keyHook}` : '🔑 Pick Hook'} onClick={() => setIsHookPickerOpen(true)} />
+                  <button
+                    type="button"
+                    onClick={() => setIsMapOpen(true)}
+                    style={{
+                      display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
+                      padding: '11px 10px', borderRadius: '10px', fontSize: '0.92rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font-ui)',
+                      background: 'var(--bg-color)',
+                      color: formData.spot ? 'var(--accent-green)' : 'var(--danger-red)',
+                      border: formData.spot ? '1.5px solid var(--accent-green)' : '1.5px dashed var(--danger-red)'
+                    }}
+                  >
+                    <MapPin size={15} strokeWidth={2.3} />
+                    <span>{formData.spot || 'Select Spot'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsHookPickerOpen(true)}
+                    style={{
+                      display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
+                      padding: '11px 10px', borderRadius: '10px', fontSize: '0.92rem', fontWeight: 800, cursor: 'pointer', fontFamily: 'var(--font-ui)',
+                      color: '#34d399', background: '#0f172a', border: '1.5px solid #334155'
+                    }}
+                  >
+                    <KeyRound size={15} strokeWidth={2.3} />
+                    <span>{formData.keyHook ? `Hook #${formData.keyHook}` : 'Pick Hook'}</span>
+                  </button>
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: '12px', alignItems: 'start', marginBottom: '8px' }}>
@@ -408,8 +462,9 @@ export default function LogArrivalModal({
 
             <div style={{ background: 'var(--bg-color)', border: '1.5px solid var(--card-border)', borderRadius: '14px', padding: '12px', marginBottom: '16px', textAlign: 'left' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <span style={{ fontWeight: 800, fontSize: '0.82rem', color: 'var(--text-main)' }}>
-                  🛡️ 360° Arrival Damage Shield
+                <span className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.82rem', color: 'var(--text-main)' }}>
+                  <ShieldCheck size={15} strokeWidth={2.4} color="var(--accent-green)" />
+                  <span>360° Arrival Damage Shield</span>
                 </span>
                 <span style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--accent-green)' }}>
                   {Object.values(damagePhotos).filter(Boolean).length} / 4 Photos
@@ -446,13 +501,14 @@ export default function LogArrivalModal({
                       {preview ? (
                         <>
                           <img src={preview} alt={label} style={{ width: '100%', height: '100%', objectFit: 'cover', opacity: 0.85 }} />
-                          <span style={{ position: 'absolute', bottom: '4px', left: '6px', background: 'rgba(15,23,42,0.8)', color: '#fff', fontSize: '0.68rem', fontWeight: 800, padding: '2px 6px', borderRadius: '6px' }}>
-                            ✓ {label}
+                          <span className="inline-icon-row" style={{ position: 'absolute', bottom: '4px', left: '6px', background: 'rgba(15,23,42,0.85)', color: '#fff', fontSize: '0.68rem', fontWeight: 800, padding: '2px 6px', borderRadius: '6px' }}>
+                            <Check size={11} strokeWidth={3} color="#34d399" />
+                            <span>{label}</span>
                           </span>
                         </>
                       ) : (
                         <>
-                          <span style={{ fontSize: '1.1rem', lineHeight: 1 }}>📷</span>
+                          <Camera size={18} strokeWidth={2} color="var(--text-muted)" />
                           <span style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-muted)', marginTop: '4px' }}>{label}</span>
                         </>
                       )}

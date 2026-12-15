@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ArrowLeft, ArrowRight, Car } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, set, get } from 'firebase/database';
 import { signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword, setPersistence, browserLocalPersistence } from 'firebase/auth';
@@ -6,6 +7,8 @@ import { CAR_DATABASE, COUNTRY_CODES } from '../../config/valetConfig';
 import { useLanguage } from '../../context/LanguageContext';
 import Autocomplete from '../common/Autocomplete';
 import LanguageSwitcher from '../common/LanguageSwitcher';
+import LegalModal from '../modals/LegalModal';
+import PasswordStrengthMeter, { evaluatePasswordStrength } from '../common/PasswordStrengthMeter';
 
 export default function LoginView({ initialMode = 'customer_login', onBackToLanding }) {
   const { t, isRtl } = useLanguage();
@@ -21,6 +24,7 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
   const [firstCarPlate, setFirstCarPlate] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [legalModalType, setLegalModalType] = useState(null);
 
   const availableMakes = Object.keys(CAR_DATABASE);
   const availableModels = CAR_DATABASE[firstCarMake] || [];
@@ -30,17 +34,25 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
   const handleAuth = async (e) => {
     e.preventDefault();
     setError('');
+
+    if (mode === 'customer_register') {
+      if (!fullName.trim() || !phone.trim()) {
+        setError(t('errNamePhone'));
+        return;
+      }
+      const strength = evaluatePasswordStrength(password);
+      if (!strength.isAcceptable) {
+        setError('Please choose a stronger password: at least 8 characters with uppercase, lowercase, and a number (avoid common passwords like 123456).');
+        return;
+      }
+    }
+
     setSubmitting(true);
 
     try {
       await setPersistence(auth, browserLocalPersistence);
 
       if (mode === 'customer_register') {
-        if (!fullName.trim() || !phone.trim()) {
-          setError(t('errNamePhone'));
-          setSubmitting(false);
-          return;
-        }
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
         const uid = cred.user.uid;
         const vipCode = `VIP-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -87,11 +99,17 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
         }
       }
     } catch (err) {
-      setError(t('errInvalidCreds'));
+      if (err?.code === 'auth/email-already-in-use') {
+        setError('An account with this email already exists. Please sign in instead.');
+      } else {
+        setError(t('errInvalidCreds'));
+      }
     } finally {
       setSubmitting(false);
     }
   };
+
+  const registerStrength = evaluatePasswordStrength(password);
 
   return (
     <div className="app-container center-wrapper">
@@ -99,7 +117,8 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', gap: '8px' }}>
           {onBackToLanding ? (
             <button onClick={onBackToLanding} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', padding: 0, fontFamily: 'var(--font-ui)' }}>
-              {isRtl ? '→' : '←'} {t('backToHome')}
+              {isRtl ? <ArrowRight size={16} /> : <ArrowLeft size={16} />}
+              <span>{t('backToHome')}</span>
             </button>
           ) : <div />}
           <LanguageSwitcher />
@@ -169,7 +188,8 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
           {mode === 'customer_register' ? (
             <>
               <input type="email" name="sky_reg_email" readOnly onFocus={unlockInput} placeholder={t('emailAddress')} required className="vibrant-input" style={{ marginBottom: '14px' }} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" />
-              <input type="password" name="sky_reg_pass" readOnly onFocus={unlockInput} placeholder={t('passwordPlaceholder')} required minLength={6} className="vibrant-input" style={{ marginBottom: '20px' }} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+              <input type="password" name="sky_reg_pass" readOnly onFocus={unlockInput} placeholder={t('passwordPlaceholder')} required minLength={8} className="vibrant-input" style={{ marginBottom: password ? '12px' : '20px' }} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+              <PasswordStrengthMeter password={password} />
             </>
           ) : (
             <>
@@ -179,9 +199,10 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
           )}
 
           {mode === 'customer_register' && (
-            <div style={{ background: '#f8fafc', padding: '18px', borderRadius: '14px', border: '1px solid var(--card-border)', marginBottom: '24px' }}>
-              <p style={{ margin: '0 0 12px 0', fontWeight: 800, fontSize: '0.85rem', color: 'var(--accent-green)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                🚘 {t('addPrimaryVehicle')}
+            <div style={{ background: 'var(--bg-color)', padding: '18px', borderRadius: '14px', border: '1px solid var(--card-border)', marginBottom: '24px' }}>
+              <p className="inline-icon-row" style={{ margin: '0 0 12px 0', fontWeight: 800, fontSize: '0.85rem', color: 'var(--accent-green)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                <Car size={16} strokeWidth={2.2} />
+                <span>{t('addPrimaryVehicle')}</span>
               </p>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <Autocomplete options={availableMakes} value={firstCarMake} onChange={(val) => { setFirstCarMake(val); setFirstCarModel(''); }} placeholder={t('makePlaceholder')} isObject={false} />
@@ -194,11 +215,28 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
             </div>
           )}
 
-          <button type="submit" disabled={submitting} className={mode === 'staff_login' ? "btn-dev" : "btn-green"}>
+          <button
+            type="submit"
+            disabled={submitting || (mode === 'customer_register' && Boolean(password) && !registerStrength.isAcceptable)}
+            className={mode === 'staff_login' ? 'btn-dev' : 'btn-green'}
+          >
             {submitting ? t('pleaseWait') : mode === 'customer_register' ? t('register') : t('login')}
           </button>
+          {mode === 'customer_register' && (
+            <p style={{ margin: '14px 0 0 0', fontSize: '0.78rem', color: 'var(--text-muted)', textAlign: 'center', lineHeight: 1.5 }}>
+              By creating an account, you agree to our{' '}
+              <button type="button" onClick={() => setLegalModalType('terms')} style={{ background: 'none', border: 'none', color: 'var(--accent-green)', fontWeight: 700, cursor: 'pointer', padding: 0, textDecoration: 'underline', fontFamily: 'var(--font-ui)' }}>
+                Terms of Service
+              </button>{' '}
+              and{' '}
+              <button type="button" onClick={() => setLegalModalType('privacy')} style={{ background: 'none', border: 'none', color: 'var(--accent-green)', fontWeight: 700, cursor: 'pointer', padding: 0, textDecoration: 'underline', fontFamily: 'var(--font-ui)' }}>
+                Privacy Policy
+              </button>.
+            </p>
+          )}
         </form>
       </div>
+      <LegalModal type={legalModalType} onClose={() => setLegalModalType(null)} />
     </div>
   );
 }

@@ -1,10 +1,13 @@
 import { useState } from 'react';
+import { Sparkles, Car } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import LanguageSwitcher from '../common/LanguageSwitcher';
+import LegalModal from '../modals/LegalModal';
 
 export default function LandingPageView({ onNavigateAuth, onOpenTicket }) {
   const { t, isRtl } = useLanguage();
   const [ticketCodeInput, setTicketCodeInput] = useState('');
+  const [legalModalType, setLegalModalType] = useState(null);
 
   const handleTicketLookup = (e) => {
     e.preventDefault();
@@ -51,7 +54,10 @@ export default function LandingPageView({ onNavigateAuth, onOpenTicket }) {
           <div className="landing-hero-gradient" />
 
           <div className="landing-hero-content" style={{ textAlign: isRtl ? 'right' : 'left' }}>
-            <div className="hero-badge">✨ {t('heroBadge')}</div>
+            <div className="hero-badge">
+              <Sparkles size={14} strokeWidth={2.2} />
+              <span>{t('heroBadge')}</span>
+            </div>
             <h1 style={{ fontSize: 'clamp(1.85rem, 5vw, 3.8rem)', fontWeight: 900, margin: '0 0 16px 0', lineHeight: 1.1, letterSpacing: '-1px', color: '#ffffff', wordBreak: 'break-word' }}>
               {t('heroTitle')}
             </h1>
@@ -61,7 +67,8 @@ export default function LandingPageView({ onNavigateAuth, onOpenTicket }) {
 
             <div className="hero-actions">
               <button onClick={() => onNavigateAuth('customer_register')} className="btn-green" style={{ width: 'auto', padding: '16px 28px', fontSize: '1.05rem' }}>
-                🚘 {t('registerCarFree')}
+                <Car size={19} strokeWidth={2.2} />
+                <span>{t('registerCarFree')}</span>
               </button>
               <button onClick={() => onNavigateAuth('customer_login')} className="btn-outline" style={{ width: 'auto', padding: '16px 24px', background: 'rgba(255,255,255,0.1)', color: 'white', borderColor: 'rgba(255,255,255,0.25)', backdropFilter: 'blur(8px)' }}>
                 {t('openVipPass')}
@@ -140,6 +147,17 @@ export default function LandingPageView({ onNavigateAuth, onOpenTicket }) {
           </div>
         </div>
       </section>
+      <footer style={{ borderTop: '1px solid var(--card-border)', padding: '24px', marginTop: 'auto' }}>
+        <div style={{ maxWidth: '1300px', margin: '0 auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+          <span>© {new Date().getFullYear()} Sky Valet. All rights reserved.</span>
+          <div style={{ display: 'flex', gap: '20px' }}>
+            <button type="button" onClick={() => setLegalModalType('privacy')} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontWeight: 700, cursor: 'pointer', padding: 0, fontFamily: 'var(--font-ui)' }}>Privacy Policy</button>
+            <button type="button" onClick={() => setLegalModalType('terms')} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontWeight: 700, cursor: 'pointer', padding: 0, fontFamily: 'var(--font-ui)' }}>Terms of Service</button>
+          </div>
+        </div>
+      </footer>
+
+      <LegalModal type={legalModalType} onClose={() => setLegalModalType(null)} />
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { useState, useRef } from 'react';
+import { Car, Sparkles, Zap, Ticket, ArrowLeft, ArrowRight } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import LanguageSwitcher from '../common/LanguageSwitcher';
 
@@ -10,9 +11,9 @@ export default function AppWelcomeView({ onNavigateAuth, onOpenTicket }) {
   const touchStartX = useRef(0);
 
   const slides = [
-    { badge: t('slide1Badge'), icon: '🚘', title: t('slide1Title'), desc: t('slide1Desc') },
-    { badge: t('slide2Badge'), icon: '🫧', title: t('slide2Title'), desc: t('slide2Desc') },
-    { badge: t('slide3Badge'), icon: '⚡', title: t('slide3Title'), desc: t('slide3Desc') }
+    { badge: t('slide1Badge'), icon: <Car size={36} strokeWidth={1.8} color="#34d399" />, title: t('slide1Title'), desc: t('slide1Desc') },
+    { badge: t('slide2Badge'), icon: <Sparkles size={36} strokeWidth={1.8} color="#38bdf8" />, title: t('slide2Title'), desc: t('slide2Desc') },
+    { badge: t('slide3Badge'), icon: <Zap size={36} strokeWidth={1.8} color="#fbbf24" />, title: t('slide3Title'), desc: t('slide3Desc') }
   ];
 
   const handleTouchStart = (e) => {
@@ -59,8 +60,13 @@ export default function AppWelcomeView({ onNavigateAuth, onOpenTicket }) {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <LanguageSwitcher darkSurface={true} />
-          <button onClick={() => setShowTicketModal(true)} className="app-welcome-pill-btn">
-            🎟️ {t('trackTicket')}
+          <button
+            onClick={() => setShowTicketModal(true)}
+            className="app-welcome-pill-btn"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+          >
+            <Ticket size={15} strokeWidth={2.2} color="#34d399" />
+            <span>{t('trackTicket')}</span>
           </button>
         </div>
       </div>
@@ -95,8 +101,13 @@ export default function AppWelcomeView({ onNavigateAuth, onOpenTicket }) {
           {t('alreadyHaveAccount')}
         </button>
 
-        <button onClick={() => onNavigateAuth('staff_login')} className="app-welcome-staff-link">
-          {t('partnerSignIn')} {isRtl ? '←' : '→'}
+        <button
+          onClick={() => onNavigateAuth('staff_login')}
+          className="app-welcome-staff-link"
+          style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+        >
+          <span>{t('partnerSignIn')}</span>
+          {isRtl ? <ArrowLeft size={15} /> : <ArrowRight size={15} />}
         </button>
       </div>
 

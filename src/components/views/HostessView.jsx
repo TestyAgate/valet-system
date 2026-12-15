@@ -1,4 +1,7 @@
 import { useState, useEffect } from 'react';
+import {
+  UtensilsCrossed, Crown, QrCode, Car, ShieldCheck, Sparkles, ReceiptText
+} from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update } from 'firebase/database';
 import { signOut } from 'firebase/auth';
@@ -85,8 +88,9 @@ export default function HostessView({ venueId, venueName, userProfile }) {
       <div className="dashboard-wrapper" style={{ maxWidth: '1050px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '14px' }}>
           <div>
-            <span style={{ color: 'var(--accent-green)', fontWeight: 800, fontSize: '0.8rem', letterSpacing: '1.2px', textTransform: 'uppercase', display: 'block' }}>
-              🍽️ Hostess Stand • {userProfile?.name || userProfile?.email || auth.currentUser?.email || 'Hostess'}
+            <span className="inline-icon-row" style={{ color: 'var(--accent-green)', fontWeight: 800, fontSize: '0.8rem', letterSpacing: '1.2px', textTransform: 'uppercase' }}>
+              <UtensilsCrossed size={14} strokeWidth={2.4} />
+              <span>Hostess Stand • {userProfile?.name || userProfile?.email || auth.currentUser?.email || 'Hostess'}</span>
             </span>
             <h1 className="heading-dashboard">{venueName || venueId}</h1>
           </div>
@@ -117,7 +121,7 @@ export default function HostessView({ venueId, venueName, userProfile }) {
 
           <input
             type="text"
-            placeholder="🔍 Search by Table #, License Plate, Car Make, or Phone..."
+            placeholder="Search by Table #, License Plate, Car Make, or Phone..."
             className="vibrant-input"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -151,14 +155,15 @@ export default function HostessView({ venueId, venueName, userProfile }) {
                     }`
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                     <span className="plate-pill" style={{ fontSize: '0.88rem', padding: '4px 10px' }}>
                       {t.vehicle?.licensePlate || 'NO PLATE'}
                     </span>
                     <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                       {t.isVipMember && (
                         <span className="status-badge" style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b', fontSize: '0.7rem', padding: '3px 8px' }}>
-                          👑 VIP
+                          <Crown size={12} strokeWidth={2.4} />
+                          <span>VIP</span>
                         </span>
                       )}
                       <span className="status-badge status-parked" style={{ fontSize: '0.72rem', padding: '4px 8px' }}>
@@ -168,10 +173,11 @@ export default function HostessView({ venueId, venueName, userProfile }) {
                         type="button"
                         onClick={() => setQrTicket(t)}
                         className="btn-outline"
-                        style={{ width: 'auto', padding: '4px 9px', fontSize: '0.74rem', boxShadow: 'none' }}
+                        style={{ width: 'auto', padding: '4px 9px', fontSize: '0.74rem', boxShadow: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                         title="Show Guest Ticket QR"
                       >
-                        📲 QR
+                        <QrCode size={13} strokeWidth={2.3} />
+                        <span>QR</span>
                       </button>
                     </div>
                   </div>
@@ -207,13 +213,15 @@ export default function HostessView({ venueId, venueName, userProfile }) {
 
                   {isAlreadyLeaving ? (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      <div style={{ padding: '10px', borderRadius: '10px', background: '#ecfdf5', color: 'var(--accent-green)', fontWeight: 800, fontSize: '0.84rem', textAlign: 'center', border: '1px solid #a7f3d0' }}>
-                        🚗 Retrieval Active ({t.status.toUpperCase()})
+                      <div className="inline-icon-row" style={{ justifyContent: 'center', padding: '10px', borderRadius: '10px', background: '#ecfdf5', color: 'var(--accent-green)', fontWeight: 800, fontSize: '0.84rem', border: '1px solid #a7f3d0' }}>
+                        <Car size={15} strokeWidth={2.3} />
+                        <span>Retrieval Active ({t.status.toUpperCase()})</span>
                       </div>
                       {t.handoverPin && (
                         <div style={{ padding: '10px 12px', borderRadius: '10px', background: '#0f172a', color: '#ffffff', textAlign: 'center', border: '1.5px solid #10b981' }}>
-                          <div style={{ fontSize: '0.68rem', fontWeight: 800, color: '#34d399', textTransform: 'uppercase', letterSpacing: '1px' }}>
-                            🔐 Tell Guest This Handover PIN
+                          <div className="inline-icon-row" style={{ justifyContent: 'center', fontSize: '0.68rem', fontWeight: 800, color: '#34d399', textTransform: 'uppercase', letterSpacing: '1px' }}>
+                            <ShieldCheck size={13} strokeWidth={2.4} />
+                            <span>Tell Guest This Handover PIN</span>
                           </div>
                           <div style={{ fontSize: '1.45rem', fontWeight: 900, fontFamily: 'monospace', letterSpacing: '6px', marginTop: '2px' }}>
                             {t.handoverPin}
@@ -224,13 +232,15 @@ export default function HostessView({ venueId, venueName, userProfile }) {
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                       {isPreStaged ? (
-                        <div style={{ padding: '9px 10px', borderRadius: '10px', background: '#ecfdf5', color: 'var(--accent-green)', fontWeight: 800, fontSize: '0.82rem', textAlign: 'center', border: '1px solid #a7f3d0' }}>
-                          ✨ Pre-Staged Up Front by Valet
+                        <div className="inline-icon-row" style={{ justifyContent: 'center', padding: '9px 10px', borderRadius: '10px', background: '#ecfdf5', color: 'var(--accent-green)', fontWeight: 800, fontSize: '0.82rem', border: '1px solid #a7f3d0' }}>
+                          <Sparkles size={14} strokeWidth={2.4} />
+                          <span>Pre-Staged Up Front by Valet</span>
                         </div>
                       ) : isPreStageRequested ? (
                         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                          <div style={{ flex: 1, padding: '9px 10px', borderRadius: '10px', background: '#fffbeb', color: '#b45309', fontWeight: 800, fontSize: '0.8rem', textAlign: 'center', border: '1px solid #fde68a' }}>
-                            🧾 Pre-Staging...
+                          <div className="inline-icon-row" style={{ flex: 1, justifyContent: 'center', padding: '9px 10px', borderRadius: '10px', background: '#fffbeb', color: '#b45309', fontWeight: 800, fontSize: '0.8rem', border: '1px solid #fde68a' }}>
+                            <ReceiptText size={14} strokeWidth={2.3} />
+                            <span>Pre-Staging...</span>
                           </div>
                           <button
                             type="button"
@@ -258,7 +268,8 @@ export default function HostessView({ venueId, venueName, userProfile }) {
                             fontSize: '0.86rem'
                           }}
                         >
-                          🧾 Check Requested (Pre-Stage)
+                          <ReceiptText size={16} strokeWidth={2.3} />
+                          <span>Check Requested (Pre-Stage)</span>
                         </button>
                       )}
 
@@ -275,7 +286,8 @@ export default function HostessView({ venueId, venueName, userProfile }) {
                           fontSize: '0.86rem'
                         }}
                       >
-                        🚗 Request Car Now
+                        <Car size={16} strokeWidth={2.3} />
+                        <span>Request Car Now</span>
                       </button>
                     </div>
                   )}
@@ -284,7 +296,9 @@ export default function HostessView({ venueId, venueName, userProfile }) {
             })}
           </div>
         )}
-        {qrTicket && (
+      </div>
+
+      {qrTicket && (
         <div className="modal-overlay" onClick={() => setQrTicket(null)}>
           <div className="vibrant-card animate-scale-in" style={{ width: '90%', maxWidth: '380px' }} onClick={(e) => e.stopPropagation()}>
             <h2 className="heading-brand" style={{ color: 'var(--accent-green)', fontSize: '1.45rem' }}>
@@ -309,7 +323,6 @@ export default function HostessView({ venueId, venueName, userProfile }) {
           </div>
         </div>
       )}
-      </div>
     </div>
   );
 }

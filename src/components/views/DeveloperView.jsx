@@ -1,9 +1,14 @@
 import { useState, useEffect } from 'react';
+import {
+  Building2, UtensilsCrossed, Star, MapPin, Droplets, Zap, Banknote,
+  Car, Briefcase, Crown, BarChart3, ReceiptText, ArrowRight, Check, X, Plus
+} from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update, set, remove } from 'firebase/database';
 import { signOut, getAuth, createUserWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
 import { initializeApp, getApps } from 'firebase/app';
 import CustomConfirmWidget from '../common/CustomConfirmWidget';
+import PasswordStrengthMeter, { evaluatePasswordStrength } from '../common/PasswordStrengthMeter';
 
 export default function DeveloperView({ userProfile }) {
   const [activeTab, setActiveTab] = useState('venues');
@@ -149,6 +154,15 @@ export default function DeveloperView({ userProfile }) {
   const handleProvisionUser = async (e) => {
     e.preventDefault();
     if (!newUserVenue) return showNotice('Venue Required', 'Please select a venue to assign this staff account to.', true);
+
+    const strength = evaluatePasswordStrength(newPassword);
+    if (!strength.isAcceptable) {
+      return showNotice(
+        'Weak Password Blocked',
+        'Use at least 8 characters with uppercase, lowercase, and a number (avoid common breached passwords like 123456).',
+        true
+      );
+    }
 
     try {
       const appOptions = auth.app.options;
@@ -330,6 +344,9 @@ export default function DeveloperView({ userProfile }) {
   };
 
   const lightPillStyle = (isActive) => ({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '6px',
     padding: '7px 14px',
     borderRadius: '999px',
     border: isActive ? '1.5px solid #10b981' : '1.5px solid #e2e8f0',
@@ -343,6 +360,9 @@ export default function DeveloperView({ userProfile }) {
   });
 
   const darkSubTabStyle = (isActive) => ({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '7px',
     padding: '10px 18px',
     borderRadius: '12px',
     border: isActive ? '1.5px solid #34d399' : '1.5px solid rgba(255,255,255,0.14)',
@@ -355,8 +375,10 @@ export default function DeveloperView({ userProfile }) {
     fontFamily: 'var(--font-ui)'
   });
 
+  const staffPwStrength = evaluatePasswordStrength(newPassword);
+
   return (
-    <div className="app-container" style={{ backgroundColor: '#0f172a' }}>
+    <div className="app-container dev-portal-scope" style={{ backgroundColor: '#0f172a' }}>
       <div className="dashboard-wrapper">
         {/* TOP HEADER */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '26px', flexWrap: 'wrap', gap: '16px' }}>
@@ -432,8 +454,8 @@ export default function DeveloperView({ userProfile }) {
                     <input placeholder="Venue ID (e.g. venue_002)" required className="vibrant-input dev-focus" value={newVenueId} onChange={(e) => setNewVenueId(e.target.value.toLowerCase().replace(/\s+/g, '_'))} style={{ flex: 1, minWidth: '140px' }} />
                     <input placeholder="Display Name (e.g. Waldorf Astoria)" required className="vibrant-input dev-focus" value={newVenueName} onChange={(e) => setNewVenueName(e.target.value)} style={{ flex: 2, minWidth: '180px' }} />
                     <select className="vibrant-input dev-focus" value={newVenueCategory} onChange={(e) => setNewVenueCategory(e.target.value)} style={{ flex: 1, minWidth: '130px' }}>
-                      <option value="hotel">🏨 Hotel</option>
-                      <option value="restaurant">🍽️ Restaurant</option>
+                      <option value="hotel">Hotel</option>
+                      <option value="restaurant">Restaurant</option>
                     </select>
                     <input placeholder="Google Maps Link or Lat, Lng" className="vibrant-input dev-focus" value={newVenueLocation} onChange={(e) => setNewVenueLocation(e.target.value)} style={{ flex: 2, minWidth: '210px' }} />
                     <select className="vibrant-input dev-focus" value={newVenueTier} onChange={(e) => setNewVenueTier(Number(e.target.value))} style={{ flex: 1, minWidth: '140px' }}>
@@ -450,9 +472,15 @@ export default function DeveloperView({ userProfile }) {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
                       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                         <button type="button" style={lightPillStyle(venueCategoryFilter === 'all')} onClick={() => setVenueCategoryFilter('all')}>All ({allVenues.length})</button>
-                        <button type="button" style={lightPillStyle(venueCategoryFilter === 'hotel')} onClick={() => setVenueCategoryFilter('hotel')}>🏨 Hotels ({hotelsCount})</button>
-                        <button type="button" style={lightPillStyle(venueCategoryFilter === 'restaurant')} onClick={() => setVenueCategoryFilter('restaurant')}>🍽️ Restaurants ({restCount})</button>
-                        <button type="button" style={lightPillStyle(venueCategoryFilter === 'tier2')} onClick={() => setVenueCategoryFilter('tier2')}>⭐ Tier 2 ({tier2Count})</button>
+                        <button type="button" style={lightPillStyle(venueCategoryFilter === 'hotel')} onClick={() => setVenueCategoryFilter('hotel')}>
+                          <Building2 size={14} strokeWidth={2.2} /><span>Hotels ({hotelsCount})</span>
+                        </button>
+                        <button type="button" style={lightPillStyle(venueCategoryFilter === 'restaurant')} onClick={() => setVenueCategoryFilter('restaurant')}>
+                          <UtensilsCrossed size={14} strokeWidth={2.2} /><span>Restaurants ({restCount})</span>
+                        </button>
+                        <button type="button" style={lightPillStyle(venueCategoryFilter === 'tier2')} onClick={() => setVenueCategoryFilter('tier2')}>
+                          <Star size={14} strokeWidth={2.2} /><span>Tier 2 ({tier2Count})</span>
+                        </button>
                         <button type="button" style={lightPillStyle(venueCategoryFilter === 'tier1')} onClick={() => setVenueCategoryFilter('tier1')}>Tier 1 ({tier1Count})</button>
                       </div>
                       <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-muted)' }}>
@@ -461,7 +489,7 @@ export default function DeveloperView({ userProfile }) {
                     </div>
                     <input
                       type="text"
-                      placeholder="🔍 Search venues by name, ID, location, or tier..."
+                      placeholder="Search venues by name, ID, location, or tier..."
                       className="vibrant-input dev-focus"
                       value={venueSearch}
                       onChange={(e) => setVenueSearch(e.target.value)}
@@ -491,14 +519,35 @@ export default function DeveloperView({ userProfile }) {
                               <td style={{ fontWeight: '800', color: 'var(--dev-black)' }}>{v.id}</td>
                               <td style={{ fontWeight: '700', color: 'var(--dev-black)' }}>{v.name || 'Unnamed Venue'}</td>
                               <td style={{ fontWeight: '700', textTransform: 'capitalize', color: 'var(--dev-black)' }}>
-                                {(v.category || v.type || 'hotel') === 'restaurant' ? '🍽️ Restaurant' : '🏨 Hotel'}
+                                <span className="inline-icon-row">
+                                  {(v.category || v.type || 'hotel') === 'restaurant' ? (
+                                    <><UtensilsCrossed size={14} strokeWidth={2.2} /><span>Restaurant</span></>
+                                  ) : (
+                                    <><Building2 size={14} strokeWidth={2.2} /><span>Hotel</span></>
+                                  )}
+                                </span>
                               </td>
                               <td style={{ fontSize: '0.82rem', color: v.lat ? 'var(--accent-green)' : 'var(--text-muted)', fontWeight: 600 }}>
-                                {v.lat && v.lng ? '📍 GPS Linked' : v.location ? '📍 Address Set' : 'Not set'}
+                                {v.lat && v.lng ? (
+                                  <span className="inline-icon-row"><MapPin size={13} strokeWidth={2.4} /><span>GPS Linked</span></span>
+                                ) : v.location ? (
+                                  <span className="inline-icon-row"><MapPin size={13} strokeWidth={2.4} /><span>Address Set</span></span>
+                                ) : (
+                                  'Not set'
+                                )}
                               </td>
                               <td style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--dev-black)' }}>
-                                <div>🫧 ${v.settings?.carWashPrice ?? 25} ({v.settings?.washFeePercent ?? 5}%) • ⚡ ${v.settings?.evChargingPrice ?? 20} ({v.settings?.evFeePercent ?? 5}%)</div>
-                                <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>💸 Tip Cut: {v.settings?.tipFeePercent ?? 5}%</div>
+                                <div className="inline-icon-row" style={{ flexWrap: 'wrap' }}>
+                                  <Droplets size={13} color="var(--accent-blue)" />
+                                  <span>${v.settings?.carWashPrice ?? 25} ({v.settings?.washFeePercent ?? 5}%)</span>
+                                  <span>•</span>
+                                  <Zap size={13} color="#f59e0b" />
+                                  <span>${v.settings?.evChargingPrice ?? 20} ({v.settings?.evFeePercent ?? 5}%)</span>
+                                </div>
+                                <div className="inline-icon-row" style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: '2px' }}>
+                                  <Banknote size={13} color="var(--accent-green)" />
+                                  <span>Tip Cut: {v.settings?.tipFeePercent ?? 5}%</span>
+                                </div>
                               </td>
                               <td>
                                 <span
@@ -516,32 +565,34 @@ export default function DeveloperView({ userProfile }) {
                                   Tier {v.settings?.tier || 1}
                                 </span>
                               </td>
-                              <td style={{ display: 'flex', gap: '8px' }}>
-                                <button
-                                  onClick={() =>
-                                    setEditingVenue({
-                                      id: v.id,
-                                      name: v.name || '',
-                                      category: v.category || v.type || 'hotel',
-                                      location: v.location || (v.lat && v.lng ? `${v.lat}, ${v.lng}` : ''),
-                                      carWashPrice: v.settings?.carWashPrice ?? 25,
-                                      evChargingPrice: v.settings?.evChargingPrice ?? 20,
-                                      washFeePercent: v.settings?.washFeePercent ?? 5,
-                                      evFeePercent: v.settings?.evFeePercent ?? 5,
-                                      tipFeePercent: v.settings?.tipFeePercent ?? 5
-                                    })
-                                  }
-                                  className="btn-outline"
-                                  style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none' }}
-                                >
-                                  Edit & Pricing
-                                </button>
-                                <button onClick={() => promptToggleTier(v.id, v.settings?.tier || 1)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none' }}>
-                                  Change Tier
-                                </button>
-                                <button onClick={() => promptDeleteVenue(v.id)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none' }}>
-                                  Delete
-                                </button>
+                              <td>
+                                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                                  <button
+                                    onClick={() =>
+                                      setEditingVenue({
+                                        id: v.id,
+                                        name: v.name || '',
+                                        category: v.category || v.type || 'hotel',
+                                        location: v.location || (v.lat && v.lng ? `${v.lat}, ${v.lng}` : ''),
+                                        carWashPrice: v.settings?.carWashPrice ?? 25,
+                                        evChargingPrice: v.settings?.evChargingPrice ?? 20,
+                                        washFeePercent: v.settings?.washFeePercent ?? 5,
+                                        evFeePercent: v.settings?.evFeePercent ?? 5,
+                                        tipFeePercent: v.settings?.tipFeePercent ?? 5
+                                      })
+                                    }
+                                    className="btn-outline"
+                                    style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}
+                                  >
+                                    Edit & Pricing
+                                  </button>
+                                  <button onClick={() => promptToggleTier(v.id, v.settings?.tier || 1)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>
+                                    Change Tier
+                                  </button>
+                                  <button onClick={() => promptDeleteVenue(v.id)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>
+                                    Delete
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -602,12 +653,12 @@ export default function DeveloperView({ userProfile }) {
 
                   <form onSubmit={handleProvisionUser} style={{ display: 'flex', gap: '12px', alignItems: 'flex-start', flexWrap: 'wrap' }} autoComplete="off">
                     <input type="email" name="new-staff-email" placeholder="Staff Email" required className="vibrant-input dev-focus" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} style={{ flex: 1, minWidth: '200px' }} autoComplete="off" />
-                    <input type="password" name="new-staff-password" placeholder="Password (Min 6 chars)" required className="vibrant-input dev-focus" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} style={{ flex: 1, minWidth: '200px' }} minLength={6} autoComplete="new-password" />
+                    <input type="password" name="new-staff-password" placeholder="Strong Password (8+ chars)" required className="vibrant-input dev-focus" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} style={{ flex: 1, minWidth: '200px' }} minLength={8} autoComplete="new-password" />
 
                     <select className="vibrant-input dev-focus" value={newUserRole} onChange={(e) => setNewUserRole(e.target.value)} style={{ flex: 1, minWidth: '200px' }}>
                       <option value="valet_runner">Valet Runner</option>
                       <option value="wash_team">Wash Team</option>
-                      <option value="hostess">🍽️ Restaurant Hostess (Bill-Sync)</option>
+                      <option value="hostess">Restaurant Hostess (Bill-Sync)</option>
                       <option value="master_admin">Master Admin (Hotel Mgr)</option>
                       <option value="developer">SaaS Developer (Super Admin)</option>
                     </select>
@@ -619,23 +670,46 @@ export default function DeveloperView({ userProfile }) {
                       ))}
                     </select>
 
-                    <button type="submit" className="btn-dev" style={{ width: 'auto', whiteSpace: 'nowrap' }}>Create Account</button>
+                    <button
+                      type="submit"
+                      disabled={Boolean(newPassword) && !staffPwStrength.isAcceptable}
+                      className="btn-dev"
+                      style={{ width: 'auto', whiteSpace: 'nowrap' }}
+                    >
+                      Create Account
+                    </button>
                   </form>
+
+                  {newPassword && (
+                    <div style={{ marginTop: '14px', maxWidth: '460px' }}>
+                      <PasswordStrengthMeter password={newPassword} />
+                    </div>
+                  )}
                 </div>
 
                 {/* STAFF ROLE CATEGORIES & SEARCH BAR */}
                 <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'left', padding: '18px 22px', boxSizing: 'border-box', background: '#ffffff' }}>
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
                     <button type="button" style={lightPillStyle(staffRoleFilter === 'all')} onClick={() => setStaffRoleFilter('all')}>All Staff ({roleCounts.all})</button>
-                    <button type="button" style={lightPillStyle(staffRoleFilter === 'valet_runner')} onClick={() => setStaffRoleFilter('valet_runner')}>🚗 Valets ({roleCounts.valet_runner})</button>
-                    <button type="button" style={lightPillStyle(staffRoleFilter === 'wash_team')} onClick={() => setStaffRoleFilter('wash_team')}>🫧 Wash Team ({roleCounts.wash_team})</button>
-                    <button type="button" style={lightPillStyle(staffRoleFilter === 'hostess')} onClick={() => setStaffRoleFilter('hostess')}>🍽️ Hostesses ({roleCounts.hostess})</button>
-                    <button type="button" style={lightPillStyle(staffRoleFilter === 'master_admin')} onClick={() => setStaffRoleFilter('master_admin')}>👔 Hotel Admins ({roleCounts.master_admin})</button>
-                    <button type="button" style={lightPillStyle(staffRoleFilter === 'developer')} onClick={() => setStaffRoleFilter('developer')}>⚡ Developers ({roleCounts.developer})</button>
+                    <button type="button" style={lightPillStyle(staffRoleFilter === 'valet_runner')} onClick={() => setStaffRoleFilter('valet_runner')}>
+                      <Car size={14} strokeWidth={2.2} /><span>Valets ({roleCounts.valet_runner})</span>
+                    </button>
+                    <button type="button" style={lightPillStyle(staffRoleFilter === 'wash_team')} onClick={() => setStaffRoleFilter('wash_team')}>
+                      <Droplets size={14} strokeWidth={2.2} /><span>Wash Team ({roleCounts.wash_team})</span>
+                    </button>
+                    <button type="button" style={lightPillStyle(staffRoleFilter === 'hostess')} onClick={() => setStaffRoleFilter('hostess')}>
+                      <UtensilsCrossed size={14} strokeWidth={2.2} /><span>Hostesses ({roleCounts.hostess})</span>
+                    </button>
+                    <button type="button" style={lightPillStyle(staffRoleFilter === 'master_admin')} onClick={() => setStaffRoleFilter('master_admin')}>
+                      <Briefcase size={14} strokeWidth={2.2} /><span>Hotel Admins ({roleCounts.master_admin})</span>
+                    </button>
+                    <button type="button" style={lightPillStyle(staffRoleFilter === 'developer')} onClick={() => setStaffRoleFilter('developer')}>
+                      <Zap size={14} strokeWidth={2.2} /><span>Developers ({roleCounts.developer})</span>
+                    </button>
                   </div>
                   <input
                     type="text"
-                    placeholder="🔍 Search staff by email, UID, role, or venue name..."
+                    placeholder="Search staff by email, UID, role, or venue name..."
                     className="vibrant-input dev-focus"
                     value={staffSearch}
                     onChange={(e) => setStaffSearch(e.target.value)}
@@ -671,9 +745,11 @@ export default function DeveloperView({ userProfile }) {
                                   <td style={{ fontWeight: '700', textTransform: 'capitalize', color: 'var(--dev-black)' }}>
                                     {(u.role || 'none').replace('_', ' ')}
                                   </td>
-                                  <td style={{ display: 'flex', gap: '8px' }}>
-                                    <button onClick={() => handleResetPassword(u.email)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none' }}>Reset Pass</button>
-                                    <button onClick={() => promptDeleteStaff(u.uid, u.email)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none' }}>Delete</button>
+                                  <td>
+                                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                                      <button onClick={() => handleResetPassword(u.email)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>Reset Pass</button>
+                                      <button onClick={() => promptDeleteStaff(u.uid, u.email)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>Delete</button>
+                                    </div>
                                   </td>
                                 </tr>
                               ))}
@@ -701,9 +777,11 @@ export default function DeveloperView({ userProfile }) {
                                 <div style={{ fontFamily: 'monospace', color: 'var(--text-muted)', fontSize: '0.8rem' }}>{u.uid}</div>
                               </td>
                               <td style={{ fontWeight: '700', textTransform: 'capitalize', color: 'var(--dev-black)' }}>{(u.role || 'none').replace('_', ' ')}</td>
-                              <td style={{ display: 'flex', gap: '8px' }}>
-                                <button onClick={() => handleResetPassword(u.email)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none' }}>Reset Pass</button>
-                                <button onClick={() => promptDeleteStaff(u.uid, u.email)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none' }}>Delete</button>
+                              <td>
+                                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                                  <button onClick={() => handleResetPassword(u.email)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>Reset Pass</button>
+                                  <button onClick={() => promptDeleteStaff(u.uid, u.email)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>Delete</button>
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -886,19 +964,28 @@ export default function DeveloperView({ userProfile }) {
                   </div>
 
                   <div style={{ background: 'linear-gradient(135deg, #1e1b4b 0%, #312e81 100%)', color: '#fff', borderRadius: '18px', padding: '18px 20px', border: '1px solid #4338ca' }}>
-                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#fbbf24', textTransform: 'uppercase', letterSpacing: '1px' }}>👑 VIP Black Card MRR</div>
+                    <div className="inline-icon-row" style={{ fontSize: '0.72rem', fontWeight: 800, color: '#fbbf24', textTransform: 'uppercase', letterSpacing: '1px' }}>
+                      <Crown size={14} strokeWidth={2.4} />
+                      <span>VIP Black Card MRR</span>
+                    </div>
                     <div style={{ fontSize: '1.85rem', fontWeight: 900, marginTop: '6px', color: '#34d399' }}>${vipMonthly.toLocaleString()}/mo</div>
                     <div style={{ fontSize: '0.78rem', color: '#cbd5e1', fontWeight: 600, marginTop: '4px' }}>{activeVipUsers.length} active subscribers</div>
                   </div>
 
                   <div style={{ background: '#1e293b', color: '#fff', borderRadius: '18px', padding: '18px 20px', border: '1px solid #334155' }}>
-                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '1px' }}>🫧 Wash & ⚡ EV Cuts</div>
+                    <div className="inline-icon-row" style={{ fontSize: '0.72rem', fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '1px' }}>
+                      <Droplets size={13} strokeWidth={2.3} color="#38bdf8" />
+                      <span>Wash & EV Cuts</span>
+                    </div>
                     <div style={{ fontSize: '1.85rem', fontWeight: 900, marginTop: '6px', color: '#38bdf8' }}>${(totalWashCut + totalEvCut).toFixed(2)}</div>
                     <div style={{ fontSize: '0.78rem', color: '#94a3b8', fontWeight: 600, marginTop: '4px' }}>Wash ${totalWashCut.toFixed(2)} • EV ${totalEvCut.toFixed(2)}</div>
                   </div>
 
                   <div style={{ background: '#1e293b', color: '#fff', borderRadius: '18px', padding: '18px 20px', border: '1px solid #334155' }}>
-                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '1px' }}>💸 Tip Processing Cuts</div>
+                    <div className="inline-icon-row" style={{ fontSize: '0.72rem', fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '1px' }}>
+                      <Banknote size={14} strokeWidth={2.3} color="#34d399" />
+                      <span>Tip Processing Cuts</span>
+                    </div>
                     <div style={{ fontSize: '1.85rem', fontWeight: 900, marginTop: '6px', color: '#34d399' }}>${totalTipCut.toFixed(2)}</div>
                     <div style={{ fontSize: '0.78rem', color: '#94a3b8', fontWeight: 600, marginTop: '4px' }}>{allLedgerRows.filter((r) => r.type === 'Valet Tip').length} tip transactions</div>
                   </div>
@@ -907,13 +994,16 @@ export default function DeveloperView({ userProfile }) {
                 {/* REVENUE SUB-CATEGORIES SWITCHER */}
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                   <button type="button" style={darkSubTabStyle(financeCategory === 'overview')} onClick={() => setFinanceCategory('overview')}>
-                    📊 Venue Summary ({venueSummaries.length})
+                    <BarChart3 size={16} strokeWidth={2.2} />
+                    <span>Venue Summary ({venueSummaries.length})</span>
                   </button>
                   <button type="button" style={darkSubTabStyle(financeCategory === 'transactions')} onClick={() => setFinanceCategory('transactions')}>
-                    🧾 Service & Tip Ledgers ({allLedgerRows.length})
+                    <ReceiptText size={16} strokeWidth={2.2} />
+                    <span>Service & Tip Ledgers ({allLedgerRows.length})</span>
                   </button>
                   <button type="button" style={darkSubTabStyle(financeCategory === 'vip')} onClick={() => setFinanceCategory('vip')}>
-                    👑 VIP Subscriptions ({vipLedgerUsers.length})
+                    <Crown size={16} strokeWidth={2.2} />
+                    <span>VIP Subscriptions ({vipLedgerUsers.length})</span>
                   </button>
                 </div>
 
@@ -924,8 +1014,12 @@ export default function DeveloperView({ userProfile }) {
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
                         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                           <button type="button" style={lightPillStyle(financeOverviewFilter === 'all')} onClick={() => setFinanceOverviewFilter('all')}>All Venues ({venueSummaries.length})</button>
-                          <button type="button" style={lightPillStyle(financeOverviewFilter === 'hotel')} onClick={() => setFinanceOverviewFilter('hotel')}>🏨 Hotels ({venueSummaries.filter((v) => v.category === 'hotel').length})</button>
-                          <button type="button" style={lightPillStyle(financeOverviewFilter === 'restaurant')} onClick={() => setFinanceOverviewFilter('restaurant')}>🍽️ Restaurants ({venueSummaries.filter((v) => v.category === 'restaurant').length})</button>
+                          <button type="button" style={lightPillStyle(financeOverviewFilter === 'hotel')} onClick={() => setFinanceOverviewFilter('hotel')}>
+                            <Building2 size={14} strokeWidth={2.2} /><span>Hotels ({venueSummaries.filter((v) => v.category === 'hotel').length})</span>
+                          </button>
+                          <button type="button" style={lightPillStyle(financeOverviewFilter === 'restaurant')} onClick={() => setFinanceOverviewFilter('restaurant')}>
+                            <UtensilsCrossed size={14} strokeWidth={2.2} /><span>Restaurants ({venueSummaries.filter((v) => v.category === 'restaurant').length})</span>
+                          </button>
                         </div>
                         <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)' }}>
                           Click any venue to inspect its transactions
@@ -933,7 +1027,7 @@ export default function DeveloperView({ userProfile }) {
                       </div>
                       <input
                         type="text"
-                        placeholder="🔍 Search venue name or ID..."
+                        placeholder="Search venue name or ID..."
                         className="vibrant-input dev-focus"
                         value={financeOverviewSearch}
                         onChange={(e) => setFinanceOverviewSearch(e.target.value)}
@@ -962,8 +1056,9 @@ export default function DeveloperView({ userProfile }) {
                               <tr key={item.venue.id}>
                                 <td>
                                   <div style={{ fontWeight: 800, color: 'var(--dev-black)' }}>{item.venue.name || item.venue.id}</div>
-                                  <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                                    {item.category === 'restaurant' ? '🍽️ Restaurant' : '🏨 Hotel'} • {item.venue.id}
+                                  <div className="inline-icon-row" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                                    {item.category === 'restaurant' ? <UtensilsCrossed size={12} /> : <Building2 size={12} />}
+                                    <span>{item.category === 'restaurant' ? 'Restaurant' : 'Hotel'} • {item.venue.id}</span>
                                   </div>
                                 </td>
                                 <td style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)' }}>
@@ -988,13 +1083,14 @@ export default function DeveloperView({ userProfile }) {
                                   <button
                                     type="button"
                                     className="btn-outline"
-                                    style={{ padding: '6px 12px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto' }}
+                                    style={{ padding: '6px 12px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
                                     onClick={() => {
                                       setFinanceTxVenueFilter(item.venue.id);
                                       setFinanceCategory('transactions');
                                     }}
                                   >
-                                    View Ledger →
+                                    <span>View Ledger</span>
+                                    <ArrowRight size={13} strokeWidth={2.4} />
                                   </button>
                                 </td>
                               </tr>
@@ -1013,9 +1109,15 @@ export default function DeveloperView({ userProfile }) {
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
                         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                           <button type="button" style={lightPillStyle(financeTxTypeFilter === 'all')} onClick={() => setFinanceTxTypeFilter('all')}>All ({allLedgerRows.length})</button>
-                          <button type="button" style={lightPillStyle(financeTxTypeFilter === 'Car Wash')} onClick={() => setFinanceTxTypeFilter('Car Wash')}>🫧 Car Wash ({allLedgerRows.filter((r) => r.type === 'Car Wash').length})</button>
-                          <button type="button" style={lightPillStyle(financeTxTypeFilter === 'EV Charge')} onClick={() => setFinanceTxTypeFilter('EV Charge')}>⚡ EV Charge ({allLedgerRows.filter((r) => r.type === 'EV Charge').length})</button>
-                          <button type="button" style={lightPillStyle(financeTxTypeFilter === 'Valet Tip')} onClick={() => setFinanceTxTypeFilter('Valet Tip')}>💸 Valet Tips ({allLedgerRows.filter((r) => r.type === 'Valet Tip').length})</button>
+                          <button type="button" style={lightPillStyle(financeTxTypeFilter === 'Car Wash')} onClick={() => setFinanceTxTypeFilter('Car Wash')}>
+                            <Droplets size={14} strokeWidth={2.2} /><span>Car Wash ({allLedgerRows.filter((r) => r.type === 'Car Wash').length})</span>
+                          </button>
+                          <button type="button" style={lightPillStyle(financeTxTypeFilter === 'EV Charge')} onClick={() => setFinanceTxTypeFilter('EV Charge')}>
+                            <Zap size={14} strokeWidth={2.2} /><span>EV Charge ({allLedgerRows.filter((r) => r.type === 'EV Charge').length})</span>
+                          </button>
+                          <button type="button" style={lightPillStyle(financeTxTypeFilter === 'Valet Tip')} onClick={() => setFinanceTxTypeFilter('Valet Tip')}>
+                            <Banknote size={14} strokeWidth={2.2} /><span>Valet Tips ({allLedgerRows.filter((r) => r.type === 'Valet Tip').length})</span>
+                          </button>
                         </div>
                         <select
                           className="vibrant-input dev-focus"
@@ -1032,7 +1134,7 @@ export default function DeveloperView({ userProfile }) {
 
                       <input
                         type="text"
-                        placeholder="🔍 Search by plate, valet staff, venue, payment method, or last 4 digits..."
+                        placeholder="Search by plate, valet staff, venue, payment method, or last 4 digits..."
                         className="vibrant-input dev-focus"
                         value={financeTxSearch}
                         onChange={(e) => setFinanceTxSearch(e.target.value)}
@@ -1101,7 +1203,9 @@ export default function DeveloperView({ userProfile }) {
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
                         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                           <button type="button" style={lightPillStyle(financeVipFilter === 'all')} onClick={() => setFinanceVipFilter('all')}>All ({vipLedgerUsers.length})</button>
-                          <button type="button" style={lightPillStyle(financeVipFilter === 'active')} onClick={() => setFinanceVipFilter('active')}>👑 Active ({activeVipUsers.length})</button>
+                          <button type="button" style={lightPillStyle(financeVipFilter === 'active')} onClick={() => setFinanceVipFilter('active')}>
+                            <Crown size={14} strokeWidth={2.2} /><span>Active ({activeVipUsers.length})</span>
+                          </button>
                           <button type="button" style={lightPillStyle(financeVipFilter === 'revoked')} onClick={() => setFinanceVipFilter('revoked')}>Revoked ({vipLedgerUsers.length - activeVipUsers.length})</button>
                         </div>
                         <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#059669' }}>
@@ -1110,7 +1214,7 @@ export default function DeveloperView({ userProfile }) {
                       </div>
                       <input
                         type="text"
-                        placeholder="🔍 Search VIP subscribers by name, email, method, or card last 4..."
+                        placeholder="Search VIP subscribers by name, email, method, or card last 4..."
                         className="vibrant-input dev-focus"
                         value={financeVipSearch}
                         onChange={(e) => setFinanceVipSearch(e.target.value)}
@@ -1143,16 +1247,18 @@ export default function DeveloperView({ userProfile }) {
                                   <td style={{ fontWeight: 800, color: 'var(--dev-black)' }}>${sub.price || 49}.00</td>
                                   <td>
                                     <span style={{ background: isDone ? '#ecfdf5' : '#fef2f2', color: isDone ? 'var(--accent-green)' : 'var(--danger-red)', padding: '4px 12px', borderRadius: '6px', fontWeight: 800, fontSize: '0.8rem' }}>
-                                      {isDone ? sub.status || 'Done' : 'Revoked'}
+                                      {isDone ? sub.status || 'Done' : (sub.status === 'Canceled' ? 'Canceled' : 'Revoked')}
                                     </span>
                                   </td>
-                                  <td style={{ display: 'flex', gap: '8px' }}>
-                                    <button onClick={() => setVipTrackerUser(u)} className="btn-outline" style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)' }}>
-                                      History
-                                    </button>
-                                    <button onClick={() => promptToggleCustomerVip(u)} className="btn-outline" style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none' }}>
-                                      {u.isVipMember ? 'Revoke' : 'Re-Activate'}
-                                    </button>
+                                  <td>
+                                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                                      <button onClick={() => setVipTrackerUser(u)} className="btn-outline" style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)' }}>
+                                        History
+                                      </button>
+                                      <button onClick={() => promptToggleCustomerVip(u)} className="btn-outline" style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto' }}>
+                                        {u.isVipMember ? 'Revoke' : 'Re-Activate'}
+                                      </button>
+                                    </div>
                                   </td>
                                 </tr>
                               );
@@ -1229,14 +1335,18 @@ export default function DeveloperView({ userProfile }) {
 
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
                     <button type="button" style={lightPillStyle(customerCategoryFilter === 'all')} onClick={() => setCustomerCategoryFilter('all')}>All Customers ({customerList.length})</button>
-                    <button type="button" style={lightPillStyle(customerCategoryFilter === 'vip')} onClick={() => setCustomerCategoryFilter('vip')}>👑 VIP Members ({vipCount})</button>
+                    <button type="button" style={lightPillStyle(customerCategoryFilter === 'vip')} onClick={() => setCustomerCategoryFilter('vip')}>
+                      <Crown size={14} strokeWidth={2.2} /><span>VIP Members ({vipCount})</span>
+                    </button>
                     <button type="button" style={lightPillStyle(customerCategoryFilter === 'standard')} onClick={() => setCustomerCategoryFilter('standard')}>Standard ({customerList.length - vipCount})</button>
-                    <button type="button" style={lightPillStyle(customerCategoryFilter === 'parked')} onClick={() => setCustomerCategoryFilter('parked')}>🚗 Currently Parked ({parkedCount})</button>
+                    <button type="button" style={lightPillStyle(customerCategoryFilter === 'parked')} onClick={() => setCustomerCategoryFilter('parked')}>
+                      <Car size={14} strokeWidth={2.2} /><span>Currently Parked ({parkedCount})</span>
+                    </button>
                   </div>
 
                   <input
                     type="text"
-                    placeholder="🔍 Search customer email, name, phone, plate, or pass code..."
+                    placeholder="Search customer email, name, phone, plate, or pass code..."
                     className="vibrant-input dev-focus"
                     value={customerSearch}
                     onChange={(e) => setCustomerSearch(e.target.value)}
@@ -1281,10 +1391,11 @@ export default function DeveloperView({ userProfile }) {
                                     cars.map((car, idx) => {
                                       const carDigits = String(car.vipCode || rawPass).replace(/\D/g, '');
                                       return (
-                                        <div key={idx} style={{ fontSize: '0.85rem', fontWeight: 700, marginBottom: '4px', color: 'var(--dev-black)' }}>
-                                          🚘 {car.make} {car.model}{' '}
+                                        <div key={idx} className="inline-icon-row" style={{ fontSize: '0.85rem', fontWeight: 700, marginBottom: '4px', color: 'var(--dev-black)', flexWrap: 'wrap' }}>
+                                          <Car size={14} strokeWidth={2.2} color="var(--accent-green)" />
+                                          <span>{car.make} {car.model}</span>
                                           <span style={{ fontFamily: 'monospace', background: '#fef08a', padding: '2px 6px', borderRadius: '4px' }}>{car.licensePlate}</span>
-                                          <span style={{ marginLeft: '6px', color: c.isVipMember ? '#d97706' : 'var(--accent-green)', fontFamily: 'monospace' }}>
+                                          <span style={{ color: c.isVipMember ? '#d97706' : 'var(--accent-green)', fontFamily: 'monospace' }}>
                                             ({c.isVipMember ? `VIP-${carDigits}` : carDigits})
                                           </span>
                                         </div>
@@ -1295,8 +1406,9 @@ export default function DeveloperView({ userProfile }) {
                                 <td>
                                   {c.isVipMember ? (
                                     <div>
-                                      <span style={{ background: '#fef3c7', color: '#b45309', padding: '4px 10px', borderRadius: '6px', fontWeight: 800, fontSize: '0.78rem', display: 'inline-block', marginBottom: '4px' }}>
-                                        👑 VIP Active ($49)
+                                      <span className="inline-icon-row" style={{ background: '#fef3c7', color: '#b45309', padding: '4px 10px', borderRadius: '6px', fontWeight: 800, fontSize: '0.78rem', marginBottom: '4px' }}>
+                                        <Crown size={13} strokeWidth={2.4} />
+                                        <span>VIP Active ($49)</span>
                                       </span>
                                       {c.vipSubscription && (
                                         <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
@@ -1393,13 +1505,16 @@ export default function DeveloperView({ userProfile }) {
             <div className="vibrant-card animate-scale-in" style={{ maxWidth: '580px', textAlign: 'left', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', marginBottom: '16px' }}>
                 <div>
-                  <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#f59e0b', textTransform: 'uppercase', letterSpacing: '1px' }}>
-                    👑 VIP Payment Tracker
+                  <span className="inline-icon-row" style={{ fontSize: '0.74rem', fontWeight: 800, color: '#f59e0b', textTransform: 'uppercase', letterSpacing: '1px' }}>
+                    <Crown size={14} strokeWidth={2.4} />
+                    <span>VIP Payment Tracker</span>
                   </span>
                   <h3 style={{ margin: '4px 0 2px 0', fontWeight: 900, fontSize: '1.35rem' }}>{liveUser.name || 'Unnamed Guest'}</h3>
                   <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 600 }}>{liveUser.email}</div>
                 </div>
-                <button type="button" onClick={() => setVipTrackerUser(null)} style={{ background: 'transparent', border: 'none', fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-muted)', cursor: 'pointer' }}>✕</button>
+                <button type="button" onClick={() => setVipTrackerUser(null)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}>
+                  <X size={20} strokeWidth={2.4} />
+                </button>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px', marginBottom: '18px' }}>
@@ -1452,7 +1567,11 @@ export default function DeveloperView({ userProfile }) {
 
               <div style={{ display: 'flex', gap: '10px' }}>
                 <button type="button" onClick={handleLogRenewal} disabled={isCurrentCyclePaid} className="btn-green" style={{ flex: 2 }}>
-                  {isCurrentCyclePaid ? `✓ Paid Until ${nextRenewalDate}` : '+ Log $49 Renewal'}
+                  {isCurrentCyclePaid ? (
+                    <><Check size={16} strokeWidth={2.6} /><span>Paid Until {nextRenewalDate}</span></>
+                  ) : (
+                    <><Plus size={16} strokeWidth={2.5} /><span>Log $49 Renewal</span></>
+                  )}
                 </button>
                 <button type="button" onClick={() => setVipTrackerUser(null)} className="btn-outline" style={{ flex: 1 }}>
                   Close
@@ -1471,17 +1590,21 @@ export default function DeveloperView({ userProfile }) {
             <form onSubmit={handleSaveVenueEdit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <input className="vibrant-input" placeholder="Display Name" required value={editingVenue.name} onChange={(e) => setEditingVenue({ ...editingVenue, name: e.target.value })} />
               <select className="vibrant-input" value={editingVenue.category} onChange={(e) => setEditingVenue({ ...editingVenue, category: e.target.value })}>
-                <option value="hotel">🏨 Hotel</option>
-                <option value="restaurant">🍽️ Restaurant</option>
+                <option value="hotel">Hotel</option>
+                <option value="restaurant">Restaurant</option>
               </select>
               <input className="vibrant-input" placeholder="Paste Google Maps Link or Lat, Lng" value={editingVenue.location} onChange={(e) => setEditingVenue({ ...editingVenue, location: e.target.value })} />
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: '4px' }}>🫧 Car Wash ($)</label>
+                  <label className="inline-icon-row" style={{ fontSize: '0.76rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                    <Droplets size={13} color="var(--accent-blue)" /><span>Car Wash ($)</span>
+                  </label>
                   <input type="number" min="0" className="vibrant-input" value={editingVenue.carWashPrice} onChange={(e) => setEditingVenue({ ...editingVenue, carWashPrice: e.target.value })} />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: '4px' }}>⚡ EV Charging ($)</label>
+                  <label className="inline-icon-row" style={{ fontSize: '0.76rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: '4px' }}>
+                    <Zap size={13} color="#f59e0b" /><span>EV Charging ($)</span>
+                  </label>
                   <input type="number" min="0" className="vibrant-input" value={editingVenue.evChargingPrice} onChange={(e) => setEditingVenue({ ...editingVenue, evChargingPrice: e.target.value })} />
                 </div>
               </div>

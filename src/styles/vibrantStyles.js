@@ -817,11 +817,54 @@ export const vibrantStyles = `
   }
 
   [data-theme="dark"] .vibrant-input {
-    background-color: #0f172a;
+    background-color: #162033;
     border-color: #334155;
     color: #f8fafc;
   }
+  [data-theme="dark"] .vibrant-input:focus {
+    background-color: #0f172a;
+    border-color: var(--accent-green);
+    color: #f8fafc;
+  }
   [data-theme="dark"] .vibrant-input::placeholder {
+    color: #94a3b8;
+  }
+  [data-theme="dark"] .vibrant-input option {
+    background-color: #0f172a;
+    color: #f8fafc;
+  }
+
+  /* Keep Dev Control Room white cards crisp even when App Mode is in Dark Mode */
+  [data-theme="dark"] .dev-portal-scope .vibrant-input {
+    background-color: #f8fafc;
+    border-color: #e2e8f0;
+    color: #0f172a;
+  }
+  [data-theme="dark"] .dev-portal-scope .vibrant-input:focus {
+    background-color: #ffffff;
+    color: #0f172a;
+  }
+  [data-theme="dark"] .dev-portal-scope .vibrant-input::placeholder {
+    color: #64748b;
+  }
+  [data-theme="dark"] .dev-portal-scope .luxury-table {
+    background: #ffffff;
+    color: #0f172a;
+  }
+  [data-theme="dark"] .dev-portal-scope .luxury-table th {
+    background: #f8fafc;
+    color: #64748b;
+    border-bottom-color: #e2e8f0;
+  }
+  [data-theme="dark"] .dev-portal-scope .luxury-table td {
+    color: #0f172a;
+    border-bottom-color: #e2e8f0;
+  }
+  [data-theme="dark"] .dev-portal-scope .btn-outline {
+    background: #ffffff;
+    border-color: #e2e8f0;
+    color: #0f172a;
+  }
     color: #64748b;
   }
   [data-theme="dark"] .btn-outline {
@@ -864,6 +907,41 @@ export const vibrantStyles = `
     border-bottom-color: #334155;
     color: #f8fafc;
   }
+
+  [data-theme="dark"] .editor-card,
+  [data-theme="dark"] .ticket-card,
+  [data-theme="dark"] .metric-card,
+  [data-theme="dark"] .feature-card,
+  [data-theme="dark"] .autocomplete-dropdown {
+    background: var(--card-bg);
+    border-color: var(--card-border);
+    color: var(--text-main);
+  }
+  [data-theme="dark"] .editor-zone-input {
+    background: transparent !important;
+    border-color: transparent;
+    border-bottom-color: var(--card-border);
+    color: var(--text-main);
+  }
+  [data-theme="dark"] .spot-edit-input {
+    background: #0f172a;
+    border-color: #475569;
+    color: #f8fafc;
+  }
+  [data-theme="dark"] .spot-edit-input:focus {
+    background: #0f172a;
+    border-color: var(--accent-green);
+  }
+  [data-theme="dark"] .spot-add-btn {
+    background: #0f172a;
+    border-color: #475569;
+    color: #94a3b8;
+  }
+  [data-theme="dark"] .spot-add-btn:hover {
+    background: #334155;
+    color: #f8fafc;
+  }
+
   [data-theme="dark"] .app-bottom-nav {
     background: rgba(15, 23, 42, 0.85);
     border-top-color: #334155;
@@ -1151,5 +1229,222 @@ export const vibrantStyles = `
     justify-content: center;
     font-size: 1.25rem;
     flex-shrink: 0;
+  }
+
+  /* --- LUCIDE VECTOR ICON ALIGNMENT --- */
+  .ui-icon {
+    display: inline-block;
+    vertical-align: -0.15em;
+    flex-shrink: 0;
+  }
+  .inline-icon-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .segmented-tab-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  /* --- UNIVERSAL DARK MODE CONTRAST FIX --- */
+  [data-theme="dark"] {
+    color-scheme: dark;
+  }
+
+  /* Fix all outline buttons (Edit, QR, Cancel, Close, Logout, Tabs, Tip amounts) */
+  [data-theme="dark"] .btn-outline {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: #475569;
+    color: #f8fafc;
+    box-shadow: none;
+  }
+  [data-theme="dark"] .btn-outline:hover {
+    background: rgba(255, 255, 255, 0.13);
+    border-color: #64748b;
+    color: #ffffff;
+  }
+  [data-theme="dark"] .btn-outline:disabled {
+    opacity: 0.45;
+  }
+
+  /* Sleek danger buttons & dark dev buttons */
+  [data-theme="dark"] .btn-action {
+    background: rgba(239, 68, 68, 0.18);
+    color: #fca5a5;
+    border: 1px solid rgba(239, 68, 68, 0.35);
+  }
+  [data-theme="dark"] .btn-action:hover {
+    background: #ef4444;
+    color: #ffffff;
+  }
+  [data-theme="dark"] .btn-dev {
+    background: #334155;
+    color: #ffffff;
+    border: 1px solid #475569;
+  }
+
+  /* Cards, modals, sheets, and menus */
+  [data-theme="dark"] .vibrant-card,
+  [data-theme="dark"] .editor-card,
+  [data-theme="dark"] .ticket-card,
+  [data-theme="dark"] .metric-card,
+  [data-theme="dark"] .feature-card,
+  [data-theme="dark"] .mobile-receipt-card,
+  [data-theme="dark"] .account-menu-card,
+  [data-theme="dark"] .quick-sheet-card {
+    background: var(--card-bg);
+    border-color: var(--card-border);
+    color: var(--text-main);
+  }
+  [data-theme="dark"] .account-menu-row,
+  [data-theme="dark"] .quick-sheet-action {
+    color: var(--text-main);
+    border-color: var(--card-border);
+  }
+  [data-theme="dark"] .settings-row {
+    border-bottom-color: var(--card-border);
+  }
+
+  /* Inputs, selects, date pickers, and autocomplete dropdowns */
+  [data-theme="dark"] .vibrant-input {
+    background-color: #0f172a;
+    border-color: #334155;
+    color: #f8fafc;
+  }
+  [data-theme="dark"] .vibrant-input:focus {
+    background-color: #0f172a;
+    border-color: var(--accent-green);
+    color: #f8fafc;
+  }
+  [data-theme="dark"] .vibrant-input::placeholder {
+    color: #94a3b8;
+  }
+  [data-theme="dark"] .vibrant-input option {
+    background-color: #0f172a;
+    color: #f8fafc;
+  }
+  [data-theme="dark"] .autocomplete-dropdown {
+    background: #1e293b;
+    border-color: #334155;
+    color: #f8fafc;
+  }
+  [data-theme="dark"] .autocomplete-item {
+    color: #f8fafc;
+    border-bottom-color: #334155;
+  }
+  [data-theme="dark"] .autocomplete-item:hover {
+    background: #334155;
+    color: #ffffff;
+  }
+
+  /* Parking spot & key-hook pickers + Map Editor */
+  [data-theme="dark"] .zone-title {
+    color: #94a3b8;
+    border-bottom-color: #334155;
+  }
+  [data-theme="dark"] .spot-box.spot-empty {
+    background: #0f172a;
+    border-color: #334155;
+    color: #f8fafc;
+  }
+  [data-theme="dark"] .spot-box.spot-empty:hover {
+    border-color: var(--accent-green);
+    background: rgba(16, 185, 129, 0.14);
+  }
+  [data-theme="dark"] .spot-box.spot-occupied {
+    background: #1e293b;
+    border-color: #334155;
+    color: #64748b;
+  }
+  [data-theme="dark"] .edit-icon-btn {
+    background: #0f172a;
+    border-color: #334155;
+    color: #cbd5e1;
+  }
+
+  /* Language picker, segmented tabs & pills */
+  [data-theme="dark"] .lang-pill-light {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: #334155;
+    color: #f8fafc;
+  }
+  [data-theme="dark"] .lang-option-btn {
+    background: #0f172a;
+    border-color: #334155;
+    color: #f8fafc;
+  }
+  [data-theme="dark"] .lang-option-btn.active {
+    background: rgba(16, 185, 129, 0.16);
+    border-color: var(--accent-green);
+    color: #34d399;
+  }
+  [data-theme="dark"] .segmented-tabs {
+    background: #1e293b;
+    border-color: #334155;
+  }
+  [data-theme="dark"] .segmented-tab-btn {
+    color: #94a3b8;
+  }
+  [data-theme="dark"] .segmented-tab-btn.active {
+    background: #0f172a;
+    color: #34d399;
+  }
+  [data-theme="dark"] .plate-pill {
+    color: #0f172a;
+  }
+  [data-theme="dark"] .status-parked {
+    color: #334155;
+  }
+
+  /* Keep Dev Control Room cards & modals crisp white with dark text */
+  [data-theme="dark"] .dev-portal-scope .modal-overlay .vibrant-card {
+    background: #ffffff;
+    color: #0f172a;
+    border-color: #e2e8f0;
+  }
+  [data-theme="dark"] .dev-portal-scope .btn-outline {
+    background: #ffffff;
+    border-color: #e2e8f0;
+    color: #0f172a;
+  }
+  [data-theme="dark"] .dev-portal-scope .btn-outline:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+  }
+  [data-theme="dark"] .dev-portal-scope .btn-action {
+    background: #fef2f2;
+    color: #ef4444;
+    border-color: #fecaca;
+  }
+
+  /* --- STRAIGHT TABLE ROW DIVIDERS --- */
+  .luxury-table {
+    border-collapse: collapse;
+  }
+  .luxury-table tbody tr {
+    border-bottom: 1px solid var(--card-border);
+  }
+  .luxury-table tbody tr:last-child {
+    border-bottom: none;
+  }
+  .luxury-table td {
+    border-bottom: none !important;
+  }
+  [data-theme="dark"] .dev-portal-scope .luxury-table tbody tr {
+    border-bottom: 1px solid #e2e8f0;
+  }
+
+  /* Mask 6-digit Manager PIN visually without triggering Chrome Password Manager breach alerts */
+  .pin-mask-input {
+    -webkit-text-security: disc;
+    text-security: disc;
   }
 `;
