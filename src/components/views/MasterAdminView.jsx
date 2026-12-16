@@ -337,31 +337,31 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
               <table className="luxury-table animate-slide-up">
                 <thead><tr><th>{t('vehicle')}</th><th>{t('plateCol')}</th><th>{t('spot')}</th><th>{t('valetStatus')}</th><th>{t('servicesCol')}</th><th>{t('timeParkedCol')}</th><th>{t('actionsCol')}</th></tr></thead>
                 <tbody>
-                  {parkedCars.map(t => {
-                    const { time } = formatDateTime(t.timestamps?.parkedAt);
+                  {parkedCars.map(tk => {
+                    const { time } = formatDateTime(tk.timestamps?.parkedAt);
                     return (
-                      <tr key={t.id}>
-                        <td style={{ color: 'var(--text-main)', fontWeight: '700' }}>{t.vehicle?.make || 'Waiting for details'} {t.vehicle?.model || ''}</td>
-                        <td style={{ fontWeight: 600 }}>{t.vehicle?.licensePlate || '-'}</td>
-                        <td style={{ fontWeight: '800' }}>{t.parkingSpot || '-'}</td>
+                      <tr key={tk.id}>
+                        <td style={{ color: 'var(--text-main)', fontWeight: '700' }}>{tk.vehicle?.make || 'Waiting for details'} {tk.vehicle?.model || ''}</td>
+                        <td style={{ fontWeight: 600 }}>{tk.vehicle?.licensePlate || '-'}</td>
+                        <td style={{ fontWeight: '800' }}>{tk.parkingSpot || '-'}</td>
                         <td>
-                          {t.status === 'draft' && <span className="status-badge status-draft">Draft</span>}
-                          {t.status === 'parked' && <span className="status-badge status-parked">Parked</span>}
-                          {t.status === 'requested' && <span className="status-badge status-requested">Requested</span>}
-                          {t.status === 'incoming' && <span className="status-badge status-incoming">Transit</span>}
-                          {t.status === 'ready' && <span className="status-badge status-ready">Ready</span>}
+                          {tk.status === 'draft' && <span className="status-badge status-draft">Draft</span>}
+                          {tk.status === 'parked' && <span className="status-badge status-parked">Parked</span>}
+                          {tk.status === 'requested' && <span className="status-badge status-requested">Requested</span>}
+                          {tk.status === 'incoming' && <span className="status-badge status-incoming">Transit</span>}
+                          {tk.status === 'ready' && <span className="status-badge status-ready">Ready</span>}
                         </td>
                         <td>
-                          {!t.wantsWash && !t.wantsEvCharge && <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>{t('notOrdered')}</span>}
-                          {t.wantsWash && t.washStatus === 'queued' && <span className="status-badge wash-queued">Queued</span>}
-                          {t.wantsWash && t.washStatus === 'washing' && <span className="status-badge wash-washing">Washing</span>}
-                          {t.wantsWash && t.washStatus === 'completed' && <span className="status-badge wash-completed">Completed</span>}
-                          {t.wantsEvCharge && (
-                            <div style={{ marginTop: t.wantsWash ? '6px' : 0 }}>
+                          {!tk.wantsWash && !tk.wantsEvCharge && <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>{t('notOrdered')}</span>}
+                          {tk.wantsWash && tk.washStatus === 'queued' && <span className="status-badge wash-queued">Queued</span>}
+                          {tk.wantsWash && tk.washStatus === 'washing' && <span className="status-badge wash-washing">Washing</span>}
+                          {tk.wantsWash && tk.washStatus === 'completed' && <span className="status-badge wash-completed">Completed</span>}
+                          {tk.wantsEvCharge && (
+                            <div style={{ marginTop: tk.wantsWash ? '6px' : 0 }}>
                               <span className="status-badge" style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a', fontSize: '0.74rem', padding: '3px 8px' }}>
-                                {t.evStatus === 'completed' ? (
+                                {tk.evStatus === 'completed' ? (
                                   <><BatteryCharging size={13} strokeWidth={2.4} /><span>EV Done</span></>
-                                ) : t.evStatus === 'charging' ? (
+                                ) : tk.evStatus === 'charging' ? (
                                   <><Zap size={13} strokeWidth={2.4} /><span>Charging</span></>
                                 ) : (
                                   <><Zap size={13} strokeWidth={2.4} /><span>EV Queued</span></>
@@ -370,14 +370,14 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                             </div>
                           )}
                         </td>
-                        <td style={{ fontWeight: 500 }}>{t.status === 'draft' ? '-' : time}</td>
+                        <td style={{ fontWeight: 500 }}>{tk.status === 'draft' ? '-' : time}</td>
                         <td>
                           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                            <button onClick={() => setDraftToEdit(t)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>{t('editBtn')}</button>
-                            <button onClick={() => setQrModalTicket(t.id)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>QR</button>
-                            {t.damagePhotos && Object.keys(t.damagePhotos).length > 0 && (
+                            <button onClick={() => setDraftToEdit(tk)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>{t('editBtn')}</button>
+                            <button onClick={() => setQrModalTicket(tk.id)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>QR</button>
+                            {tk.damagePhotos && Object.keys(tk.damagePhotos).length > 0 && (
                               <button
-                                onClick={() => setInspectTicket(t)}
+                                onClick={() => setInspectTicket(tk)}
                                 className="btn-outline"
                                 title="View Arrival Inspection"
                                 style={{ padding: '6px 10px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)', display: 'inline-flex', alignItems: 'center' }}
@@ -385,7 +385,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                                 <ShieldCheck size={15} strokeWidth={2.3} />
                               </button>
                             )}
-                            <button onClick={() => handleAdminDelete(t)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>{t('delBtn')}</button>
+                            <button onClick={() => handleAdminDelete(tk)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>{t('delBtn')}</button>
                           </div>
                         </td>
                       </tr>
