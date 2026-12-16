@@ -24,7 +24,7 @@ export default function AppIntroSplash({ ready = true, onFinish }) {
   useEffect(() => {
     const t1 = setTimeout(() => setStage(1), 650);
     const t2 = setTimeout(() => setStage(2), 1250);
-    const t3 = setTimeout(() => setMinAnimDone(true), 2100);
+    const t3 = setTimeout(() => setMinAnimDone(true), 2150);
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
@@ -78,6 +78,7 @@ export default function AppIntroSplash({ ready = true, onFinish }) {
           overflow: hidden;
           display: inline-flex;
           align-items: center;
+          padding: 6px 0;
           max-width: 0;
           opacity: 0;
           transition:
@@ -85,52 +86,53 @@ export default function AppIntroSplash({ ready = true, onFinish }) {
             opacity 0.52s ease;
         }
         .tb-wing-left.expanded {
-          max-width: 96px;
+          max-width: 90px;
           opacity: 1;
         }
         .tb-wing-right.expanded {
-          max-width: 165px;
+          max-width: 150px;
           opacity: 1;
         }
         .tb-letters {
-          font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
-          font-size: 3.1rem;
-          font-weight: 800;
-          letter-spacing: -0.04em;
-          line-height: 1;
+          font-family: 'Poppins', system-ui, -apple-system, sans-serif;
+          font-size: 52px;
+          font-weight: 600;
+          letter-spacing: -0.025em;
+          line-height: 1.25;
           white-space: nowrap;
           display: inline-block;
           transition: transform 0.68s cubic-bezier(0.22, 1, 0.36, 1);
         }
         .tb-letters-left {
-          padding-right: 3px;
-          transform: translateX(28px);
+          padding-right: 1px;
+          transform: translateX(26px);
         }
         .tb-wing-left.expanded .tb-letters-left {
           transform: translateX(0);
         }
         .tb-letters-right {
-          padding-left: 3px;
-          transform: translateX(-28px);
+          padding-left: 1px;
+          transform: translateX(-26px);
         }
         .tb-wing-right.expanded .tb-letters-right {
           transform: translateX(0);
         }
         .tb-mark-center {
           position: relative;
+          top: 4px;
           z-index: 2;
           display: inline-flex;
           align-items: center;
           justify-content: center;
-          margin-top: 2px;
+          margin: 0 -1px;
           animation: tbLogoOrigin 0.58s cubic-bezier(0.22, 1, 0.36, 1) forwards;
         }
         .tb-tagline {
-          margin-top: 18px;
-          font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+          margin-top: 10px;
+          font-family: 'Poppins', system-ui, -apple-system, sans-serif;
           font-size: 0.72rem;
-          font-weight: 700;
-          letter-spacing: 0.24em;
+          font-weight: 400;
+          letter-spacing: 0.12em;
           text-transform: uppercase;
           transition: opacity 0.55s ease, transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
         }
@@ -155,7 +157,7 @@ export default function AppIntroSplash({ ready = true, onFinish }) {
 
           {/* Center origin: glowing emerald "bp" monogram */}
           <div className="tb-mark-center">
-            <TapbringMark height={64} dark={isDark} glow={true} />
+            <TapbringMark height={62} dark={isDark} glow={true} />
           </div>
 
           {/* Right wing: "ring" slides out to the right */}

@@ -1,15 +1,14 @@
 import { useId } from 'react';
 
-export default function TapbringMark({ height = 64, dark = true, glow = false }) {
+export default function TapbringMark({ height = 62, dark = true, glow = false }) {
   const uid = useId().replace(/:/g, '');
-  const stemGrad = `tb-stem-${uid}`;
-  const loopGrad = `tb-loop-${uid}`;
-  const shadowFilter = `tb-shadow-${uid}`;
+  const upperStemGrad = `tb-up-${uid}`; const ringGrad = `tb-ring-${uid}`;
+  const frontRibbonGrad = `tb-front-${uid}`; const ribbonShadow = `tb-shad-${uid}`;
 
   return (
     <svg
       height={height}
-      viewBox="0 0 92 128"
+      viewBox="10 0 68 128"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-label="Tapbring monogram"
@@ -18,55 +17,79 @@ export default function TapbringMark({ height = 64, dark = true, glow = false })
         overflow: 'visible',
         filter: glow
           ? dark
-            ? 'drop-shadow(0 0 22px rgba(16, 185, 129, 0.55))'
-            : 'drop-shadow(0 8px 18px rgba(16, 185, 129, 0.25))'
+            ? 'drop-shadow(0 0 18px rgba(16, 185, 129, 0.45))'
+            : 'drop-shadow(0 6px 14px rgba(16, 185, 129, 0.22))'
           : 'none'
       }}
     >
       <defs>
-        <linearGradient id={stemGrad} x1="20" y1="8" x2="20" y2="120" gradientUnits="userSpaceOnUse">
+        {/* Upper 'b' ascender stem — shades darker where the front loop crosses over it */}
+        <linearGradient id={upperStemGrad} x1="21.5" y1="8" x2="21.5" y2="62" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#34d399" />
-          <stop offset="52%" stopColor="#10b981" />
+          <stop offset="58%" stopColor="#10b981" />
           <stop offset="100%" stopColor="#047857" />
         </linearGradient>
 
-        <linearGradient id={loopGrad} x1="24" y1="36" x2="84" y2="92" gradientUnits="userSpaceOnUse">
+        {/* Circular emerald ring */}
+        <linearGradient id={ringGrad} x1="36" y1="36" x2="62" y2="92" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#34d399" />
           <stop offset="48%" stopColor="#10b981" />
-          <stop offset="100%" stopColor="#059669" />
+          <stop offset="100%" stopColor="#047857" />
         </linearGradient>
 
-        <filter id={shadowFilter} x="-25%" y="-25%" width="150%" height="150%">
+        {/* Continuous front 'p' stem curving seamlessly into the top-left of the ring */}
+        <linearGradient id={frontRibbonGrad} x1="44" y1="41" x2="21.5" y2="120" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#34d399" />
+          <stop offset="42%" stopColor="#10b981" />
+          <stop offset="100%" stopColor="#047857" />
+        </linearGradient>
+
+        {/* userSpaceOnUse prevents Chrome/Android from clipping paths with filters */}
+        <filter
+          id={ribbonShadow}
+          filterUnits="userSpaceOnUse"
+          x="-10"
+          y="-10"
+          width="108"
+          height="148"
+        >
           <feDropShadow
-            dx="0"
-            dy="3"
-            stdDeviation="3"
+            dx="1.5"
+            dy="2.5"
+            stdDeviation="2.6"
             floodColor={dark ? '#020617' : '#064e3b'}
-            floodOpacity={dark ? '0.55' : '0.24'}
+            floodOpacity={dark ? '0.62' : '0.26'}
           />
         </filter>
       </defs>
 
-      {/* Upper ascender stem (forms the 'b') */}
-      <rect x="14" y="10" width="16" height="62" rx="8" fill={`url(#${stemGrad})`} />
-
-      {/* Emerald ring loop */}
-      <circle
-        cx="50"
-        cy="64"
-        r="27"
-        stroke={`url(#${loopGrad})`}
-        strokeWidth="15.5"
-        filter={`url(#${shadowFilter})`}
+      {/* Layer 1: Upper 'b' stem sitting behind the folded loop */}
+      <rect x="14" y="8" width="15" height="58" rx="7.5" fill={`url(#${upperStemGrad})`} />  {/* Layer 2: Full emerald ring loop */} <circle cx="44" cy="64" r="22.5" stroke={`url(#${ringGrad})`}
+        strokeWidth="15"
       />
 
-      {/* Overlapping lower descender stem (forms the 'p') */}
+      {/* Subtle shadow where the bottom of the ring tucks behind the front 'p' stem */}
       <path
-        d="M22 64 V110"
-        stroke={`url(#${stemGrad})`}
-        strokeWidth="16"
+        d="M 35 84.5 A 22.5 22.5 0 0 1 21.5 64"
+        stroke="#022c22"
+        strokeOpacity={dark ? '0.52' : '0.32'}
+        strokeWidth="15"
+        strokeLinecap="butt"
+      />
+
+      {/* Layer 3: Front 'p' descender stem sweeping up and over the 'b' stem */}
+      <path
+        d="M 21.5 112.5 L 21.5 64 A 22.5 22.5 0 0 1 44 41.5"
+        stroke={`url(#${frontRibbonGrad})`} strokeWidth="15" strokeLinecap="round" filter={`url(#${ribbonShadow})`}
+      />
+
+      {/* Subtle glossy highlight along the folded ribbon crest */}
+      <path
+        d="M 18 106 L 18 64 A 26 26 0 0 1 42 38.2"
+        stroke="#ffffff"
+        strokeOpacity="0.18"
+        strokeWidth="2.2"
         strokeLinecap="round"
-        filter={`url(#${shadowFilter})`}
       />
     </svg>
   );
