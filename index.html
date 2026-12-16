@@ -3,20 +3,27 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>Valet System</title>
+    <title>Tapbring — Tap to Request. Valets Bring.</title>
     
     <!-- General Android TWA / PWA Support -->
-    <meta name="theme-color" content="#10b981">
     <link rel="manifest" href="/manifest.json">
-    <link rel="icon" type="image/png" href="/icon-192.png" />
+
+    <!-- Adaptive Mobile Browser Bar & Splash Status Color -->
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#080d1a" media="(prefers-color-scheme: dark)" />
+    
+    <!-- Adaptive Browser Tab Favicon (switches automatically with system Dark/Light mode) -->
+<link rel="icon" type="image/png" href="/icon-light.png" media="(prefers-color-scheme: light)" />
+<link rel="icon" type="image/png" href="/icon-dark.png" media="(prefers-color-scheme: dark)" />
 
     <!-- Dedicated iPhone / iPad iOS Support -->
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Sky Valet">
     <link rel="apple-touch-icon" href="/icon-192.png">
-    <!-- Optional: Use 512px touch icon if desired -->
-    <!-- <link rel="apple-touch-icon" href="/icon-512.png"> -->
+
+    <!-- iOS Home Screen Web App Icon (Native iOS 18+ Dark/Light Home Screen switching comes via Capacitor) -->
+<link rel="apple-touch-icon" href="/icon-dark.png" />
   </head>
   <body>
     <div id="root"></div>

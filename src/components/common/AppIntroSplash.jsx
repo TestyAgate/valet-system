@@ -1,45 +1,182 @@
-import { useEffect, useState } from 'react';
+import { useState, useEffect } from 'react';
+import TapbringMark from './TapbringMark';
+import { BRAND_CONFIG } from '../../config/brandConfig';
 
-export default function AppIntroSplash({ ready, onFinish }) {
-  const [minTimePassed, setMinTimePassed] = useState(false);
-  const [fadingOut, setFadingOut] = useState(false);
+export default function AppIntroSplash({ ready = true, onFinish }) {
+  const [stage, setStage] = useState(0); // 0: origin, 1: expand letters, 2: tagline, 3: fade out
+  const [minAnimDone, setMinAnimDone] = useState(false);
+  const [isDark, setIsDark] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : true
+  );
 
+  // Live-sync with device Dark/Light system setting
   useEffect(() => {
-    const timer = setTimeout(() => setMinTimePassed(true), 1350);
-    return () => clearTimeout(timer);
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e) => setIsDark(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
   }, []);
 
+  // 3-step choreography: bp origin -> Ta & ring expand -> tagline reveal
   useEffect(() => {
-    if (ready && minTimePassed && !fadingOut) {
-      setFadingOut(true);
-      const doneTimer = setTimeout(() => {
-        if (onFinish) onFinish();
-      }, 420);
-      return () => clearTimeout(doneTimer);
-    }
-  }, [ready, minTimePassed, fadingOut, onFinish]);
+    const t1 = setTimeout(() => setStage(1), 650);
+    const t2 = setTimeout(() => setStage(2), 1250);
+    const t3 = setTimeout(() => setMinAnimDone(true), 2100);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+    };
+  }, []);
+
+  // Exit smoothly once both the animation and Firebase Auth are ready
+  useEffect(() => {
+    if (!minAnimDone || !ready) return;
+    setStage(3);
+    const exitTimer = setTimeout(() => {
+      if (onFinish) onFinish();
+    }, 420);
+    return () => clearTimeout(exitTimer);
+  }, [minAnimDone, ready, onFinish]);
+
+  const bg = isDark
+    ? 'radial-gradient(circle at 50% 45%, #111c33 0%, #080d1a 72%)'
+    : 'radial-gradient(circle at 50% 45%, #ffffff 0%, #f1f5f9 100%)';
+
+  const wordColor = isDark ? '#ffffff' : '#0b1220';
+  const taglineColor = isDark ? '#94a3b8' : '#475569';
 
   return (
-    <div className={`intro-splash ${fadingOut ? 'intro-splash-exit' : ''}`}>
-      <div className="intro-ambient-glow" />
+    <>
+      <style>{`
+        @keyframes tbLogoOrigin {
+          0% { opacity: 0; transform: scale(0.74); }
+          100% { opacity: 1; transform: scale(1); }
+        }
+        .tb-splash-root {
+          position: fixed;
+          inset: 0;
+          z-index: 999999;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          padding: 24px;
+          transition: opacity 0.42s ease, transform 0.42s ease;
+          user-select: none;
+        }
+        .tb-word-row {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          direction: ltr;
+        }
+        .tb-wing {
+          overflow: hidden;
+          display: inline-flex;
+          align-items: center;
+          max-width: 0;
+          opacity: 0;
+          transition:
+            max-width 0.68s cubic-bezier(0.22, 1, 0.36, 1),
+            opacity 0.52s ease;
+        }
+        .tb-wing-left.expanded {
+          max-width: 96px;
+          opacity: 1;
+        }
+        .tb-wing-right.expanded {
+          max-width: 165px;
+          opacity: 1;
+        }
+        .tb-letters {
+          font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+          font-size: 3.1rem;
+          font-weight: 800;
+          letter-spacing: -0.04em;
+          line-height: 1;
+          white-space: nowrap;
+          display: inline-block;
+          transition: transform 0.68s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .tb-letters-left {
+          padding-right: 3px;
+          transform: translateX(28px);
+        }
+        .tb-wing-left.expanded .tb-letters-left {
+          transform: translateX(0);
+        }
+        .tb-letters-right {
+          padding-left: 3px;
+          transform: translateX(-28px);
+        }
+        .tb-wing-right.expanded .tb-letters-right {
+          transform: translateX(0);
+        }
+        .tb-mark-center {
+          position: relative;
+          z-index: 2;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          margin-top: 2px;
+          animation: tbLogoOrigin 0.58s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+        .tb-tagline {
+          margin-top: 18px;
+          font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+          font-size: 0.72rem;
+          font-weight: 700;
+          letter-spacing: 0.24em;
+          text-transform: uppercase;
+          transition: opacity 0.55s ease, transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+      `}</style>
 
-      <div className="intro-logo-stage">
-        <div className="intro-ring" />
-        <img
-          src="/icon-512.png"
-          alt="Sky Valet"
-          className="intro-logo-img"
-        />
-      </div>
+      <div
+        className="tb-splash-root"
+        style={{
+          background: bg,
+          opacity: stage === 3 ? 0 : 1,
+          transform: stage === 3 ? 'scale(1.03)' : 'scale(1)',
+          pointerEvents: stage === 3 ? 'none' : 'auto'
+        }}
+      >
+        <div className="tb-word-row">
+          {/* Left wing: "Ta" slides out to the left */}
+          <div className={`tb-wing tb-wing-left ${stage >= 1 ? 'expanded' : ''}`}>
+            <span className="tb-letters tb-letters-left" style={{ color: wordColor }}>
+              Ta
+            </span>
+          </div>
 
-      <div className="intro-wordmark">
-        <span className="intro-title">SKY VALET</span>
-        <span className="intro-subtitle">VIP MOBILITY & FLEET</span>
-      </div>
+          {/* Center origin: glowing emerald "bp" monogram */}
+          <div className="tb-mark-center">
+            <TapbringMark height={64} dark={isDark} glow={true} />
+          </div>
 
-      <div className="intro-loader-track">
-        <div className="intro-loader-bar" />
+          {/* Right wing: "ring" slides out to the right */}
+          <div className={`tb-wing tb-wing-right ${stage >= 1 ? 'expanded' : ''}`}>
+            <span className="tb-letters tb-letters-right" style={{ color: wordColor }}>
+              ring
+            </span>
+          </div>
+        </div>
+
+        <div
+          className="tb-tagline"
+          style={{
+            color: taglineColor,
+            opacity: stage >= 2 ? 1 : 0,
+            transform: stage >= 2 ? 'translateY(0)' : 'translateY(8px)'
+          }}
+        >
+          {BRAND_CONFIG.tagline}
+        </div>
       </div>
-    </div>
+    </>
   );
 }
