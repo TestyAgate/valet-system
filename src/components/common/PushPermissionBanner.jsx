@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Bell, X } from "lucide-react";
 import {
+  getPushPermissionState,
   enablePushNotifications,
   syncExistingPushToken,
   removeUserPushToken
@@ -23,25 +24,30 @@ export default function PushPermissionBanner({ uid, ticketId }) {
   }, [uid]);
 
   // Sync automatically if already granted, or show prompt when logged in / viewing ticket
+  // Replace the second useEffect with:
   useEffect(() => {
     if (!uid && !ticketId) {
       setVisible(false);
       return;
     }
-    if (typeof window === "undefined" || !("Notification" in window) || !("serviceWorker" in navigator)) {
-      return;
-    }
 
-    if (Notification.permission === "granted") {
-      setVisible(false);
-      syncExistingPushToken({ uid, ticketId });
-      return;
-    }
+    let active = true;
+    (async () => {
+      const perm = await getPushPermissionState();
+      if (!active) return;
 
-    if (Notification.permission === "default") {
-      const dismissed = sessionStorage.getItem(DISMISS_KEY) === "1";
-      if (!dismissed) setVisible(true);
-    }
+      if (perm === "granted") {
+        setVisible(false);
+        syncExistingPushToken({ uid, ticketId });
+      } else if (perm === "default") {
+        const dismissed = sessionStorage.getItem(DISMISS_KEY) === "1";
+        if (!dismissed) setVisible(true);
+      } else {
+        setVisible(false);
+      }
+    })();
+
+    return () => { active = false; };
   }, [uid, ticketId]);
 
   const handleEnable = async () => {

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Tapbring</string>
+    <string name="title_activity_main">Tapbring</string>
+    <string name="package_name">com.tapbring.app</string>
+    <string name="custom_url_scheme">com.tapbring.app</string>
+</resources>

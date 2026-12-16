@@ -1,4 +1,7 @@
 import { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { StatusBar, Style } from '@capacitor/status-bar';
+import { SplashScreen } from '@capacitor/splash-screen';
 
 const ThemeContext = createContext(null);
 const STORAGE_KEY = 'tapbring_theme_mode'; // 'system' | 'light' | 'dark'
@@ -65,6 +68,16 @@ export function ThemeProvider({ children }) {
       document.head.appendChild(metaTheme);
     }
     metaTheme.setAttribute('content', effectiveTheme === 'dark' ? '#080d1a' : '#f4f7f6');
+
+    if (Capacitor.isNativePlatform()) {
+      const dark = effectiveTheme === 'dark';
+      StatusBar.setStyle({ style: dark ? Style.Dark : Style.Light }).catch(() => {});
+      if (Capacitor.getPlatform() === 'android') {
+        StatusBar.setBackgroundColor({ color: dark ? '#080d1a' : '#f4f7f6' }).catch(() => {});
+      }
+      SplashScreen.hide().catch(() => {});
+    }
+    
   }, [effectiveTheme]);
 
   const setTheme = useCallback((nextMode) => {

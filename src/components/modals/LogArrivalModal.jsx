@@ -122,7 +122,7 @@ export default function LogArrivalModal({
     }
   }, [editingTicket, prefillVipData]);
 
-  const currentDomain = window.location.origin;
+  const currentDomain = window.Capacitor?.isNativePlatform?.() ? 'https://tapbring.com' : window.location.origin;
   const availableMakes = Object.keys(CAR_DATABASE);
   const availableModels = CAR_DATABASE[formData.make] || [];
 

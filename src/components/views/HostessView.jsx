@@ -14,7 +14,7 @@ export default function HostessView({ venueId, venueName, userProfile }) {
   const [search, setSearch] = useState('');
   const [tableDrafts, setTableDrafts] = useState({});
   const [qrTicket, setQrTicket] = useState(null);
-  const currentDomain = window.location.origin;
+  const currentDomain = window.Capacitor?.isNativePlatform?.() ? 'https://tapbring.com' : window.location.origin;
 
   useEffect(() => {
     const unsub = onValue(ref(db, 'tickets'), (snap) => {

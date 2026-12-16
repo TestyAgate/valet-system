@@ -1,11 +1,16 @@
+import { Capacitor } from "@capacitor/core";
+import { FirebaseMessaging } from "@capacitor-firebase/messaging";
 import { getMessaging, getToken, onMessage, isSupported } from "firebase/messaging";
 import { ref, set, remove } from "firebase/database";
 import { app, db, VAPID_KEY } from "../firebase";
 import { triggerPushNotification } from "./notifications";
 
 const TOKEN_STORAGE_KEY = "tapbring_fcm_token";
+const isNative = () => Capacitor.isNativePlatform();
+
 let messagingInstance = null;
 let foregroundUnsub = null;
+let nativeListenersBound = false;
 let lastLocalToastAt = 0;
 
 if (typeof window !== "undefined") {
@@ -36,6 +41,16 @@ async function getMessagingSafe() {
 }
 
 async function fetchDeviceToken() {
+  if (isNative()) {
+    const { token } = await FirebaseMessaging.getToken();
+    if (token) {
+      try {
+        localStorage.setItem(TOKEN_STORAGE_KEY, token);
+      } catch {}
+    }
+    return token || null;
+  }
+
   const messaging = await getMessagingSafe();
   if (!messaging) return null;
 
@@ -63,7 +78,7 @@ async function saveTokenToDb(token, { uid, ticketId }) {
   const payload = {
     token,
     updatedAt: Date.now(),
-    platform: navigator.userAgent?.slice(0, 120) || "web"
+    platform: isNative() ? Capacitor.getPlatform() : (navigator.userAgent?.slice(0, 120) || "web")
   };
 
   if (uid) {
@@ -74,8 +89,41 @@ async function saveTokenToDb(token, { uid, ticketId }) {
   }
 }
 
-// Call on user button tap to prompt OS permission and register token
+export async function getPushPermissionState() {
+  if (isNative()) {
+    try {
+      const { receive } = await FirebaseMessaging.checkPermissions();
+      if (receive === "granted") return "granted";
+      if (receive === "denied") return "denied";
+      return "default";
+    } catch {
+      return "unsupported";
+    }
+  }
+  if (typeof window === "undefined" || !("Notification" in window) || !("serviceWorker" in navigator)) {
+    return "unsupported";
+  }
+  return Notification.permission;
+}
+
 export async function enablePushNotifications({ uid, ticketId }) {
+  if (isNative()) {
+    try {
+      const { receive } = await FirebaseMessaging.requestPermissions();
+      if (receive !== "granted") return { status: receive };
+
+      const token = await fetchDeviceToken();
+      if (!token) return { status: "failed" };
+
+      await saveTokenToDb(token, { uid, ticketId });
+      await startForegroundPushListener();
+      return { status: "granted", token };
+    } catch (err) {
+      console.warn("Native FCM enable failed:", err?.message || err);
+      return { status: "failed" };
+    }
+  }
+
   if (typeof window === "undefined" || !("Notification" in window)) {
     return { status: "unsupported" };
   }
@@ -92,27 +140,25 @@ export async function enablePushNotifications({ uid, ticketId }) {
   if (!token) return { status: "failed" };
 
   await saveTokenToDb(token, { uid, ticketId });
-  startForegroundPushListener();
+  await startForegroundPushListener();
   return { status: "granted", token };
 }
 
-// Silent sync on app load / login when permission was already granted
 export async function syncExistingPushToken({ uid, ticketId }) {
-  if (typeof window === "undefined" || !("Notification" in window)) return;
-  if (Notification.permission !== "granted") return;
+  const perm = await getPushPermissionState();
+  if (perm !== "granted") return;
 
   try {
     const token = await fetchDeviceToken();
     if (token) {
       await saveTokenToDb(token, { uid, ticketId });
-      startForegroundPushListener();
+      await startForegroundPushListener();
     }
   } catch (err) {
     console.warn("FCM silent sync skipped:", err?.message || err);
   }
 }
 
-// Clean up token from the previous user's record on logout
 export async function removeUserPushToken(uid) {
   if (!uid) return;
   try {
@@ -122,8 +168,32 @@ export async function removeUserPushToken(uid) {
   } catch {}
 }
 
-// Route foreground FCM messages to LiveNotificationToast (skipping duplicates)
 export async function startForegroundPushListener() {
+  if (isNative()) {
+    if (nativeListenersBound) return;
+    nativeListenersBound = true;
+
+    await FirebaseMessaging.addListener("notificationReceived", (event) => {
+      const n = event?.notification;
+      const title = n?.title || n?.data?.title;
+      const body = n?.body || n?.data?.body || "";
+      if (!title) return;
+      if (Date.now() - lastLocalToastAt < 2000) return;
+      triggerPushNotification(title, body);
+    });
+
+    await FirebaseMessaging.addListener("notificationActionPerformed", (event) => {
+      const link = event?.notification?.data?.link;
+      if (link && link.includes("ticket=")) {
+        const ticketId = new URLSearchParams(link.split("?")[1]).get("ticket");
+        if (ticketId) {
+          window.location.search = `?ticket=${encodeURIComponent(ticketId)}`;
+        }
+      }
+    });
+    return;
+  }
+
   if (foregroundUnsub) return;
   const messaging = await getMessagingSafe();
   if (!messaging) return;
@@ -133,7 +203,6 @@ export async function startForegroundPushListener() {
     const body = payload?.notification?.body || payload?.data?.body || "";
     if (!title) return;
 
-    // Avoid double banner if an active RTDB listener already fired a toast <2s ago
     if (Date.now() - lastLocalToastAt < 2000) return;
     triggerPushNotification(title, body);
   });

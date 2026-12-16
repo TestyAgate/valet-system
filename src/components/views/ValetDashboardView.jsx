@@ -30,7 +30,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
   const [promptConfig, setPromptConfig] = useState({ isOpen: false, ticketId: null, expectedPlate: '', verifyType: 'plate' });
   const [inspectTicket, setInspectTicket] = useState(null);
 
-  const currentDomain = window.location.origin;
+  const currentDomain = window.Capacitor?.isNativePlatform?.() ? 'https://tapbring.com' : window.location.origin;
 
   const prevValetTicketsRef = useRef({});
   const valetInitRef = useRef(true);

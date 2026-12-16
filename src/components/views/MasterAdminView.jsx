@@ -59,7 +59,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
   const [newPinForm, setNewPinForm] = useState('');
   const [pinUpdateMsg, setPinUpdateMsg] = useState({ type: '', text: '' });
 
-  const currentDomain = window.location.origin;
+  const currentDomain = window.Capacitor?.isNativePlatform?.() ? 'https://tapbring.com' : window.location.origin;
 
   useEffect(() => { setEditingMap(JSON.parse(JSON.stringify(parkingMap || []))); }, [parkingMap]);
 
