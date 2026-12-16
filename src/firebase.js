@@ -1,4 +1,5 @@
 import { initializeApp } from "firebase/app";
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
 import { getDatabase } from "firebase/database";
 import { getAuth } from "firebase/auth";
 
@@ -15,6 +16,18 @@ export const firebaseConfig = {
 export const VAPID_KEY =
   "BIZn6i2jsk6Ixmlo19NP-Ht0cVhKZ9SWfb2qiRAb7qdx82fig9MZRGML7nga5zpii23vO7sFxE3hGFJX_97eCOs";
 
+export const RECAPTCHA_ENTERPRISE_SITE_KEY =
+  "6Le2hkkuAAAAAPm-9hICepAqPWN0_Z-5OfdkKzQh";
+
 export const app = initializeApp(firebaseConfig);
+
+export const appCheck =
+  typeof window !== "undefined"
+    ? initializeAppCheck(app, {
+        provider: new ReCaptchaEnterpriseProvider(RECAPTCHA_ENTERPRISE_SITE_KEY),
+        isTokenAutoRefreshEnabled: true
+      })
+    : null;
+
 export const db = getDatabase(app);
 export const auth = getAuth(app);
