@@ -18,7 +18,6 @@ function extractTokensFromMap(tokenMap, basePath) {
 }
 
 async function sendToTargets(targets, { title, body, link, tag }) {
-  // Deduplicate by token string
   const uniqueMap = new Map();
   targets.forEach((t) => {
     if (!uniqueMap.has(t.token)) uniqueMap.set(t.token, t);
@@ -53,7 +52,6 @@ async function sendToTargets(targets, { title, body, link, tag }) {
     }
   });
 
-  // Auto-prune expired/uninstalled device tokens
   const cleanupPromises = [];
   response.responses.forEach((res, idx) => {
     if (!res.success) {
@@ -118,9 +116,59 @@ exports.onTicketPushNotify = onValueWritten(
   async (event) => {
     const before = event.data.before.val() || null;
     const after = event.data.after.val() || null;
+    const ticketId = event.params.ticketId;
+
+    // A. Keep public /venueStats/{venueId}/occupiedCount in sync (runs even on delete)
+    const affectedVenueId = after?.venueId || before?.venueId;
+    if (affectedVenueId) {
+      const prevActive = Boolean(before && before.status !== "retrieved");
+      const nextActive = Boolean(after && after.status !== "retrieved");
+      if (prevActive !== nextActive) {
+        const venueTicketsSnap = await db
+          .ref("tickets")
+          .orderByChild("venueId")
+          .equalTo(affectedVenueId)
+          .once("value");
+        let occupiedCount = 0;
+        if (venueTicketsSnap.exists()) {
+          Object.values(venueTicketsSnap.val()).forEach((tk) => {
+            if (tk && tk.status !== "retrieved") occupiedCount += 1;
+          });
+        }
+        await db.ref(`venueStats/${affectedVenueId}/occupiedCount`).set(occupiedCount);
+      }
+    }
+
     if (!after) return; // Deleted ticket
 
-    const ticketId = event.params.ticketId;
+    let usersObj = null;
+    const loadUsers = async () => {
+      if (!usersObj) {
+        const snap = await db.ref("users").once("value");
+        usersObj = snap.val() || {};
+      }
+      return usersObj;
+    };
+
+    // B. Auto-link customerId + VIP status by license plate so customers only query their own tickets
+    const normalizedPlate = (after.vehicle?.licensePlate || "").trim().toUpperCase();
+    if (!after.customerId && normalizedPlate && after.status !== "draft") {
+      const allUsers = await loadUsers();
+      const matchedEntry = Object.entries(allUsers).find(([, u]) => {
+        if (!u || !u.garage) return false;
+        return Object.values(u.garage).some(
+          (car) => (car.licensePlate || "").trim().toUpperCase() === normalizedPlate
+        );
+      });
+      if (matchedEntry) {
+        const [matchedUid, matchedUser] = matchedEntry;
+        await db.ref(`tickets/${ticketId}`).update({
+          customerId: matchedUid,
+          isVipMember: Boolean(matchedUser.isVipMember)
+        });
+      }
+    }
+
     const carLabel = `${after.vehicle?.make || "Vehicle"} ${after.vehicle?.model || ""} (${after.vehicle?.licensePlate || ""})`.replace(/\s+/g, " ").trim();
     const ticketLink = `${APP_BASE_URL}/?ticket=${ticketId}`;
     const staffLink = `${APP_BASE_URL}/?mode=app`;
@@ -132,7 +180,7 @@ exports.onTicketPushNotify = onValueWritten(
     const prevStatus = before?.status || null;
     const nextStatus = after.status || null;
 
-    // 1. Vehicle Parked (new ticket or draft completed)
+    // 1. Vehicle Parked
     if (nextStatus === "parked" && prevStatus !== "parked") {
       customerMessages.push({
         title: "Vehicle Safely Parked",
@@ -249,27 +297,25 @@ exports.onTicketPushNotify = onValueWritten(
       return;
     }
 
-    const usersSnap = await db.ref("users").once("value");
-    const usersObj = usersSnap.val() || {};
-
+    const allUsers = await loadUsers();
     const tasks = [];
 
     if (customerMessages.length > 0) {
-      const customerTargets = await getCustomerTargets(ticketId, after, usersObj);
+      const customerTargets = await getCustomerTargets(ticketId, after, allUsers);
       customerMessages.forEach((msg) => {
         tasks.push(sendToTargets(customerTargets, { ...msg, link: ticketLink }));
       });
     }
 
     if (valetMessages.length > 0 && after.venueId) {
-      const valetTargets = getStaffTargets(after.venueId, ["valet_runner", "master_admin"], usersObj);
+      const valetTargets = getStaffTargets(after.venueId, ["valet_runner", "master_admin"], allUsers);
       valetMessages.forEach((msg) => {
         tasks.push(sendToTargets(valetTargets, { ...msg, link: staffLink }));
       });
     }
 
     if (washMessages.length > 0 && after.venueId) {
-      const washTargets = getStaffTargets(after.venueId, ["wash_team"], usersObj);
+      const washTargets = getStaffTargets(after.venueId, ["wash_team"], allUsers);
       washMessages.forEach((msg) => {
         tasks.push(sendToTargets(washTargets, { ...msg, link: staffLink }));
       });

@@ -3,7 +3,7 @@ import {
   UtensilsCrossed, Crown, QrCode, Car, ShieldCheck, Sparkles, ReceiptText
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
-import { ref, onValue, update } from 'firebase/database';
+import { ref, onValue, update, query, orderByChild, equalTo } from 'firebase/database';
 import { signOut } from 'firebase/auth';
 import { useLanguage } from '../../context/LanguageContext';
 import LanguageSwitcher from '../common/LanguageSwitcher';
@@ -17,7 +17,7 @@ export default function HostessView({ venueId, venueName, userProfile }) {
   const currentDomain = window.Capacitor?.isNativePlatform?.() ? 'https://tapbring.com' : window.location.origin;
 
   useEffect(() => {
-    const unsub = onValue(ref(db, 'tickets'), (snap) => {
+    const unsub = onValue(query(ref(db, 'tickets'), orderByChild('venueId'), equalTo(venueId)), (snap) => {
       if (!snap.exists()) {
         setTickets([]);
         return;

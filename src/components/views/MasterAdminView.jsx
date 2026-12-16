@@ -5,7 +5,7 @@ import {
   BarChart3, Map, Settings
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
-import { ref, onValue, update, set } from 'firebase/database';
+import { ref, onValue, update, set, query, orderByChild, equalTo } from 'firebase/database';
 import { signOut } from 'firebase/auth';
 import { DEFAULT_VENUE_SETTINGS, getZonePrefix } from '../../config/valetConfig';
 import CustomConfirmWidget from '../common/CustomConfirmWidget';
@@ -64,7 +64,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
   useEffect(() => { setEditingMap(JSON.parse(JSON.stringify(parkingMap || []))); }, [parkingMap]);
 
   useEffect(() => {
-    const unsubscribeTickets = onValue(ref(db, 'tickets'), (snapshot) => {
+    const unsubscribeTickets = onValue(query(ref(db, 'tickets'), orderByChild('venueId'), equalTo(venueId)), (snapshot) => {
       if (snapshot.exists()) {
         const data = snapshot.val();
         const allTickets = Object.keys(data).map(key => ({ id: key, ...data[key] })).filter(t => t.venueId === venueId);

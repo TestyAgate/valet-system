@@ -3,7 +3,7 @@ import {
   KeyRound, Crown, Zap, Lock, ShieldCheck, Camera, Check, AlertTriangle, MapPin
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
-import { ref, get, update, set } from 'firebase/database';
+import { ref, get, update, set, query, orderByChild, equalTo } from 'firebase/database';
 import { CAR_DATABASE, COUNTRY_CODES } from '../../config/valetConfig';
 import { useLanguage } from '../../context/LanguageContext';
 import Autocomplete from '../common/Autocomplete';
@@ -142,7 +142,7 @@ export default function LogArrivalModal({
 
     const normalizedPlate = formData.plate.trim().toUpperCase();
 
-    const activeSnap = await get(ref(db, 'tickets'));
+    const activeSnap = await get(query(ref(db, 'tickets'), orderByChild('venueId'), equalTo(venueId)));
     if (activeSnap.exists()) {
       const allTickets = activeSnap.val();
       const duplicateId = Object.keys(allTickets).find(id => {
@@ -198,7 +198,7 @@ export default function LogArrivalModal({
       }
       onClose();
     } else {
-      const ticketId = `ticket_${Date.now()}`;
+      const ticketId = "tk_" + Date.now().toString(36) + "_" + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "").slice(0, 12) : Math.random().toString(36).slice(2, 14));
       await set(ref(db, `tickets/${ticketId}`), {
         venueId: venueId,
         guestPhone: fullPhone,

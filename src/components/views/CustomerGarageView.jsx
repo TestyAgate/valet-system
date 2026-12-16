@@ -5,7 +5,7 @@ import {
   Banknote, Globe, Moon, Sun, Smartphone, Ticket, Map, ArrowLeft, ArrowRight, Radio, User
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
-import { ref, onValue, update, set, remove } from 'firebase/database';
+import { ref, onValue, update, set, remove, query, orderByChild, equalTo } from 'firebase/database';
 import { signOut, deleteUser, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 import { CAR_DATABASE } from '../../config/valetConfig';
 import { triggerPushNotification } from '../../utils/notifications';
@@ -19,6 +19,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { BRAND_CONFIG } from '../../config/brandConfig';
 import LegalModal from '../modals/LegalModal';
 import { TapbringWordmark } from '../common/TapbringMark';
+
 
 export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket, isAppMode = false }) {
   const { t, currentLanguage, isRtl } = useLanguage();
@@ -167,21 +168,24 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
       if (snap.exists()) setAllVenues(snap.val());
     });
 
-    const unsubTickets = onValue(ref(db, 'tickets'), (snap) => {
+    const unsubStats = onValue(ref(db, 'venueStats'), (snap) => {
       if (snap.exists()) {
-        const data = snap.val();
-        const all = Object.keys(data).map(k => ({ id: k, ...data[k] }));
+        const stats = snap.val();
         const occupiedMap = {};
-        all.forEach((tk) => {
-          if (tk.status !== 'retrieved' && tk.venueId) {
-            occupiedMap[tk.venueId] = (occupiedMap[tk.venueId] || 0) + 1;
-          }
+        Object.keys(stats).forEach((vId) => {
+          occupiedMap[vId] = Number(stats[vId]?.occupiedCount) || 0;
         });
         setVenueOccupiedCounts(occupiedMap);
-        const matched = all.filter(tk =>
-          tk.customerId === uid ||
-          (tk.vehicle?.licensePlate && myPlates.includes(tk.vehicle.licensePlate.toUpperCase()))
-        );
+      } else {
+        setVenueOccupiedCounts({});
+      }
+    });
+
+    const myTicketsQuery = query(ref(db, 'tickets'), orderByChild('customerId'), equalTo(uid));
+    const unsubTickets = onValue(myTicketsQuery, (snap) => {
+      if (snap.exists()) {
+        const data = snap.val();
+        const matched = Object.keys(data).map(k => ({ id: k, ...data[k] }));
 
         matched.forEach(tk => {
           const prev = prevTicketStateRef.current[tk.id];
@@ -214,8 +218,8 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
       }
     });
 
-    return () => { unsubVenues(); unsubTickets(); };
-  }, [uid, JSON.stringify(myPlates)]);
+    return () => { unsubVenues(); unsubStats(); unsubTickets(); };
+  }, [uid]);
 
   useEffect(() => {
     const onNotify = (e) => {

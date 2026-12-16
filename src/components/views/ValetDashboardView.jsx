@@ -5,7 +5,7 @@ import {
   Check, FileText, X, AlertTriangle, Car, ArrowRight, ArrowLeft
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
-import { ref, onValue, update, set } from 'firebase/database';
+import { ref, onValue, update, set, query, orderByChild, equalTo } from 'firebase/database';
 import { signOut } from 'firebase/auth';
 import { triggerPushNotification } from '../../utils/notifications';
 import { useLanguage } from '../../context/LanguageContext';
@@ -36,7 +36,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
   const valetInitRef = useRef(true);
 
   useEffect(() => {
-    const unsubAlerts = onValue(ref(db, 'tickets'), (snap) => {
+    const unsubAlerts = onValue(query(ref(db, 'tickets'), orderByChild('venueId'), equalTo(venueId)), (snap) => {
       if (!snap.exists()) return;
       const data = snap.val();
       Object.keys(data).forEach(id => {
@@ -86,7 +86,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
   }, [venueId]);
 
   useEffect(() => {
-    const unsubscribe = onValue(ref(db, 'tickets'), (snapshot) => {
+    const unsubscribe = onValue(query(ref(db, 'tickets'), orderByChild('venueId'), equalTo(venueId)), (snapshot) => {
       if (snapshot.exists()) {
         const data = snapshot.val();
         const all = Object.keys(data).map(key => ({ id: key, ...data[key] }));
@@ -285,7 +285,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
   };
 
   const handleQuickDropOff = async () => {
-    const ticketId = `ticket_${Date.now()}`;
+    const ticketId = "tk_" + Date.now().toString(36) + "_" + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "").slice(0, 12) : Math.random().toString(36).slice(2, 14));
     await set(ref(db, `tickets/${ticketId}`), {
       venueId: venueId,
       status: 'draft',

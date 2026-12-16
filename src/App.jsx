@@ -57,8 +57,9 @@ function App() {
             setUserRole(userData.role || "customer");
             setUserVenueId(userData.venueId || "venue_001");
           } else {
-            setUserRole("valet_runner");
-            setUserVenueId("venue_001");
+            setUserProfile(null);
+            setUserRole("customer");
+            setUserVenueId(null);
           }
           setAuthLoading(false);
         });
