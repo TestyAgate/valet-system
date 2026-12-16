@@ -2,8 +2,10 @@ import { useId } from 'react';
 
 export default function TapbringMark({ height = 62, dark = true, glow = false }) {
   const uid = useId().replace(/:/g, '');
-  const upperStemGrad = `tb-up-${uid}`; const ringGrad = `tb-ring-${uid}`;
-  const frontRibbonGrad = `tb-front-${uid}`; const ribbonShadow = `tb-shad-${uid}`;
+  const upperStemGrad = `tb-up-${uid}`;
+  const ringGrad = `tb-ring-${uid}`;
+  const frontRibbonGrad = `tb-front-${uid}`;
+  const ribbonShadow = `tb-shad-${uid}`;
 
   return (
     <svg
@@ -64,7 +66,14 @@ export default function TapbringMark({ height = 62, dark = true, glow = false })
       </defs>
 
       {/* Layer 1: Upper 'b' stem sitting behind the folded loop */}
-      <rect x="14" y="8" width="15" height="58" rx="7.5" fill={`url(#${upperStemGrad})`} />  {/* Layer 2: Full emerald ring loop */} <circle cx="44" cy="64" r="22.5" stroke={`url(#${ringGrad})`}
+      <rect x="14" y="8" width="15" height="58" rx="7.5" fill={`url(#${upperStemGrad})`} />
+
+      {/* Layer 2: Full emerald ring loop */}
+      <circle
+        cx="44"
+        cy="64"
+        r="22.5"
+        stroke={`url(#${ringGrad})`}
         strokeWidth="15"
       />
 
@@ -80,7 +89,10 @@ export default function TapbringMark({ height = 62, dark = true, glow = false })
       {/* Layer 3: Front 'p' descender stem sweeping up and over the 'b' stem */}
       <path
         d="M 21.5 112.5 L 21.5 64 A 22.5 22.5 0 0 1 44 41.5"
-        stroke={`url(#${frontRibbonGrad})`} strokeWidth="15" strokeLinecap="round" filter={`url(#${ribbonShadow})`}
+        stroke={`url(#${frontRibbonGrad})`}
+        strokeWidth="15"
+        strokeLinecap="round"
+        filter={`url(#${ribbonShadow})`}
       />
 
       {/* Subtle glossy highlight along the folded ribbon crest */}
@@ -92,5 +104,43 @@ export default function TapbringMark({ height = 62, dark = true, glow = false })
         strokeLinecap="round"
       />
     </svg>
+  );
+}
+
+export function TapbringWordmark({ size = 24, dark = false, glow = false, lowercase = false }) {
+  const markHeight = Math.round(size * 1.18);
+  const baselineOffset = -Number(((markHeight * 34) / 128).toFixed(2));
+  const tightKern = -Math.max(1, Math.round(size * 0.04));
+
+  return (
+    <span
+      dir="ltr"
+      aria-label="Tapbring"
+      style={{
+        display: 'inline-block',
+        fontFamily: 'var(--font-ui)',
+        fontWeight: 800,
+        fontSize: `${size}px`,
+        lineHeight: 1.05,
+        letterSpacing: '-0.035em',
+        textTransform: 'none',
+        color: dark ? '#f8fafc' : '#0f172a',
+        whiteSpace: 'nowrap',
+        userSelect: 'none',
+        flexShrink: 0
+      }}
+    >
+      <span>{lowercase ? 'ta' : 'Ta'}</span>
+      <span
+        style={{
+          display: 'inline-block',
+          verticalAlign: `${baselineOffset}px`,
+          marginInline: `${tightKern}px`
+        }}
+      >
+        <TapbringMark height={markHeight} dark={dark} glow={glow} />
+      </span>
+      <span>ring</span>
+    </span>
   );
 }

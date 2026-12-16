@@ -4,62 +4,142 @@ import { db } from '../../firebase';
 import { ref, onValue } from 'firebase/database';
 import { useLanguage } from '../../context/LanguageContext';
 
+const STARTUP_GRACE_MS = 3500;
+const RESUME_GRACE_MS = 3500;
+const DB_DROP_GRACE_MS = 3000;
+const BROWSER_OFFLINE_GRACE_MS = 800;
+const RESTORE_BANNER_MS = 3200;
+
 export default function NetworkStatusBanner() {
   const { t } = useLanguage();
   const [browserOnline, setBrowserOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
-  const [dbConnected, setDbConnected] = useState(true);
-  const [readyToWarn, setReadyToWarn] = useState(false);
-  const [showRestored, setShowRestored] = useState(false);
+  const [bannerState, setBannerState] = useState('hidden'); // 'hidden' | 'offline' | 'restored'
 
-  const wasOfflineRef = useRef(false);
+  const bootReadyRef = useRef(false);
+  const dbConnectedRef = useRef(false);
+  const browserOnlineRef = useRef(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const wasConfirmedOfflineRef = useRef(false);
+  const offlineTimerRef = useRef(null);
   const restoreTimerRef = useRef(null);
 
   useEffect(() => {
-    const handleOnline = () => setBrowserOnline(true);
+    const clearOfflineTimer = () => {
+      if (offlineTimerRef.current) {
+        clearTimeout(offlineTimerRef.current);
+        offlineTimerRef.current = null;
+      }
+    };
+
+    const clearRestoreTimer = () => {
+      if (restoreTimerRef.current) {
+        clearTimeout(restoreTimerRef.current);
+        restoreTimerRef.current = null;
+      }
+    };
+
+    const isVisible = () =>
+      typeof document === 'undefined' || document.visibilityState === 'visible';
+
+    const scheduleOfflineCheck = (delayMs) => {
+      if (!isVisible()) return;
+      clearOfflineTimer();
+      offlineTimerRef.current = setTimeout(() => {
+        offlineTimerRef.current = null;
+        if (!isVisible() || !bootReadyRef.current) return;
+        if (!browserOnlineRef.current || !dbConnectedRef.current) {
+          wasConfirmedOfflineRef.current = true;
+          clearRestoreTimer();
+          setBannerState('offline');
+        }
+      }, delayMs);
+    };
+
+    const checkRecovered = () => {
+      if (!browserOnlineRef.current || !dbConnectedRef.current) return;
+      clearOfflineTimer();
+      if (wasConfirmedOfflineRef.current) {
+        wasConfirmedOfflineRef.current = false;
+        setBannerState('restored');
+        clearRestoreTimer();
+        restoreTimerRef.current = setTimeout(() => {
+          setBannerState('hidden');
+        }, RESTORE_BANNER_MS);
+      } else {
+        setBannerState('hidden');
+      }
+    };
+
+    const handleOnline = () => {
+      browserOnlineRef.current = true;
+      setBrowserOnline(true);
+      checkRecovered();
+    };
+
     const handleOffline = () => {
+      browserOnlineRef.current = false;
       setBrowserOnline(false);
-      setReadyToWarn(true);
+      if (bootReadyRef.current) {
+        scheduleOfflineCheck(BROWSER_OFFLINE_GRACE_MS);
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (!isVisible()) {
+        clearOfflineTimer();
+        return;
+      }
+
+      const onlineNow = typeof navigator !== 'undefined' ? navigator.onLine : true;
+      browserOnlineRef.current = onlineNow;
+      setBrowserOnline(onlineNow);
+
+      if (onlineNow && dbConnectedRef.current) {
+        checkRecovered();
+      } else if (bootReadyRef.current) {
+        scheduleOfflineCheck(RESUME_GRACE_MS);
+      }
     };
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
-    const startupTimer = setTimeout(() => setReadyToWarn(true), 2500);
+    const startupTimer = setTimeout(() => {
+      bootReadyRef.current = true;
+      if (isVisible() && (!browserOnlineRef.current || !dbConnectedRef.current)) {
+        scheduleOfflineCheck(BROWSER_OFFLINE_GRACE_MS);
+      }
+    }, STARTUP_GRACE_MS);
 
     const unsubConnected = onValue(ref(db, '.info/connected'), (snap) => {
       const connected = snap.val() === true;
-      setDbConnected(connected);
+      dbConnectedRef.current = connected;
+
       if (connected) {
-        setReadyToWarn(true);
+        checkRecovered();
+      } else if (bootReadyRef.current && isVisible()) {
+        scheduleOfflineCheck(DB_DROP_GRACE_MS);
       }
     });
 
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       clearTimeout(startupTimer);
-      clearTimeout(restoreTimerRef.current);
+      clearOfflineTimer();
+      clearRestoreTimer();
       unsubConnected();
     };
   }, []);
 
-  const isOffline = !browserOnline || (readyToWarn && !dbConnected);
+  if (bannerState === 'hidden') return null;
 
-  useEffect(() => {
-    if (isOffline) {
-      wasOfflineRef.current = true;
-      setShowRestored(false);
-      clearTimeout(restoreTimerRef.current);
-    } else if (wasOfflineRef.current) {
-      wasOfflineRef.current = false;
-      setShowRestored(true);
-      restoreTimerRef.current = setTimeout(() => setShowRestored(false), 3200);
-    }
-  }, [isOffline]);
-
-  if (!isOffline && !showRestored) return null;
+  const isOffline = bannerState === 'offline';
 
   return (
     <>

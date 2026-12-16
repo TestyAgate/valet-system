@@ -4,6 +4,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import LanguageSwitcher from '../common/LanguageSwitcher';
 import LegalModal from '../modals/LegalModal';
 import { BRAND_CONFIG } from '../../config/brandConfig';
+import { TapbringWordmark } from '../common/TapbringMark';
 
 export default function LandingPageView({ onNavigateAuth, onOpenTicket }) {
   const { t, isRtl } = useLanguage();
@@ -23,23 +24,11 @@ export default function LandingPageView({ onNavigateAuth, onOpenTicket }) {
     <div style={{ minHeight: '100vh', backgroundColor: 'var(--bg-color)', display: 'flex', flexDirection: 'column' }}>
       {/* Top Navbar */}
       <nav className="landing-nav">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <img
-            src={BRAND_CONFIG.iconDark}
-            alt={BRAND_CONFIG.appName}
-            style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '10px',
-              objectFit: 'cover',
-              boxShadow: 'var(--shadow-md)',
-              flexShrink: 0
-            }}
-          />
-          <div>
-            <span style={{ fontWeight: 900, fontSize: '1.25rem', letterSpacing: '-0.5px', color: 'var(--text-main)', display: 'block', lineHeight: 1.1 }}>{BRAND_CONFIG.appName.toUpperCase()}</span>
-            <span style={{ display: 'block', fontSize: '0.65rem', fontWeight: 700, color: 'var(--accent-green)', letterSpacing: '1.2px', textTransform: 'uppercase' }}>{t('brandSubtitle')}</span>
-          </div>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '5px' }}>
+          <TapbringWordmark size={24} dark={false} />
+          <span style={{ display: 'block', fontSize: '0.64rem', fontWeight: 800, color: 'var(--accent-green)', letterSpacing: '1.3px', textTransform: 'uppercase', lineHeight: 1 }}>
+            {t('brandSubtitle')}
+          </span>
         </div>
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <LanguageSwitcher />
