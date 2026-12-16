@@ -18,6 +18,7 @@ import CustomConfirmWidget from '../common/CustomConfirmWidget';
 import { useTheme } from '../../context/ThemeContext';
 import { BRAND_CONFIG } from '../../config/brandConfig';
 import LegalModal from '../modals/LegalModal';
+import { TapbringWordmark } from '../common/TapbringMark';
 
 export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket, isAppMode = false }) {
   const { t, currentLanguage, isRtl } = useLanguage();
@@ -52,6 +53,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
   const [showAddCarModal, setShowAddCarModal] = useState(false);
   const [selectedPassCar, setSelectedPassCar] = useState(null);
   const [showVipModal, setShowVipModal] = useState(false);
+  const [showActiveVipModal, setShowActiveVipModal] = useState(false);
   const [showCancelVipModal, setShowCancelVipModal] = useState(false);
   const [showLangModal, setShowLangModal] = useState(false);
   const [carToDelete, setCarToDelete] = useState(null);
@@ -445,35 +447,64 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
         {isAppMode ? (
           <div className="app-top-bar">
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
-              <img
-                src={isDark ? BRAND_CONFIG.iconDark : BRAND_CONFIG.iconLight}
-                alt={BRAND_CONFIG.appName}
-                style={{ width: '38px', height: '38px', borderRadius: '10px', objectFit: 'cover', flexShrink: 0, boxShadow: 'var(--shadow-sm)' }}
-              />
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <span className="inline-icon-row" style={{ color: 'var(--accent-green)', fontWeight: 800, fontSize: '0.7rem', letterSpacing: '0.8px', textTransform: 'uppercase', maxWidth: '100%' }}>
-                  {activeVenueName ? (
-                    <>
-                      <MapPin size={12} strokeWidth={2.5} />
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{activeVenueName}</span>
-                    </>
-                  ) : isSubscribed ? (
-                    <>
-                      <Crown size={12} strokeWidth={2.5} color="#f59e0b" />
-                      <span>{BRAND_CONFIG.vipPlanName}</span>
-                    </>
-                  ) : (
-                    <span>{BRAND_CONFIG.appName}</span>
-                  )}
-                </span>
-                <h1 className="heading-dashboard" style={{ fontSize: '1.3rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {activeTab === 'garage' && t('hiUser', { name: userProfile?.name?.split(' ')[0] || 'VIP' })}
-                  {activeTab === 'live' && t('liveValet')}
-                  {activeTab === 'history' && t('visitHistory')}
-                  {activeTab === 'account' && t('accountSettings')}
-                  {activeTab === 'nearby' && t('nearbyValetSpots')}
-                </h1>
+              
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0, flex: 1 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'nowrap' }}>
+                <TapbringWordmark size={30} dark={isDark} />
+                {activeVenueName && (
+                  <span
+                    className="inline-icon-row"
+                    style={{
+                      color: 'var(--accent-green)',
+                      fontWeight: 800,
+                      fontSize: '0.68rem',
+                      letterSpacing: '0.5px',
+                      textTransform: 'uppercase',
+                      minWidth: 0,
+                      overflow: 'hidden'
+                    }}
+                  >
+                    <MapPin size={11} strokeWidth={2.5} style={{ flexShrink: 0 }} />
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {activeVenueName}
+                    </span>
+                  </span>
+                )}
+                {isSubscribed && (
+                  <button
+                    type="button"
+                    onClick={() => setShowActiveVipModal(true)}
+                    aria-label={t('activeBlackCard')}
+                    className="inline-icon-row"
+                    style={{
+                      background: 'rgba(245, 158, 11, 0.14)',
+                      border: '2px solid rgba(245, 158, 11, 0.42)',
+                      color: '#f59e0b',
+                      padding: activeVenueName ? '3px 7px' : '2px 8px',
+                      borderRadius: '999px',
+                      fontWeight: 500,
+                      fontSize: '0.79rem',
+                      letterSpacing: '1.0px',
+                      textTransform: 'uppercase',
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
+                      cursor: 'pointer',
+                      fontFamily: 'var(--font-ui)'
+                    }}
+                  >
+                    <Crown size={20} strokeWidth={1.4} />
+                    {!activeVenueName && <span>VIP BLACK CARD</span>}
+                  </button>
+                )}
               </div>
+              <h1 className="heading-dashboard" style={{ fontSize: '1.3rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {activeTab === 'garage' && t('hiUser', { name: userProfile?.name?.split(' ')[0] || 'VIP' })}
+                {activeTab === 'live' && t('liveValet')}
+                {activeTab === 'history' && t('visitHistory')}
+                {activeTab === 'account' && t('accountSettings')}
+                {activeTab === 'nearby' && t('nearbyValetSpots')}
+              </h1>
+            </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
               <button
@@ -506,8 +537,31 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                     <span>{activeVenueName} •</span>
                   </>
                 )}
-                {isSubscribed && <Crown size={14} strokeWidth={2.4} color="#f59e0b" />}
-                <span>{isSubscribed ? t('vipMemberGarage') : t('memberGarage')}</span>
+                {isSubscribed ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowActiveVipModal(true)}
+                    className="inline-icon-row"
+                    style={{
+                      background: 'rgba(245, 158, 11, 0.14)',
+                      border: '1px solid rgba(245, 158, 11, 0.4)',
+                      color: '#f59e0b',
+                      padding: '3px 10px',
+                      borderRadius: '999px',
+                      fontWeight: 800,
+                      fontSize: '0.72rem',
+                      letterSpacing: '1px',
+                      textTransform: 'uppercase',
+                      cursor: 'pointer',
+                      fontFamily: 'var(--font-ui)'
+                    }}
+                  >
+                    <Crown size={13} strokeWidth={2.5} />
+                    <span>{t('vipMemberGarage')}</span>
+                  </button>
+                ) : (
+                  <span>{t('memberGarage')}</span>
+                )}
               </span>
               <h1 className="heading-dashboard">{t('welcomeUser', { name: userProfile?.name || 'VIP' })}</h1>
             </div>
@@ -573,31 +627,31 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
 
         {activeTab === 'garage' && (
           <>
-            <div style={{
-              background: isSubscribed ? 'linear-gradient(135deg, #0f172a 0%, #334155 100%)' : 'linear-gradient(135deg, #1e1b4b 0%, #312e81 100%)',
-              border: isSubscribed ? '2px solid #f59e0b' : '1px solid #4338ca',
-              color: 'white', borderRadius: '20px', padding: '22px 24px', marginBottom: '22px',
-              display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px', boxShadow: 'var(--shadow-lg)'
-            }}>
-              <div>
-                <span className="inline-icon-row" style={{ background: isSubscribed ? '#f59e0b' : 'rgba(255,255,255,0.15)', color: isSubscribed ? '#0f172a' : '#fff', padding: '4px 12px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '1px' }}>
-                  {isSubscribed ? <Crown size={13} strokeWidth={2.5} /> : <Zap size={13} strokeWidth={2.5} />}
-                  <span>{isSubscribed ? t('activeBlackCard') : t('upgradeAvailable')}</span>
-                </span>
-                <h3 style={{ margin: '10px 0 4px 0', fontSize: '1.35rem', fontWeight: 900 }}>
-                  {isSubscribed ? t('vipUnlockedTitle') : t('vipPitchTitle')}
-                </h3>
-                <p style={{ margin: 0, color: '#cbd5e1', fontSize: '0.9rem', fontWeight: 500 }}>
-                  {isSubscribed ? t('vipUnlockedDesc') : t('vipPitchDesc')}
-                </p>
-              </div>
-              {!isSubscribed && (
+            {!isSubscribed && (
+              <div style={{
+                background: 'linear-gradient(135deg, #1e1b4b 0%, #312e81 100%)',
+                border: '1px solid #4338ca',
+                color: 'white', borderRadius: '20px', padding: '22px 24px', marginBottom: '22px',
+                display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px', boxShadow: 'var(--shadow-lg)'
+              }}>
+                <div>
+                  <span className="inline-icon-row" style={{ background: 'rgba(255,255,255,0.15)', color: '#fff', padding: '4px 12px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '1px' }}>
+                    <Zap size={13} strokeWidth={2.5} />
+                    <span>{t('upgradeAvailable')}</span>
+                  </span>
+                  <h3 style={{ margin: '10px 0 4px 0', fontSize: '1.35rem', fontWeight: 900 }}>
+                    {t('vipPitchTitle')}
+                  </h3>
+                  <p style={{ margin: 0, color: '#cbd5e1', fontSize: '0.9rem', fontWeight: 500 }}>
+                    {t('vipPitchDesc')}
+                  </p>
+                </div>
                 <button onClick={() => setShowVipModal(true)} className="btn-green" style={{ width: isAppMode ? '100%' : 'auto', background: '#f59e0b', color: '#0f172a', padding: '13px 22px', fontWeight: 900 }}>
                   <Crown size={17} strokeWidth={2.4} />
                   <span>{t('upgradeNow')}</span>
                 </button>
-              )}
-            </div>
+              </div>
+            )}
 
             <div className="garage-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: '20px' }}>
               {garageCars.map(car => (
@@ -863,7 +917,10 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
 
             <div className="account-menu-card">
               {isSubscribed ? (
-                <div className="account-menu-row" style={{ flexWrap: 'wrap', gap: '12px' }}>
+                <div
+                  className="account-menu-row"
+                  style={{ flexDirection: 'column', alignItems: 'stretch', gap: '12px', cursor: 'default' }}
+                >
                   <div>
                     <div className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.96rem' }}>
                       <Crown size={17} strokeWidth={2.2} color="#f59e0b" />
@@ -873,14 +930,45 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                       $49/mo {nextRenewalDate ? `• ${t('renewsOn', { date: nextRenewalDate })}` : `• ${t('active')}`}
                     </div>
                   </div>
+
+                  <div
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: '14px',
+                      background: isDark ? 'rgba(245, 158, 11, 0.08)' : 'rgba(245, 158, 11, 0.1)',
+                      border: '1px solid rgba(245, 158, 11, 0.32)'
+                    }}
+                  >
+                    <div
+                      className="inline-icon-row"
+                      style={{
+                        color: isDark ? '#fbbf24' : '#b45309',
+                        fontSize: '0.68rem',
+                        fontWeight: 900,
+                        letterSpacing: '0.8px',
+                        textTransform: 'uppercase',
+                        marginBottom: '4px'
+                      }}
+                    >
+                      <Crown size={12} strokeWidth={2.5} />
+                      <span>{t('activeBlackCard')}</span>
+                    </div>
+                    <div style={{ fontWeight: 900, fontSize: '0.95rem', color: 'var(--text-main)', lineHeight: 1.3 }}>
+                      {t('vipUnlockedTitle')}
+                    </div>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 500, marginTop: '3px', lineHeight: 1.4 }}>
+                      {t('vipUnlockedDesc')}
+                    </div>
+                  </div>
+
                   <button
                     type="button"
                     onClick={() => setShowCancelVipModal(true)}
                     className="btn-outline"
                     style={{
-                      width: 'auto',
-                      padding: '7px 14px',
-                      fontSize: '0.8rem',
+                      width: '100%',
+                      padding: '10px 14px',
+                      fontSize: '0.84rem',
                       borderColor: 'rgba(239, 68, 68, 0.45)',
                       color: 'var(--danger-red)',
                       background: 'transparent',
@@ -1250,6 +1338,95 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
               <button onClick={() => handleSubscribeVip('Google Pay')} className="btn-google-pay"><GooglePayLogo /></button>
             </div>
             <button onClick={() => setShowVipModal(false)} className="btn-outline" style={{ width: '100%' }}>{t('cancel')}</button>
+          </div>
+        </div>
+      )}
+
+      {showActiveVipModal && isSubscribed && (
+        <div className="modal-overlay" onClick={() => setShowActiveVipModal(false)}>
+          <div
+            className="animate-scale-in"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '420px',
+              background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
+              border: '2px solid #f59e0b',
+              color: '#ffffff',
+              borderRadius: '22px',
+              padding: '24px',
+              boxShadow: '0 24px 60px rgba(0, 0, 0, 0.45)',
+              textAlign: isRtl ? 'right' : 'left'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
+              <span
+                className="inline-icon-row"
+                style={{
+                  background: '#f59e0b',
+                  color: '#0f172a',
+                  padding: '5px 12px',
+                  borderRadius: '999px',
+                  fontSize: '0.72rem',
+                  fontWeight: 900,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.9px'
+                }}
+              >
+                <Crown size={13} strokeWidth={2.5} />
+                <span>{t('activeBlackCard')}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowActiveVipModal(false)}
+                aria-label={t('close')}
+                style={{
+                  background: 'rgba(255,255,255,0.08)',
+                  border: 'none',
+                  color: '#cbd5e1',
+                  borderRadius: '999px',
+                  width: '32px',
+                  height: '32px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer'
+                }}
+              >
+                <X size={18} strokeWidth={2.4} />
+              </button>
+            </div>
+
+            <h3 style={{ margin: '0 0 8px 0', fontSize: '1.4rem', fontWeight: 900, lineHeight: 1.25 }}>
+              {t('vipUnlockedTitle')}
+            </h3>
+            <p style={{ margin: '0 0 18px 0', color: '#cbd5e1', fontSize: '0.92rem', lineHeight: 1.5, fontWeight: 500 }}>
+              {t('vipUnlockedDesc')}
+            </p>
+
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: '14px',
+                background: 'rgba(255, 255, 255, 0.06)',
+                border: '1px solid rgba(255, 255, 255, 0.1)',
+                fontSize: '0.84rem',
+                color: '#e2e8f0',
+                fontWeight: 700,
+                marginBottom: '18px'
+              }}
+            >
+              {BRAND_CONFIG.vipPlanName} • $49/mo {nextRenewalDate ? `• ${t('renewsOn', { date: nextRenewalDate })}` : `• ${t('active')}`}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowActiveVipModal(false)}
+              className="btn-green"
+              style={{ width: '100%', background: '#f59e0b', color: '#0f172a', fontWeight: 900 }}
+            >
+              {t('done')}
+            </button>
           </div>
         </div>
       )}
