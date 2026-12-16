@@ -1,50 +1,107 @@
-import { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 
 const ThemeContext = createContext(null);
-const STORAGE_KEY = 'sky_valet_theme';
+const STORAGE_KEY = 'tapbring_theme_mode'; // 'system' | 'light' | 'dark'
 
 const detectAppMode = () => {
   if (typeof window === 'undefined') return false;
   const modeParam = new URLSearchParams(window.location.search).get('mode');
   if (modeParam === 'web') return false;
   if (modeParam === 'app') return true;
+  if (window.Capacitor?.isNativePlatform?.()) return true;
   return (
     window.matchMedia('(display-mode: standalone)').matches ||
     window.navigator.standalone === true
   );
 };
 
-const getInitialTheme = () => {
-  if (typeof window === 'undefined') return 'light';
-  const saved = localStorage.getItem(STORAGE_KEY);
-  if (saved === 'dark' || saved === 'light') return saved;
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+const getSystemPrefersDark = () => {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+};
+
+const getInitialThemeMode = () => {
+  if (typeof window === 'undefined') return 'system';
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved === 'dark' || saved === 'light' || saved === 'system') return saved;
+  } catch {}
+  return 'system';
 };
 
 export function ThemeProvider({ children }) {
-  const [theme, setThemeState] = useState(getInitialTheme);
+  const [themeMode, setThemeModeState] = useState(getInitialThemeMode);
+  const [systemDark, setSystemDark] = useState(getSystemPrefersDark);
   const isAppMode = detectAppMode();
-  const effectiveTheme = isAppMode && theme === 'dark' ? 'dark' : 'light';
+
+  // Listen live to device Dark/Light system changes
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e) => setSystemDark(e.matches);
+
+    if (mq.addEventListener) {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    mq.addListener(onChange);
+    return () => mq.removeListener(onChange);
+  }, []);
+
+  // Web is ALWAYS light; App Mode follows device setting unless manually overridden
+  const resolvedAppTheme =
+    themeMode === 'system' ? (systemDark ? 'dark' : 'light') : themeMode;
+  const effectiveTheme = isAppMode ? resolvedAppTheme : 'light';
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, theme);
     document.documentElement.setAttribute('data-theme', effectiveTheme);
-    const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) {
-      metaTheme.setAttribute('content', effectiveTheme === 'dark' ? '#0f172a' : '#f8fafc');
-    }
-  }, [theme, effectiveTheme]);
+    document.documentElement.style.colorScheme = effectiveTheme;
 
-  const toggleTheme = () => setThemeState((prev) => (prev === 'dark' ? 'light' : 'dark'));
+    let metaTheme = document.querySelector('meta[name="theme-color"][data-dynamic="true"]');
+    if (!metaTheme) {
+      metaTheme = document.createElement('meta');
+      metaTheme.name = 'theme-color';
+      metaTheme.setAttribute('data-dynamic', 'true');
+      document.head.appendChild(metaTheme);
+    }
+    metaTheme.setAttribute('content', effectiveTheme === 'dark' ? '#080d1a' : '#f4f7f6');
+  }, [effectiveTheme]);
+
+  const setTheme = useCallback((nextMode) => {
+    const valid = nextMode === 'dark' || nextMode === 'light' || nextMode === 'system'
+      ? nextMode
+      : 'system';
+    setThemeModeState(valid);
+    try {
+      if (valid === 'system') {
+        localStorage.removeItem(STORAGE_KEY);
+      } else {
+        localStorage.setItem(STORAGE_KEY, valid);
+      }
+    } catch {}
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    const next = effectiveTheme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+  }, [effectiveTheme, setTheme]);
+
+  const resetToSystem = useCallback(() => {
+    setTheme('system');
+  }, [setTheme]);
 
   const value = useMemo(
     () => ({
       theme: effectiveTheme,
       isDark: effectiveTheme === 'dark',
-      setTheme: setThemeState,
-      toggleTheme
+      themeMode,
+      isSystem: themeMode === 'system',
+      isAppMode,
+      setTheme,
+      toggleTheme,
+      resetToSystem
     }),
-    [effectiveTheme]
+    [effectiveTheme, themeMode, isAppMode, setTheme, toggleTheme, resetToSystem]
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

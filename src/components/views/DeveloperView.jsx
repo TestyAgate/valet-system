@@ -9,6 +9,7 @@ import { signOut, getAuth, createUserWithEmailAndPassword, sendPasswordResetEmai
 import { initializeApp, getApps } from 'firebase/app';
 import CustomConfirmWidget from '../common/CustomConfirmWidget';
 import PasswordStrengthMeter, { evaluatePasswordStrength } from '../common/PasswordStrengthMeter';
+import { BRAND_CONFIG } from '../../config/brandConfig';
 
 export default function DeveloperView({ userProfile }) {
   const [activeTab, setActiveTab] = useState('venues');
@@ -280,7 +281,7 @@ export default function DeveloperView({ userProfile }) {
         if (currentlyVip) {
           const revokeLog = {
             id: `pay_${now}`,
-            plan: 'Sky Black Card',
+            plan: BRAND_CONFIG.vipPlanName,
             price: 0,
             method: 'Admin Action',
             last4: '----',
@@ -295,7 +296,7 @@ export default function DeveloperView({ userProfile }) {
         } else {
           const grantLog = {
             id: `pay_${now}`,
-            plan: 'Sky Black Card',
+            plan: BRAND_CONFIG.vipPlanName,
             price: 49,
             method: customer.vipSubscription?.method || 'Admin Override',
             last4: customer.vipSubscription?.last4 || 'COMP',
@@ -384,7 +385,7 @@ export default function DeveloperView({ userProfile }) {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '26px', flexWrap: 'wrap', gap: '16px' }}>
           <div>
             <span style={{ color: '#34d399', fontWeight: 800, fontSize: '0.8rem', letterSpacing: '1.2px', textTransform: 'uppercase', display: 'block' }}>
-              Sky Valet HQ • {userProfile?.email || auth.currentUser?.email || 'Super Admin'}
+              {BRAND_CONFIG.appName} HQ • {userProfile?.email || auth.currentUser?.email || 'Super Admin'}
             </span>
             <h1 className="heading-dashboard" style={{ color: 'white' }}>SaaS Control Room</h1>
           </div>
@@ -1485,7 +1486,7 @@ export default function DeveloperView({ userProfile }) {
           const now = Date.now();
           const renewalRecord = {
             id: `pay_${now}`,
-            plan: 'Sky Black Card',
+            plan: BRAND_CONFIG.vipPlanName,
             price: 49,
             method: 'Dev Manual Renewal',
             last4: 'ADMIN',

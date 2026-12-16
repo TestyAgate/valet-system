@@ -1,24 +1,12 @@
 import { useState, useEffect } from 'react';
 import TapbringMark from './TapbringMark';
 import { BRAND_CONFIG } from '../../config/brandConfig';
+import { useTheme } from '../../context/ThemeContext';
 
 export default function AppIntroSplash({ ready = true, onFinish }) {
+  const { isDark } = useTheme();
   const [stage, setStage] = useState(0); // 0: origin, 1: expand letters, 2: tagline, 3: fade out
   const [minAnimDone, setMinAnimDone] = useState(false);
-  const [isDark, setIsDark] = useState(() =>
-    typeof window !== 'undefined' && window.matchMedia
-      ? window.matchMedia('(prefers-color-scheme: dark)').matches
-      : true
-  );
-
-  // Live-sync with device Dark/Light system setting
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = (e) => setIsDark(e.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, []);
 
   // 3-step choreography: bp origin -> Ta & ring expand -> tagline reveal
   useEffect(() => {
@@ -148,19 +136,16 @@ export default function AppIntroSplash({ ready = true, onFinish }) {
         }}
       >
         <div className="tb-word-row">
-          {/* Left wing: "Ta" slides out to the left */}
           <div className={`tb-wing tb-wing-left ${stage >= 1 ? 'expanded' : ''}`}>
             <span className="tb-letters tb-letters-left" style={{ color: wordColor }}>
               Ta
             </span>
           </div>
 
-          {/* Center origin: glowing emerald "bp" monogram */}
           <div className="tb-mark-center">
             <TapbringMark height={62} dark={isDark} glow={true} />
           </div>
 
-          {/* Right wing: "ring" slides out to the right */}
           <div className={`tb-wing tb-wing-right ${stage >= 1 ? 'expanded' : ''}`}>
             <span className="tb-letters tb-letters-right" style={{ color: wordColor }}>
               ring

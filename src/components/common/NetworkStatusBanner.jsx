@@ -2,8 +2,10 @@ import { useState, useEffect, useRef } from 'react';
 import { WifiOff, Wifi, RefreshCw } from 'lucide-react';
 import { db } from '../../firebase';
 import { ref, onValue } from 'firebase/database';
+import { useLanguage } from '../../context/LanguageContext';
 
 export default function NetworkStatusBanner() {
+  const { t } = useLanguage();
   const [browserOnline, setBrowserOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -107,9 +109,7 @@ export default function NetworkStatusBanner() {
             <>
               <WifiOff size={16} strokeWidth={2.4} color="#fbbf24" style={{ flexShrink: 0 }} />
               <span>
-                {!browserOnline
-                  ? 'Offline — Updates queued until signal returns'
-                  : 'Weak Garage Signal — Reconnecting live sync...'}
+                {!browserOnline ? t('offlineQueued') : t('weakSignalReconnecting')}
               </span>
               <RefreshCw
                 size={14}
@@ -121,7 +121,7 @@ export default function NetworkStatusBanner() {
           ) : (
             <>
               <Wifi size={16} strokeWidth={2.4} color="#34d399" style={{ flexShrink: 0 }} />
-              <span>Back Online — Live Valet Sync Restored</span>
+              <span>{t('backOnlineRestored')}</span>
             </>
           )}
         </div>

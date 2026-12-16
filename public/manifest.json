@@ -1,13 +1,13 @@
 {
   "id": "/",
-  "name": "Sky Valet",
-  "short_name": "Valet",
-  "description": "Digital Valet Dispatch & VIP Fleet Garage",
+  "name": "Tapbring",
+  "short_name": "Tapbring",
+  "description": "Tap to Request. Valets Bring. Digital Valet Dispatch & VIP Fleet Garage.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0f172a",
+  "background_color": "#080d1a",
   "theme_color": "#10b981",
   "icons": [
     {
@@ -17,13 +17,13 @@
       "purpose": "any"
     },
     {
-      "src": "/icon-512.png",
+      "src": "/icon-dark.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icon-512.png",
+      "src": "/icon-dark.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

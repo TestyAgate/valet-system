@@ -452,12 +452,12 @@ export const vibrantStyles = `
     100% { transform: translateX(260%); }
   }
 
-  /* --- NATIVE STORE APP WELCOME SCREEN --- */
+  /* --- NATIVE STORE APP WELCOME SCREEN (ADAPTIVE LIGHT / DARK) --- */
   .app-welcome-shell {
     min-height: 100vh;
     width: 100%;
-    background: linear-gradient(165deg, #0f172a 0%, #162238 55%, #0f172a 100%);
-    color: #ffffff;
+    background: linear-gradient(165deg, #ffffff 0%, #f1f5f9 55%, #f8fafc 100%);
+    color: #0f172a;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -466,6 +466,10 @@ export const vibrantStyles = `
     position: relative;
     overflow: hidden;
   }
+  [data-theme="dark"] .app-welcome-shell {
+    background: linear-gradient(165deg, #080d1a 0%, #0f172a 55%, #080d1a 100%);
+    color: #ffffff;
+  }
   .app-welcome-glow {
     position: absolute;
     top: -90px;
@@ -473,8 +477,11 @@ export const vibrantStyles = `
     width: 280px;
     height: 280px;
     border-radius: 50%;
-    background: radial-gradient(circle, rgba(16, 185, 129, 0.24) 0%, rgba(15, 23, 42, 0) 70%);
+    background: radial-gradient(circle, rgba(16, 185, 129, 0.16) 0%, rgba(255, 255, 255, 0) 70%);
     pointer-events: none;
+  }
+  [data-theme="dark"] .app-welcome-glow {
+    background: radial-gradient(circle, rgba(16, 185, 129, 0.24) 0%, rgba(8, 13, 26, 0) 70%);
   }
   .app-welcome-header {
     display: flex;
@@ -487,9 +494,9 @@ export const vibrantStyles = `
     z-index: 2;
   }
   .app-welcome-pill-btn {
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    color: #f8fafc;
+    background: rgba(255, 255, 255, 0.85);
+    border: 1px solid #e2e8f0;
+    color: #0f172a;
     padding: 8px 14px;
     border-radius: 999px;
     font-weight: 700;
@@ -497,6 +504,13 @@ export const vibrantStyles = `
     cursor: pointer;
     font-family: var(--font-ui);
     backdrop-filter: blur(8px);
+    box-shadow: var(--shadow-sm);
+  }
+  [data-theme="dark"] .app-welcome-pill-btn {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #f8fafc;
+    box-shadow: none;
   }
   .app-welcome-stage {
     flex: 1;
@@ -512,49 +526,67 @@ export const vibrantStyles = `
   }
   .app-welcome-card {
     width: 100%;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid #e2e8f0;
     border-radius: 26px;
     padding: 36px 24px;
     text-align: center;
     backdrop-filter: blur(12px);
     box-sizing: border-box;
-    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
+    box-shadow: 0 20px 48px rgba(15, 23, 42, 0.08);
+  }
+  [data-theme="dark"] .app-welcome-card {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
   }
   .app-welcome-icon-orb {
     width: 82px;
     height: 82px;
     margin: 0 auto 22px auto;
     border-radius: 24px;
-    background: linear-gradient(135deg, rgba(16, 185, 129, 0.22) 0%, rgba(14, 165, 233, 0.18) 100%);
-    border: 1px solid rgba(52, 211, 153, 0.4);
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.14) 0%, rgba(14, 165, 233, 0.12) 100%);
+    border: 1px solid rgba(16, 185, 129, 0.28);
     display: flex;
     align-items: center;
     justify-content: center;
     font-size: 2.3rem;
   }
+  [data-theme="dark"] .app-welcome-icon-orb {
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.22) 0%, rgba(14, 165, 233, 0.18) 100%);
+    border: 1px solid rgba(52, 211, 153, 0.4);
+  }
   .app-welcome-badge {
     display: inline-block;
-    color: #34d399;
+    color: #059669;
     font-size: 0.74rem;
     font-weight: 800;
     letter-spacing: 1.6px;
     text-transform: uppercase;
     margin-bottom: 10px;
   }
+  [data-theme="dark"] .app-welcome-badge {
+    color: #34d399;
+  }
   .app-welcome-title {
     margin: 0 0 12px 0;
     font-size: 1.7rem;
     font-weight: 900;
     line-height: 1.15;
+    color: #0f172a;
+  }
+  [data-theme="dark"] .app-welcome-title {
     color: #ffffff;
   }
   .app-welcome-desc {
     margin: 0;
-    color: #cbd5e1;
+    color: #475569;
     font-size: 0.96rem;
     line-height: 1.55;
     font-weight: 400;
+  }
+  [data-theme="dark"] .app-welcome-desc {
+    color: #cbd5e1;
   }
   .app-welcome-dots {
     display: flex;
@@ -567,9 +599,12 @@ export const vibrantStyles = `
     border-radius: 999px;
     border: none;
     padding: 0;
-    background: rgba(255, 255, 255, 0.25);
+    background: #cbd5e1;
     cursor: pointer;
     transition: all 0.25s ease;
+  }
+  [data-theme="dark"] .app-welcome-dot {
+    background: rgba(255, 255, 255, 0.25);
   }
   .app-welcome-dot.active {
     width: 26px;
@@ -589,23 +624,31 @@ export const vibrantStyles = `
     width: 100%;
     padding: 15px;
     border-radius: 14px;
-    border: 1.5px solid rgba(255, 255, 255, 0.2);
-    background: rgba(255, 255, 255, 0.06);
-    color: #ffffff;
+    border: 1.5px solid #cbd5e1;
+    background: #ffffff;
+    color: #0f172a;
     font-weight: 700;
     font-size: 0.98rem;
     cursor: pointer;
     font-family: var(--font-ui);
   }
+  [data-theme="dark"] .app-welcome-secondary-btn {
+    border: 1.5px solid rgba(255, 255, 255, 0.2);
+    background: rgba(255, 255, 255, 0.06);
+    color: #ffffff;
+  }
   .app-welcome-staff-link {
     background: transparent;
     border: none;
-    color: #94a3b8;
+    color: #64748b;
     font-weight: 700;
     font-size: 0.85rem;
     padding: 8px;
     cursor: pointer;
     font-family: var(--font-ui);
+  }
+  [data-theme="dark"] .app-welcome-staff-link {
+    color: #94a3b8;
   }
     /* --- NATIVE BOTTOM NAVIGATION BAR (APP MODE) --- */
   .has-bottom-nav {
@@ -797,11 +840,11 @@ export const vibrantStyles = `
 
   .vibrant-card.no-pad { padding: 0 !important; }
 
-  /* --- DARK MODE PALETTE (DEEP NAVY SLATE #0f172a) --- */
+  /* --- DARK MODE PALETTE (TAPBRING OBSIDIAN #080d1a) --- */
   [data-theme="dark"] {
-    --bg-color: #0f172a;
-    --card-bg: #1e293b;
-    --card-border: #334155;
+    --bg-color: #080d1a;
+    --card-bg: #111c33;
+    --card-border: #1e293b;
     --text-main: #f8fafc;
     --text-muted: #94a3b8;
     --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.35);
@@ -864,8 +907,6 @@ export const vibrantStyles = `
     background: #ffffff;
     border-color: #e2e8f0;
     color: #0f172a;
-  }
-    color: #64748b;
   }
   [data-theme="dark"] .btn-outline {
     background: #1e293b;

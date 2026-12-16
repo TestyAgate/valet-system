@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import {
   Car, Zap, ShieldCheck, FileText, Trash2, AlertTriangle, MapPin, Crown, Bell, QrCode, Droplets, KeyRound, X,
   Building2, UtensilsCrossed, Navigation, ReceiptText, Calendar,
-  Banknote, Globe, Moon, Sun, Ticket, Map, ArrowLeft, ArrowRight, Radio, User
+  Banknote, Globe, Moon, Sun, Smartphone, Ticket, Map, ArrowLeft, ArrowRight, Radio, User
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update, set, remove } from 'firebase/database';
@@ -16,12 +16,12 @@ import AppBottomNav from '../common/AppBottomNav';
 import LanguageSwitcher, { LanguagePickerModal } from '../common/LanguageSwitcher';
 import CustomConfirmWidget from '../common/CustomConfirmWidget';
 import { useTheme } from '../../context/ThemeContext';
-import IosSwitch from '../common/IosSwitch';
+import { BRAND_CONFIG } from '../../config/brandConfig';
 import LegalModal from '../modals/LegalModal';
 
 export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket, isAppMode = false }) {
   const { t, currentLanguage, isRtl } = useLanguage();
-  const { isDark, toggleTheme } = useTheme();
+  const { isDark, themeMode, setTheme } = useTheme();
   const [activeTab, setActiveTab] = useState('garage');
   const [myTickets, setMyTickets] = useState([]);
   const [allVenues, setAllVenues] = useState({});
@@ -70,7 +70,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
     e.preventDefault();
     setDeleteError('');
     if (activeParkedTickets.length > 0) {
-      setDeleteError('Please retrieve your currently parked vehicle before deleting your account.');
+      setDeleteError(t('deleteActiveCarErr'));
       return;
     }
     const currentUser = auth.currentUser;
@@ -115,7 +115,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
     const now = Date.now();
     const subRecord = {
       id: `pay_${now}`,
-      plan: 'Sky Black Card',
+      plan: BRAND_CONFIG.vipPlanName,
       price: 49,
       method,
       last4: Math.floor(1000 + Math.random() * 9000),
@@ -130,14 +130,14 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
       [`vipPayments/${subRecord.id}`]: subRecord
     });
     setShowVipModal(false);
-    triggerPushNotification('Sky Black Card Activated', 'You now have #1 Priority Retrieval and 50% off all car washes.');
+    triggerPushNotification(`${BRAND_CONFIG.vipPlanName} Activated`, 'You now have #1 Priority Retrieval and 50% off all car washes.');
   };
 
   const handleCancelVip = async () => {
     const now = Date.now();
     const cancelLog = {
       id: `pay_${now}`,
-      plan: 'Sky Black Card',
+      plan: BRAND_CONFIG.vipPlanName,
       price: 0,
       method: userProfile?.vipSubscription?.method || 'Self-Service',
       last4: userProfile?.vipSubscription?.last4 || '----',
@@ -152,7 +152,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
       [`vipPayments/${cancelLog.id}`]: cancelLog
     });
     setShowCancelVipModal(false);
-    triggerPushNotification('Membership Canceled', 'Your Sky Black Card subscription has been canceled.');
+    triggerPushNotification('Membership Canceled', `Your ${BRAND_CONFIG.vipPlanName} subscription has been canceled.`);
   };
 
   const [newCar, setNewCar] = useState({ make: '', model: '', color: '', plate: '' });
@@ -298,7 +298,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
   const appNavItems = [
     { id: 'garage', label: t('navGarage') },
     { id: 'live', label: t('navLive'), badge: liveBadgeCount > 0 ? liveBadgeCount : null },
-    { id: 'nearby', label: 'Nearby' }
+    { id: 'nearby', label: t('navNearby') }
   ];
 
   const renderLiveAndTipCards = () => (
@@ -446,8 +446,8 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
           <div className="app-top-bar">
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
               <img
-                src="/icon-192.png"
-                alt="Sky Valet"
+                src={isDark ? BRAND_CONFIG.iconDark : BRAND_CONFIG.iconLight}
+                alt={BRAND_CONFIG.appName}
                 style={{ width: '38px', height: '38px', borderRadius: '10px', objectFit: 'cover', flexShrink: 0, boxShadow: 'var(--shadow-sm)' }}
               />
               <div style={{ minWidth: 0, flex: 1 }}>
@@ -460,10 +460,10 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                   ) : isSubscribed ? (
                     <>
                       <Crown size={12} strokeWidth={2.5} color="#f59e0b" />
-                      <span>Sky Black Card</span>
+                      <span>{BRAND_CONFIG.vipPlanName}</span>
                     </>
                   ) : (
-                    <span>Sky Valet</span>
+                    <span>{BRAND_CONFIG.appName}</span>
                   )}
                 </span>
                 <h1 className="heading-dashboard" style={{ fontSize: '1.3rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -471,7 +471,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                   {activeTab === 'live' && t('liveValet')}
                   {activeTab === 'history' && t('visitHistory')}
                   {activeTab === 'account' && t('accountSettings')}
-                  {activeTab === 'nearby' && 'Nearby Valet Spots'}
+                  {activeTab === 'nearby' && t('nearbyValetSpots')}
                 </h1>
               </div>
             </div>
@@ -687,7 +687,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                   className={`segmented-tab-btn ${nearbyFilter === 'hotel' ? 'active' : ''}`}
                 >
                   <Building2 size={15} strokeWidth={2.2} />
-                  <span>Hotels</span>
+                  <span>{t('hotels')}</span>
                 </button>
                 <button
                   type="button"
@@ -695,7 +695,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                   className={`segmented-tab-btn ${nearbyFilter === 'restaurant' ? 'active' : ''}`}
                 >
                   <UtensilsCrossed size={15} strokeWidth={2.2} />
-                  <span>Restaurants</span>
+                  <span>{t('restaurants')}</span>
                 </button>
               </div>
 
@@ -720,14 +720,14 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                           {distKm !== null && (
                             <span className="inline-icon-row">
                               <MapPin size={13} />
-                              {distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm.toFixed(1)} km`} away •
+                              {distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm.toFixed(1)} km`} {t('away')} •
                             </span>
                           )}
                           <span className="inline-icon-row">
                             {venue.settings?.carWashEnabled ? (
-                              <><Droplets size={13} color="var(--accent-blue)" /> Luxury Wash Bay</>
+                              <><Droplets size={13} color="var(--accent-blue)" /> {t('luxuryWashBay')}</>
                             ) : (
-                              <><Car size={13} color="var(--accent-green)" /> Express QR Valet</>
+                              <><Car size={13} color="var(--accent-green)" /> {t('expressQrValet')}</>
                             )}
                           </span>
                         </span>
@@ -752,7 +752,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                           whiteSpace: 'nowrap'
                         }}
                       >
-                        {isFull ? 'FULL' : `${available} / ${totalSpots} OPEN`}
+                        {isFull ? t('full') : t('spotsOpen', { open: available, total: totalSpots })}
                       </span>
                     </div>
 
@@ -763,7 +763,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                       style={{ width: '100%', padding: '11px 14px', fontSize: '0.9rem' }}
                     >
                       <Navigation size={16} strokeWidth={2.2} />
-                      <span>Directions</span>
+                      <span>{t('directions')}</span>
                     </button>
                   </div>
                 );
@@ -771,7 +771,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
 
               {filteredVenues.length === 0 && (
                 <div className="editor-card" style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-muted)' }}>
-                  No partner {nearbyFilter === 'hotel' ? 'hotels' : 'restaurants'} listed yet.
+                  {nearbyFilter === 'hotel' ? t('noPartnerHotels') : t('noPartnerRestaurants')}
                 </div>
               )}
             </div>
@@ -867,10 +867,10 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                   <div>
                     <div className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.96rem' }}>
                       <Crown size={17} strokeWidth={2.2} color="#f59e0b" />
-                      <span>{t('membership')} • Sky Black Card</span>
+                      <span>{t('membership')} • {BRAND_CONFIG.vipPlanName}</span>
                     </div>
                     <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 500, marginTop: '2px' }}>
-                      $49/mo {nextRenewalDate ? `• Renews ${nextRenewalDate}` : '• Active'}
+                      $49/mo {nextRenewalDate ? `• ${t('renewsOn', { date: nextRenewalDate })}` : `• ${t('active')}`}
                     </div>
                   </div>
                   <button
@@ -887,7 +887,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                       boxShadow: 'none'
                     }}
                   >
-                    Cancel Membership
+                    {t('cancelMembership')}
                   </button>
                 </div>
               ) : (
@@ -921,17 +921,50 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
               </button>
 
               {isAppMode && (
-                <div className="account-menu-row" onClick={toggleTheme} role="button" tabIndex={0}>
-                  <div>
-                    <div className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.96rem' }}>
-                      {isDark ? <Moon size={17} strokeWidth={2.2} color="#818cf8" /> : <Sun size={17} strokeWidth={2.2} color="#f59e0b" />}
-                      <span>{t('appearance')}</span>
-                    </div>
-                    <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 500, marginTop: '2px' }}>
-                      {isDark ? 'Dark Mode' : t('lightMode')}
+                <div
+                  className="account-menu-row"
+                  style={{ flexDirection: 'column', alignItems: 'stretch', gap: '12px', cursor: 'default' }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div>
+                      <div className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.96rem' }}>
+                        {themeMode === 'system' ? (
+                          <Smartphone size={17} strokeWidth={2.2} color="var(--accent-green)" />
+                        ) : isDark ? (
+                          <Moon size={17} strokeWidth={2.2} color="#818cf8" />
+                        ) : (
+                          <Sun size={17} strokeWidth={2.2} color="#f59e0b" />
+                        )}
+                        <span>{t('appearance')}</span>
+                      </div>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 500, marginTop: '2px' }}>
+                        {themeMode === 'system'
+                          ? `${t('themeSystem')} (${isDark ? t('themeDark') : t('themeLight')})`
+                          : themeMode === 'dark'
+                          ? t('darkMode')
+                          : t('lightMode')}
+                      </div>
                     </div>
                   </div>
-                  <IosSwitch checked={isDark} onChange={toggleTheme} ariaLabel="Toggle Dark Mode" />
+
+                  <div className="segmented-tabs" style={{ marginBottom: 0 }}>
+                    {[
+                      { id: 'system', label: t('themeSystem'), icon: Smartphone },
+                      { id: 'light', label: t('themeLight'), icon: Sun },
+                      { id: 'dark', label: t('themeDark'), icon: Moon }
+                    ].map(({ id, label, icon: Icon }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setTheme(id)}
+                        className={`segmented-tab-btn ${themeMode === id ? 'active' : ''}`}
+                        style={{ padding: '9px 6px', fontSize: '0.82rem' }}
+                      >
+                        <Icon size={14} strokeWidth={2.2} />
+                        <span>{label}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -939,9 +972,9 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                 <div>
                   <div className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.96rem' }}>
                     <ShieldCheck size={17} strokeWidth={2.2} color="var(--accent-green)" />
-                    <span>Privacy Policy</span>
+                    <span>{t('privacyPolicy')}</span>
                   </div>
-                  <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 500, marginTop: '2px' }}>How we protect your data & photos</div>
+                  <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 500, marginTop: '2px' }}>{t('privacyDesc')}</div>
                 </div>
                 <ArrowIcon size={15} color="var(--text-muted)" />
               </button>
@@ -950,9 +983,9 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                 <div>
                   <div className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.96rem' }}>
                     <FileText size={17} strokeWidth={2.2} color="var(--accent-blue)" />
-                    <span>Terms of Service</span>
+                    <span>{t('termsOfService')}</span>
                   </div>
-                  <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 500, marginTop: '2px' }}>Platform terms & VIP rules</div>
+                  <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 500, marginTop: '2px' }}>{t('termsDesc')}</div>
                 </div>
                 <ArrowIcon size={15} color="var(--text-muted)" />
               </button>
@@ -983,7 +1016,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
               }}
             >
               <Trash2 size={16} strokeWidth={2.2} />
-              <span>Delete Account Permanently</span>
+              <span>{t('deleteAccountPermanent')}</span>
             </button>
           </div>
         )}
@@ -1027,7 +1060,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
               <div>
                 <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>{t('addVehicleTitle')}</div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                  Save a new car to your VIP fleet
+                  {t('saveCarFleetDesc')}
                 </div>
               </div>
             </button>
@@ -1041,7 +1074,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
               <div>
                 <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>{t('trackLiveTicket')}</div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                  Check live status or enter a paper ticket ID
+                  {t('checkStatusDesc')}
                 </div>
               </div>
             </button>
@@ -1055,7 +1088,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
               <div>
                 <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>{t('visitHistory')}</div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                  {pastTickets.length} past valet receipts & tips
+                  {t('pastReceiptsDesc', { count: pastTickets.length })}
                 </div>
               </div>
             </button>
@@ -1083,7 +1116,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
           <div className="quick-sheet-backdrop" onClick={() => setDirectionsVenue(null)}>
             <div className="quick-sheet-card animate-slide-up" onClick={(e) => e.stopPropagation()}>
               <div style={{ padding: '6px 8px 4px 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong style={{ fontSize: '1rem', fontWeight: 900 }}>Navigate to {directionsVenue.name}</strong>
+                <strong style={{ fontSize: '1rem', fontWeight: 900 }}>{t('navigateTo', { name: directionsVenue.name })}</strong>
                 <button type="button" onClick={() => setDirectionsVenue(null)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}>
                   <X size={20} strokeWidth={2.4} />
                 </button>
@@ -1101,8 +1134,8 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                   <Navigation size={20} strokeWidth={2.2} />
                 </span>
                 <div>
-                  <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>Open in Waze</div>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 500 }}>Live traffic & turn-by-turn navigation</div>
+                  <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>{t('openInWaze')}</div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 500 }}>{t('wazeDesc')}</div>
                 </div>
               </a>
 
@@ -1114,10 +1147,12 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                 className="quick-sheet-action"
                 style={{ textDecoration: 'none' }}
               >
-                <span className="quick-sheet-icon"></span>
+                <span className="quick-sheet-icon">
+                  <Map size={20} strokeWidth={2.2} />
+                </span>
                 <div>
-                  <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>Open in Google Maps</div>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 500 }}>Route & arrival time</div>
+                  <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>{t('openInGoogleMaps')}</div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 500 }}>{t('googleMapsDesc')}</div>
                 </div>
               </a>
             </div>
@@ -1131,7 +1166,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
               <h3 className="inline-icon-row" style={{ margin: 0, fontSize: '1.25rem', fontWeight: 900 }}>
                 <Bell size={20} strokeWidth={2.2} color="var(--accent-green)" />
-                <span>Notifications</span>
+                <span>{t('notifications')}</span>
               </h3>
               <button type="button" onClick={() => setShowNotifModal(false)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}>
                 <X size={20} strokeWidth={2.4} />
@@ -1139,7 +1174,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
             </div>
             {notifHistory.length === 0 ? (
               <p style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '24px 0', margin: 0, fontWeight: 500 }}>
-                No new alerts yet. Live parking, car wash, and retrieval updates will appear here.
+                {t('noNewAlerts')}
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '55vh', overflowY: 'auto' }}>
@@ -1162,8 +1197,8 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
 
       <CustomConfirmWidget
         isOpen={Boolean(carToDelete)}
-        title="Remove Vehicle?"
-        message={`Are you sure you want to remove ${carToDelete?.make || ''} ${carToDelete?.model || ''} (${carToDelete?.licensePlate || ''}) from your garage?`}
+        title={t('removeVehicleTitle')}
+        message={t('removeVehicleMsg', { car: `${carToDelete?.make || ''} ${carToDelete?.model || ''} (${carToDelete?.licensePlate || ''})`.trim() })}
         confirmText={t('remove')}
         isDanger={true}
         onConfirm={async () => {
@@ -1175,9 +1210,9 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
 
       <CustomConfirmWidget
         isOpen={showCancelVipModal}
-        title="Cancel VIP Membership?"
-        message="You will lose #1 Priority Retrieval, Cabin Pre-Conditioning, and 50% off luxury car washes. You can re-subscribe anytime."
-        confirmText="Cancel Membership"
+        title={t('cancelVipTitle')}
+        message={t('cancelVipMsg')}
+        confirmText={t('cancelMembership')}
         isDanger={true}
         onConfirm={handleCancelVip}
         onCancel={() => setShowCancelVipModal(false)}
@@ -1204,7 +1239,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
           <div className="vibrant-card animate-scale-in">
             <span className="inline-icon-row" style={{ background: '#fef3c7', color: '#b45309', padding: '6px 14px', borderRadius: '999px', fontWeight: 800, fontSize: '0.8rem', textTransform: 'uppercase' }}>
               <Crown size={14} strokeWidth={2.4} />
-              <span>Sky Black Card</span>
+              <span>{BRAND_CONFIG.vipPlanName}</span>
             </span>
             <h3 style={{ fontSize: '1.6rem', fontWeight: 900, margin: '12px 0 8px 0' }}>{t('vipMembership')}</h3>
             <p style={{ color: 'var(--text-muted)', marginBottom: '20px', fontWeight: 500 }}>
@@ -1318,15 +1353,15 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
           <div className="vibrant-card animate-scale-in" style={{ maxWidth: '420px', textAlign: isRtl ? 'right' : 'left' }} onClick={(e) => e.stopPropagation()}>
             <h3 className="inline-icon-row" style={{ margin: '0 0 8px 0', fontSize: '1.35rem', fontWeight: 900, color: 'var(--danger-red)' }}>
               <AlertTriangle size={20} strokeWidth={2.4} />
-              <span>Delete Account?</span>
+              <span>{t('deleteAccountTitle')}</span>
             </h3>
             <p style={{ margin: '0 0 16px 0', fontSize: '0.9rem', color: 'var(--text-muted)', lineHeight: 1.5, fontWeight: 500 }}>
-              This permanently removes your Sky Valet profile, saved vehicles, and VIP Express Pass. This action cannot be undone.
+              {t('deleteAccountWarn', { appName: BRAND_CONFIG.appName })}
             </p>
 
             {activeParkedTickets.length > 0 ? (
               <div style={{ background: '#fef2f2', color: 'var(--danger-red)', padding: '12px', borderRadius: '10px', fontSize: '0.86rem', fontWeight: 700, marginBottom: '16px', border: '1px solid #fecaca' }}>
-                You currently have an active parked vehicle. Please retrieve your car before deleting your account.
+                {t('deleteActiveCarErr')}
               </div>
             ) : (
               <form onSubmit={handlePermanentDeleteAccount}>
@@ -1338,7 +1373,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                 <input
                   type="password"
                   required
-                  placeholder="Confirm your password to delete"
+                  placeholder={t('confirmPasswordDelete')}
                   className="vibrant-input"
                   style={{ marginBottom: '16px' }}
                   value={deletePassword}
@@ -1347,10 +1382,10 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                 />
                 <div style={{ display: 'flex', gap: '10px' }}>
                   <button type="submit" disabled={deletingAccount} className="btn-action" style={{ flex: 2 }}>
-                    {deletingAccount ? 'Deleting...' : 'Delete Permanently'}
+                    {deletingAccount ? t('deleting') : t('deletePermanently')}
                   </button>
                   <button type="button" disabled={deletingAccount} onClick={() => setShowDeleteAccountModal(false)} className="btn-outline" style={{ flex: 1 }}>
-                    Cancel
+                    {t('cancel')}
                   </button>
                 </div>
               </form>
@@ -1358,7 +1393,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
 
             {activeParkedTickets.length > 0 && (
               <button type="button" onClick={() => setShowDeleteAccountModal(false)} className="btn-outline" style={{ width: '100%' }}>
-                Close
+                {t('close')}
               </button>
             )}
           </div>

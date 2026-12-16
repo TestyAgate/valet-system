@@ -1,4 +1,5 @@
 import { Check, X, ShieldCheck, ShieldAlert } from 'lucide-react';
+import { useLanguage } from '../../context/LanguageContext';
 
 const COMMON_WEAK_PATTERNS = [
   '123456', '12345678', '123456789', 'password', 'qwerty',
@@ -18,6 +19,7 @@ export function evaluatePasswordStrength(password = '') {
   if (!pw) {
     return {
       score: 0,
+      labelKey: '',
       label: '',
       color: '#64748b',
       percent: 0,
@@ -35,6 +37,7 @@ export function evaluatePasswordStrength(password = '') {
   if (isCommonBreached || !hasMinLength) {
     return {
       score: 1,
+      labelKey: isCommonBreached ? 'pwWeakBreached' : 'pwWeak',
       label: isCommonBreached ? 'Weak (Common / Breached)' : 'Weak',
       color: '#ef4444',
       percent: 25,
@@ -46,6 +49,7 @@ export function evaluatePasswordStrength(password = '') {
   if (points <= 2) {
     return {
       score: 2,
+      labelKey: 'pwFair',
       label: 'Fair',
       color: '#f59e0b',
       percent: 50,
@@ -57,6 +61,7 @@ export function evaluatePasswordStrength(password = '') {
   if (points === 3) {
     return {
       score: 3,
+      labelKey: 'pwGood',
       label: 'Good',
       color: '#0ea5e9',
       percent: 75,
@@ -67,6 +72,7 @@ export function evaluatePasswordStrength(password = '') {
 
   return {
     score: 4,
+    labelKey: 'pwStrong',
     label: 'Strong',
     color: '#10b981',
     percent: 100,
@@ -76,15 +82,16 @@ export function evaluatePasswordStrength(password = '') {
 }
 
 export default function PasswordStrengthMeter({ password }) {
+  const { t, isRtl } = useLanguage();
   if (!password) return null;
 
-  const { label, color, percent, isAcceptable, checks } = evaluatePasswordStrength(password);
+  const { labelKey, color, percent, isAcceptable, checks } = evaluatePasswordStrength(password);
 
   const items = [
-    { ok: checks.hasMinLength, text: '8+ chars' },
-    { ok: checks.hasUpperAndLower, text: 'A-Z & a-z' },
-    { ok: checks.hasNumber, text: 'Number' },
-    { ok: checks.hasSymbol, text: 'Symbol (Strong)' }
+    { ok: checks.hasMinLength, text: t('pw8Chars') },
+    { ok: checks.hasUpperAndLower, text: t('pwUpperLower') },
+    { ok: checks.hasNumber, text: t('pwNumber') },
+    { ok: checks.hasSymbol, text: t('pwSymbol') }
   ];
 
   return (
@@ -96,20 +103,19 @@ export default function PasswordStrengthMeter({ password }) {
         borderRadius: '12px',
         background: 'var(--bg-color)',
         border: '1px solid var(--card-border)',
-        textAlign: 'left'
+        textAlign: isRtl ? 'right' : 'left'
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '7px' }}>
         <span className="inline-icon-row" style={{ fontSize: '0.76rem', fontWeight: 800, color }}>
           {isAcceptable ? <ShieldCheck size={14} strokeWidth={2.4} /> : <ShieldAlert size={14} strokeWidth={2.4} />}
-          <span>Password Strength: {label}</span>
+          <span>{t('pwStrength')}: {t(labelKey)}</span>
         </span>
         <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)' }}>
           {percent}%
         </span>
       </div>
 
-      {/* Smooth Weak → Strong bar */}
       <div style={{ height: '6px', width: '100%', background: 'var(--card-border)', borderRadius: '999px', overflow: 'hidden', marginBottom: '8px' }}>
         <div
           style={{

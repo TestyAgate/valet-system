@@ -32,7 +32,7 @@ export const DEFAULT_VENUE_SETTINGS = {
   tier: 2,
   carWashEnabled: true,
   carWashPrice: 25,
-  returnLocations: ["Main Entrance", "Sky Address View", "Nearby Restaurant"]
+  returnLocations: ["Main Entrance", "VIP Lobby", "Nearby Restaurant"]
 };
 
 export const getZonePrefix = (zoneName) => {

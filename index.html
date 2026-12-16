@@ -1,35 +1,72 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link
-  href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap"
-  rel="stylesheet"
-/>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
     <title>Tapbring — Tap to Request. Valets Bring.</title>
-    
-    <!-- General Android TWA / PWA Support -->
-    <link rel="manifest" href="/manifest.json">
 
-    <!-- Adaptive Mobile Browser Bar & Splash Status Color -->
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-<meta name="theme-color" content="#080d1a" media="(prefers-color-scheme: dark)" />
-    
-    <!-- Adaptive Browser Tab Favicon (switches automatically with system Dark/Light mode) -->
-<link rel="icon" type="image/png" href="/icon-light.png" media="(prefers-color-scheme: light)" />
-<link rel="icon" type="image/png" href="/icon-dark.png" media="(prefers-color-scheme: dark)" />
+    <!-- Poppins font for Tapbring wordmark & opening splash -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- General Android TWA / PWA Support -->
+    <link rel="manifest" href="/manifest.json" />
+
+    <!-- Status Bar Color (updated pre-paint below & live by ThemeContext) -->
+    <meta name="theme-color" data-dynamic="true" content="#f4f7f6" />
+
+    <!-- Adaptive Browser Tab Favicon (switches automatically with OS Dark/Light mode) -->
+    <link rel="icon" type="image/png" href="/icon-light.png" media="(prefers-color-scheme: light)" />
+    <link rel="icon" type="image/png" href="/icon-dark.png" media="(prefers-color-scheme: dark)" />
 
     <!-- Dedicated iPhone / iPad iOS Support -->
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="Sky Valet">
-    <link rel="apple-touch-icon" href="/icon-192.png">
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Tapbring" />
+    <link rel="apple-touch-icon" href="/icon-dark.png" />
 
-    <!-- iOS Home Screen Web App Icon (Native iOS 18+ Dark/Light Home Screen switching comes via Capacitor) -->
-<link rel="apple-touch-icon" href="/icon-dark.png" />
+    <!-- Pre-paint theme sync: Web stays Light; App Mode follows System / saved choice with zero flash -->
+    <script>
+      (function () {
+        try {
+          var params = new URLSearchParams(window.location.search);
+          var modeParam = params.get('mode');
+          var isAppMode =
+            modeParam === 'app' ||
+            (modeParam !== 'web' &&
+              (window.matchMedia('(display-mode: standalone)').matches ||
+                window.navigator.standalone === true));
+
+          var resolved = 'light';
+          if (isAppMode) {
+            var saved = localStorage.getItem('tapbring_theme_mode');
+            var prefersDark =
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches;
+            resolved =
+              saved === 'dark' || saved === 'light'
+                ? saved
+                : prefersDark
+                ? 'dark'
+                : 'light';
+          }
+
+          document.documentElement.setAttribute('data-theme', resolved);
+          document.documentElement.style.colorScheme = resolved;
+          var meta = document.querySelector('meta[name="theme-color"][data-dynamic="true"]');
+          if (meta) {
+            meta.setAttribute('content', resolved === 'dark' ? '#080d1a' : '#f4f7f6');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

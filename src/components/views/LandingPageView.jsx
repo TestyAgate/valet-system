@@ -3,6 +3,7 @@ import { Sparkles, Car } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import LanguageSwitcher from '../common/LanguageSwitcher';
 import LegalModal from '../modals/LegalModal';
+import { BRAND_CONFIG } from '../../config/brandConfig';
 
 export default function LandingPageView({ onNavigateAuth, onOpenTicket }) {
   const { t, isRtl } = useLanguage();
@@ -24,8 +25,8 @@ export default function LandingPageView({ onNavigateAuth, onOpenTicket }) {
       <nav className="landing-nav">
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <img
-            src="/icon-192.png"
-            alt="Sky Valet Logo"
+            src={BRAND_CONFIG.iconDark}
+            alt={BRAND_CONFIG.appName}
             style={{
               width: '42px',
               height: '42px',
@@ -36,7 +37,7 @@ export default function LandingPageView({ onNavigateAuth, onOpenTicket }) {
             }}
           />
           <div>
-            <span style={{ fontWeight: 900, fontSize: '1.25rem', letterSpacing: '-0.5px', color: 'var(--text-main)', display: 'block', lineHeight: 1.1 }}>SKY VALET</span>
+            <span style={{ fontWeight: 900, fontSize: '1.25rem', letterSpacing: '-0.5px', color: 'var(--text-main)', display: 'block', lineHeight: 1.1 }}>{BRAND_CONFIG.appName.toUpperCase()}</span>
             <span style={{ display: 'block', fontSize: '0.65rem', fontWeight: 700, color: 'var(--accent-green)', letterSpacing: '1.2px', textTransform: 'uppercase' }}>{t('brandSubtitle')}</span>
           </div>
         </div>
@@ -149,7 +150,7 @@ export default function LandingPageView({ onNavigateAuth, onOpenTicket }) {
       </section>
       <footer style={{ borderTop: '1px solid var(--card-border)', padding: '24px', marginTop: 'auto' }}>
         <div style={{ maxWidth: '1300px', margin: '0 auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-          <span>© {new Date().getFullYear()} Sky Valet. All rights reserved.</span>
+          <span>© {new Date().getFullYear()} {BRAND_CONFIG.appName}. All rights reserved.</span>
           <div style={{ display: 'flex', gap: '20px' }}>
             <button type="button" onClick={() => setLegalModalType('privacy')} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontWeight: 700, cursor: 'pointer', padding: 0, fontFamily: 'var(--font-ui)' }}>Privacy Policy</button>
             <button type="button" onClick={() => setLegalModalType('terms')} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontWeight: 700, cursor: 'pointer', padding: 0, fontFamily: 'var(--font-ui)' }}>Terms of Service</button>

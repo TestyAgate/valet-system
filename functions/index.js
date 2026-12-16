@@ -1,0 +1,280 @@
+const { onValueWritten } = require("firebase-functions/v2/database");
+const admin = require("firebase-admin");
+
+admin.initializeApp();
+const db = admin.database();
+const messaging = admin.messaging();
+
+const APP_BASE_URL = "https://tapbring.com";
+
+function extractTokensFromMap(tokenMap, basePath) {
+  if (!tokenMap || typeof tokenMap !== "object") return [];
+  return Object.entries(tokenMap)
+    .filter(([, entry]) => entry && typeof entry.token === "string" && entry.token.length > 20)
+    .map(([key, entry]) => ({
+      token: entry.token,
+      dbPath: `${basePath}/${key}`
+    }));
+}
+
+async function sendToTargets(targets, { title, body, link, tag }) {
+  // Deduplicate by token string
+  const uniqueMap = new Map();
+  targets.forEach((t) => {
+    if (!uniqueMap.has(t.token)) uniqueMap.set(t.token, t);
+  });
+  const list = Array.from(uniqueMap.values());
+  if (list.length === 0) return;
+
+  const response = await messaging.sendEachForMulticast({
+    tokens: list.map((t) => t.token),
+    notification: { title, body },
+    data: { title, body, link, tag: tag || "tapbring-alert" },
+    webpush: {
+      headers: { Urgency: "high" },
+      notification: {
+        title,
+        body,
+        icon: `${APP_BASE_URL}/icon-192.png`,
+        badge: `${APP_BASE_URL}/icon-192.png`,
+        vibrate: [120, 60, 120],
+        tag: tag || "tapbring-alert",
+        renotify: true
+      },
+      fcmOptions: { link }
+    },
+    android: {
+      priority: "high",
+      notification: { sound: "default", channelId: "tapbring_alerts" }
+    },
+    apns: {
+      headers: { "apns-priority": "10" },
+      payload: { aps: { sound: "default" } }
+    }
+  });
+
+  // Auto-prune expired/uninstalled device tokens
+  const cleanupPromises = [];
+  response.responses.forEach((res, idx) => {
+    if (!res.success) {
+      const code = res.error?.code || "";
+      if (
+        code === "messaging/registration-token-not-registered" ||
+        code === "messaging/invalid-registration-token"
+      ) {
+        cleanupPromises.push(db.ref(list[idx].dbPath).remove().catch(() => {}));
+      }
+    }
+  });
+  if (cleanupPromises.length > 0) {
+    await Promise.all(cleanupPromises);
+  }
+}
+
+async function getCustomerTargets(ticketId, ticket, usersObj) {
+  const targets = [
+    ...extractTokensFromMap(ticket.guestFcmTokens, `tickets/${ticketId}/guestFcmTokens`)
+  ];
+
+  const matchedUids = new Set();
+  if (ticket.customerId && usersObj[ticket.customerId]) {
+    matchedUids.add(ticket.customerId);
+  }
+
+  const plate = (ticket.vehicle?.licensePlate || "").trim().toUpperCase();
+  if (plate) {
+    Object.entries(usersObj).forEach(([uid, u]) => {
+      if (!u || !u.garage) return;
+      const hasPlate = Object.values(u.garage).some(
+        (car) => (car.licensePlate || "").trim().toUpperCase() === plate
+      );
+      if (hasPlate) matchedUids.add(uid);
+    });
+  }
+
+  matchedUids.forEach((uid) => {
+    targets.push(...extractTokensFromMap(usersObj[uid]?.fcmTokens, `users/${uid}/fcmTokens`));
+  });
+  return targets;
+}
+
+function getStaffTargets(venueId, roles, usersObj) {
+  const targets = [];
+  Object.entries(usersObj).forEach(([uid, u]) => {
+    if (!u || u.venueId !== venueId) return;
+    if (roles.includes(u.role)) {
+      targets.push(...extractTokensFromMap(u.fcmTokens, `users/${uid}/fcmTokens`));
+    }
+  });
+  return targets;
+}
+
+exports.onTicketPushNotify = onValueWritten(
+  {
+    ref: "/tickets/{ticketId}",
+    instance: "valet-system-ef398-default-rtdb",
+    region: "europe-west1"
+  },
+  async (event) => {
+    const before = event.data.before.val() || null;
+    const after = event.data.after.val() || null;
+    if (!after) return; // Deleted ticket
+
+    const ticketId = event.params.ticketId;
+    const carLabel = `${after.vehicle?.make || "Vehicle"} ${after.vehicle?.model || ""} (${after.vehicle?.licensePlate || ""})`.replace(/\s+/g, " ").trim();
+    const ticketLink = `${APP_BASE_URL}/?ticket=${ticketId}`;
+    const staffLink = `${APP_BASE_URL}/?mode=app`;
+
+    const customerMessages = [];
+    const valetMessages = [];
+    const washMessages = [];
+
+    const prevStatus = before?.status || null;
+    const nextStatus = after.status || null;
+
+    // 1. Vehicle Parked (new ticket or draft completed)
+    if (nextStatus === "parked" && prevStatus !== "parked") {
+      customerMessages.push({
+        title: "Vehicle Safely Parked",
+        body: `${carLabel} is secured in Spot ${after.parkingSpot || "-"}.`,
+        tag: `parked-${ticketId}`
+      });
+    }
+
+    // 2. Vehicle Status Transitions
+    if (before && nextStatus !== prevStatus) {
+      if (nextStatus === "requested") {
+        const vipTag = after.isVipMember ? "VIP PRIORITY #1 • " : "";
+        const hookText = after.keyHook ? ` • Hook #${after.keyHook}` : "";
+        const climateText =
+          after.cabinClimate === "cool"
+            ? " • AC Cool"
+            : after.cabinClimate === "warm"
+            ? " • Heat Warm"
+            : "";
+
+        valetMessages.push({
+          title: `${vipTag}Vehicle Retrieval Requested`,
+          body: `Bring ${carLabel} from Spot ${after.parkingSpot || "-"}${hookText}${climateText} to ${after.returnLocation || "Main Entrance"}.`,
+          tag: `req-${ticketId}`
+        });
+      } else if (nextStatus === "incoming") {
+        customerMessages.push({
+          title: "Car On The Way",
+          body: `Your valet is bringing ${carLabel} to ${after.returnLocation || "the entrance"}.`,
+          tag: `inc-${ticketId}`
+        });
+      } else if (nextStatus === "ready") {
+        customerMessages.push({
+          title: "Car Ready at Door",
+          body: `${carLabel} is waiting at ${after.returnLocation || "the entrance"}. Share your 4-digit PIN to collect keys.`,
+          tag: `ready-${ticketId}`
+        });
+      } else if (nextStatus === "retrieved") {
+        customerMessages.push({
+          title: "Vehicle Delivered",
+          body: `Thank you for using Tapbring! You can leave a gratuity for your valet anytime.`,
+          tag: `done-${ticketId}`
+        });
+      }
+    }
+
+    // 3. Car Wash Pipeline
+    if (before && after.washStatus !== before.washStatus) {
+      if (after.washStatus === "queued") {
+        washMessages.push({
+          title: "New Car Wash Ordered",
+          body: `${carLabel} in Spot ${after.parkingSpot || "-"}${after.keyHook ? ` (Hook #${after.keyHook})` : ""} is queued for washing.`,
+          tag: `wash-q-${ticketId}`
+        });
+      } else if (after.washStatus === "washing") {
+        customerMessages.push({
+          title: "Washing In Progress",
+          body: `The detail team has started washing your ${carLabel}.`,
+          tag: `wash-w-${ticketId}`
+        });
+      } else if (after.washStatus === "completed") {
+        customerMessages.push({
+          title: "Car Wash Complete",
+          body: `Your ${carLabel} is spotless and ready.`,
+          tag: `wash-c-${ticketId}`
+        });
+      }
+    }
+
+    // 4. EV Charging Pipeline
+    if (before && after.evStatus !== before.evStatus) {
+      if (after.evStatus === "queued") {
+        valetMessages.push({
+          title: "EV Charging Ordered",
+          body: `${carLabel} in Spot ${after.parkingSpot || "-"} requested an EV top-up.`,
+          tag: `ev-q-${ticketId}`
+        });
+      } else if (after.evStatus === "charging") {
+        customerMessages.push({
+          title: "EV Charging Started",
+          body: `Your ${carLabel} is plugged in and charging.`,
+          tag: `ev-c-${ticketId}`
+        });
+      } else if (after.evStatus === "completed") {
+        customerMessages.push({
+          title: "EV Charge Complete",
+          body: `Your ${carLabel} has finished charging.`,
+          tag: `ev-d-${ticketId}`
+        });
+      }
+    }
+
+    // 5. Restaurant Bill-Sync Pre-Stage
+    if (before && after.billSyncStatus === "prestage_requested" && before.billSyncStatus !== "prestage_requested") {
+      const tableText = after.tableNumber ? ` (Table ${after.tableNumber})` : "";
+      const hookText = after.keyHook ? ` • Hook #${after.keyHook}` : "";
+      valetMessages.push({
+        title: "Check Requested — Pre-Stage Car",
+        body: `${carLabel}${tableText} in Spot ${after.parkingSpot || "-"}${hookText} is paying the bill. Pull forward!`,
+        tag: `bill-${ticketId}`
+      });
+    }
+
+    // 6. Gratuity Logged
+    if (before && !before.tippedAmount && after.tippedAmount) {
+      valetMessages.push({
+        title: "Valet Tip Received",
+        body: `Guest left a tip for ${carLabel}. Added to today's manager payout.`,
+        tag: `tip-${ticketId}`
+      });
+    }
+
+    if (customerMessages.length === 0 && valetMessages.length === 0 && washMessages.length === 0) {
+      return;
+    }
+
+    const usersSnap = await db.ref("users").once("value");
+    const usersObj = usersSnap.val() || {};
+
+    const tasks = [];
+
+    if (customerMessages.length > 0) {
+      const customerTargets = await getCustomerTargets(ticketId, after, usersObj);
+      customerMessages.forEach((msg) => {
+        tasks.push(sendToTargets(customerTargets, { ...msg, link: ticketLink }));
+      });
+    }
+
+    if (valetMessages.length > 0 && after.venueId) {
+      const valetTargets = getStaffTargets(after.venueId, ["valet_runner", "master_admin"], usersObj);
+      valetMessages.forEach((msg) => {
+        tasks.push(sendToTargets(valetTargets, { ...msg, link: staffLink }));
+      });
+    }
+
+    if (washMessages.length > 0 && after.venueId) {
+      const washTargets = getStaffTargets(after.venueId, ["wash_team"], usersObj);
+      washMessages.forEach((msg) => {
+        tasks.push(sendToTargets(washTargets, { ...msg, link: staffLink }));
+      });
+    }
+
+    await Promise.all(tasks);
+  }
+);

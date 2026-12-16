@@ -1,6 +1,8 @@
 import { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { LANGUAGES, TRANSLATIONS } from '../i18n/translations';
 import { EXTRA_TRANSLATIONS } from '../i18n/extraTranslations';
+import { NEW_FEATURE_TRANSLATIONS } from '../i18n/newFeatureTranslations';
+import { STAFF_TRANSLATIONS } from '../i18n/staffTranslations';
 
 const LanguageContext = createContext(null);
 
@@ -40,11 +42,16 @@ export function LanguageProvider({ children }) {
     let text =
       (TRANSLATIONS[lang] && TRANSLATIONS[lang][key]) ||
       (EXTRA_TRANSLATIONS[lang] && EXTRA_TRANSLATIONS[lang][key]) ||
+      (NEW_FEATURE_TRANSLATIONS[lang] && NEW_FEATURE_TRANSLATIONS[lang][key]) ||
+      (STAFF_TRANSLATIONS[lang] && STAFF_TRANSLATIONS[lang][key]) ||
       TRANSLATIONS.en[key] ||
       EXTRA_TRANSLATIONS.en[key] ||
+      NEW_FEATURE_TRANSLATIONS.en[key] ||
+      (STAFF_TRANSLATIONS.en && STAFF_TRANSLATIONS.en[key]) ||
       key;
+
     Object.keys(vars).forEach((varKey) => {
-      text = text.replace(`{${varKey}}`, vars[varKey]);
+      text = text.split(`{${varKey}}`).join(vars[varKey]);
     });
     return text;
   };

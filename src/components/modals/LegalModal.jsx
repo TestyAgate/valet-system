@@ -1,4 +1,5 @@
 import { ShieldCheck, FileText, X } from 'lucide-react';
+import { BRAND_CONFIG } from '../../config/brandConfig';
 
 export default function LegalModal({ type, onClose }) {
   if (!type) return null;
@@ -32,14 +33,14 @@ export default function LegalModal({ type, onClose }) {
 
         <div style={{ overflowY: 'auto', paddingRight: '4px', fontSize: '0.9rem', lineHeight: 1.65, color: 'var(--text-main)' }}>
           <p style={{ margin: '0 0 12px 0', fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-            Last Updated: December 2026 • Sky Valet
+            Last Updated: December 2026 • {BRAND_CONFIG.appName}
           </p>
 
           {isPrivacy ? (
             <>
               <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>1. Information We Collect</h4>
               <p style={{ margin: '0 0 10px 0', color: 'var(--text-muted)' }}>
-                To provide digital valet check-in, retrieval, and optional add-on services, Sky Valet collects your name, email address, mobile number, saved vehicle details (make, model, color, license plate), and valet session timestamps.
+                To provide digital valet check-in, retrieval, and optional add-on services, {BRAND_CONFIG.appName} collects your name, email address, mobile number, saved vehicle details (make, model, color, license plate), and valet session timestamps.
               </p>
 
               <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>2. Arrival Inspection Photos (14-Day Auto-Purge)</h4>
@@ -59,14 +60,14 @@ export default function LegalModal({ type, onClose }) {
 
               <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>5. Account & Data Deletion</h4>
               <p style={{ margin: '0 0 10px 0', color: 'var(--text-muted)' }}>
-                You may permanently delete your account and saved vehicle garage at any time directly inside the app via <strong>Account → Delete Account</strong> (once no vehicle is actively parked). For additional support, contact <strong>support@skyvalet.app</strong>.
+                You may permanently delete your account and saved vehicle garage at any time directly inside the app via <strong>Account → Delete Account</strong> (once no vehicle is actively parked). For additional support, contact <strong>{BRAND_CONFIG.supportEmail}</strong>.
               </p>
             </>
           ) : (
             <>
               <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>1. Platform Role</h4>
               <p style={{ margin: '0 0 10px 0', color: 'var(--text-muted)' }}>
-                Sky Valet provides digital ticketing, queue management, and communication software connecting guests with independent partner hotels, restaurants, and valet operators. Physical custody and operation of vehicles remain the responsibility of the partner venue.
+                {BRAND_CONFIG.appName} provides digital ticketing, queue management, and communication software connecting guests with independent partner hotels, restaurants, and valet operators. Physical custody and operation of vehicles remain the responsibility of the partner venue.
               </p>
 
               <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>2. Accurate Vehicle Info & Handover PIN</h4>
@@ -79,9 +80,9 @@ export default function LegalModal({ type, onClose }) {
                 Car Wash and EV Charging services are offered subject to bay availability at Tier 2 partner venues. Service prices are displayed clearly prior to checkout. Digital gratuities are settled through the venue manager.
               </p>
 
-              <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>4. Sky Black Card Membership</h4>
+              <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>4. {BRAND_CONFIG.vipPlanName} Membership</h4>
               <p style={{ margin: '0 0 10px 0', color: 'var(--text-muted)' }}>
-                Sky Black Card ($49/month) unlocks #1 Priority Retrieval, Cabin Pre-Conditioning, and 50% off eligible car washes at participating venues. Subscriptions may be canceled prior to the next renewal cycle.
+                {BRAND_CONFIG.vipPlanName} ($49/month) unlocks #1 Priority Retrieval, Cabin Pre-Conditioning, and 50% off eligible car washes at participating venues. Subscriptions may be canceled prior to the next renewal cycle.
               </p>
 
               <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>5. Account Termination</h4>

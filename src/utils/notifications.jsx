@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { BRAND_CONFIG } from '../config/brandConfig';
 
 function playNotificationChime() {
   try {
@@ -147,7 +148,7 @@ export function LiveNotificationToast() {
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
           <img
             src="/icon-192.png"
-            alt="Sky Valet"
+            alt={BRAND_CONFIG.appName}
             style={{
               width: '40px',
               height: '40px',
@@ -160,7 +161,7 @@ export function LiveNotificationToast() {
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '2px' }}>
               <span style={{ fontSize: '0.68rem', fontWeight: 800, letterSpacing: '0.9px', color: '#34d399', textTransform: 'uppercase' }}>
-                SKY VALET
+                {BRAND_CONFIG.appName.toUpperCase()}
               </span>
               <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#94a3b8' }}>
                 now

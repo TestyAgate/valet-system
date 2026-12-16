@@ -1,19 +1,22 @@
 import { useState, useRef } from 'react';
 import { Car, Sparkles, Zap, Ticket, ArrowLeft, ArrowRight } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
+import { useTheme } from '../../context/ThemeContext';
+import { BRAND_CONFIG } from '../../config/brandConfig';
 import LanguageSwitcher from '../common/LanguageSwitcher';
 
 export default function AppWelcomeView({ onNavigateAuth, onOpenTicket }) {
   const { t, isRtl } = useLanguage();
+  const { isDark } = useTheme();
   const [slideIndex, setSlideIndex] = useState(0);
   const [showTicketModal, setShowTicketModal] = useState(false);
   const [ticketCode, setTicketCode] = useState('');
   const touchStartX = useRef(0);
 
   const slides = [
-    { badge: t('slide1Badge'), icon: <Car size={36} strokeWidth={1.8} color="#34d399" />, title: t('slide1Title'), desc: t('slide1Desc') },
-    { badge: t('slide2Badge'), icon: <Sparkles size={36} strokeWidth={1.8} color="#38bdf8" />, title: t('slide2Title'), desc: t('slide2Desc') },
-    { badge: t('slide3Badge'), icon: <Zap size={36} strokeWidth={1.8} color="#fbbf24" />, title: t('slide3Title'), desc: t('slide3Desc') }
+    { badge: t('slide1Badge'), icon: <Car size={36} strokeWidth={1.8} color={isDark ? '#34d399' : '#10b981'} />, title: t('slide1Title'), desc: t('slide1Desc') },
+    { badge: t('slide2Badge'), icon: <Sparkles size={36} strokeWidth={1.8} color={isDark ? '#38bdf8' : '#0284c7'} />, title: t('slide2Title'), desc: t('slide2Desc') },
+    { badge: t('slide3Badge'), icon: <Zap size={36} strokeWidth={1.8} color={isDark ? '#fbbf24' : '#d97706'} />, title: t('slide3Title'), desc: t('slide3Desc') }
   ];
 
   const handleTouchStart = (e) => {
@@ -49,23 +52,48 @@ export default function AppWelcomeView({ onNavigateAuth, onOpenTicket }) {
       <div className="app-welcome-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <img
-            src="/icon-192.png"
-            alt="Sky Valet"
-            style={{ width: '38px', height: '38px', borderRadius: '10px', objectFit: 'cover' }}
+            src={isDark ? BRAND_CONFIG.iconDark : BRAND_CONFIG.iconLight}
+            alt={BRAND_CONFIG.appName}
+            style={{
+              width: '38px',
+              height: '38px',
+              borderRadius: '10px',
+              objectFit: 'cover',
+              boxShadow: isDark ? '0 4px 12px rgba(0,0,0,0.4)' : '0 4px 12px rgba(15,23,42,0.1)'
+            }}
           />
           <div>
-            <div style={{ fontWeight: 900, fontSize: '1.1rem', letterSpacing: '0.5px', color: '#fff', lineHeight: 1.1 }}>SKY VALET</div>
-            <div style={{ fontSize: '0.62rem', fontWeight: 700, color: '#34d399', letterSpacing: '1px' }}>{t('brandSubtitle')}</div>
+            <div
+              style={{
+                fontWeight: 900,
+                fontSize: '1.1rem',
+                letterSpacing: '0.5px',
+                color: isDark ? '#fff' : '#0f172a',
+                lineHeight: 1.1
+              }}
+            >
+              {BRAND_CONFIG.appName.toUpperCase()}
+            </div>
+            <div
+              style={{
+                fontSize: '0.62rem',
+                fontWeight: 700,
+                color: isDark ? '#34d399' : '#059669',
+                letterSpacing: '1px'
+              }}
+            >
+              {t('brandSubtitle')}
+            </div>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <LanguageSwitcher darkSurface={true} />
+          <LanguageSwitcher darkSurface={isDark} />
           <button
             onClick={() => setShowTicketModal(true)}
             className="app-welcome-pill-btn"
             style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
           >
-            <Ticket size={15} strokeWidth={2.2} color="#34d399" />
+            <Ticket size={15} strokeWidth={2.2} color={isDark ? '#34d399' : '#10b981'} />
             <span>{t('trackTicket')}</span>
           </button>
         </div>

@@ -18,6 +18,7 @@ import MasterAdminView from './components/views/MasterAdminView';
 import WashBayView from './components/views/WashBayView';
 import ValetDashboardView from './components/views/ValetDashboardView';
 import HostessView from './components/views/HostessView';
+import PushPermissionBanner from './components/common/PushPermissionBanner';
 
 function App() {
   const [isAppMode] = useState(() => detectAppMode());
@@ -186,6 +187,7 @@ function App() {
       )}
       <NetworkStatusBanner />
       <LiveNotificationToast />
+      <PushPermissionBanner uid={currentUid} ticketId={activeTicketOverlay} />
       {activeScreen}
     </>
   );

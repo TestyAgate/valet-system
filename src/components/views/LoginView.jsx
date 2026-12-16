@@ -42,7 +42,7 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
       }
       const strength = evaluatePasswordStrength(password);
       if (!strength.isAcceptable) {
-        setError('Please choose a stronger password: at least 8 characters with uppercase, lowercase, and a number (avoid common passwords like 123456).');
+        setError(t('errWeakPassword'));
         return;
       }
     }
@@ -100,7 +100,7 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
       }
     } catch (err) {
       if (err?.code === 'auth/email-already-in-use') {
-        setError('An account with this email already exists. Please sign in instead.');
+        setError(t('errEmailInUse'));
       } else {
         setError(t('errInvalidCreds'));
       }
@@ -224,13 +224,13 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
           </button>
           {mode === 'customer_register' && (
             <p style={{ margin: '14px 0 0 0', fontSize: '0.78rem', color: 'var(--text-muted)', textAlign: 'center', lineHeight: 1.5 }}>
-              By creating an account, you agree to our{' '}
+              {t('agreeTermsPrefix')}{' '}
               <button type="button" onClick={() => setLegalModalType('terms')} style={{ background: 'none', border: 'none', color: 'var(--accent-green)', fontWeight: 700, cursor: 'pointer', padding: 0, textDecoration: 'underline', fontFamily: 'var(--font-ui)' }}>
-                Terms of Service
+                {t('termsOfService')}
               </button>{' '}
-              and{' '}
+              {t('andWord')}{' '}
               <button type="button" onClick={() => setLegalModalType('privacy')} style={{ background: 'none', border: 'none', color: 'var(--accent-green)', fontWeight: 700, cursor: 'pointer', padding: 0, textDecoration: 'underline', fontFamily: 'var(--font-ui)' }}>
-                Privacy Policy
+                {t('privacyPolicy')}
               </button>.
             </p>
           )}
