@@ -127,7 +127,7 @@ export default function AppWelcomeView({ onNavigateAuth, onOpenTicket }) {
             <form onSubmit={handleTrackSubmit}>
               <input
                 type="text"
-                placeholder="e.g. ticket_173..."
+                placeholder="e.g. tk_..."
                 className="vibrant-input"
                 style={{ marginBottom: '16px' }}
                 value={ticketCode}
