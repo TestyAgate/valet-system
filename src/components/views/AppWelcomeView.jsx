@@ -2,8 +2,8 @@ import { useState, useRef } from 'react';
 import { Car, Sparkles, Zap, Ticket, ArrowLeft, ArrowRight } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useTheme } from '../../context/ThemeContext';
-import { BRAND_CONFIG } from '../../config/brandConfig';
 import LanguageSwitcher from '../common/LanguageSwitcher';
+import { TapbringWordmark } from '../common/TapbringMark';
 
 export default function AppWelcomeView({ onNavigateAuth, onOpenTicket }) {
   const { t, isRtl } = useLanguage();
@@ -50,40 +50,18 @@ export default function AppWelcomeView({ onNavigateAuth, onOpenTicket }) {
       <div className="app-welcome-glow" />
 
       <div className="app-welcome-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <img
-            src={isDark ? BRAND_CONFIG.iconDark : BRAND_CONFIG.iconLight}
-            alt={BRAND_CONFIG.appName}
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+          <TapbringWordmark size={30} dark={isDark} />
+          <div
             style={{
-              width: '38px',
-              height: '38px',
-              borderRadius: '10px',
-              objectFit: 'cover',
-              boxShadow: isDark ? '0 4px 12px rgba(0,0,0,0.4)' : '0 4px 12px rgba(15,23,42,0.1)'
+              fontSize: '0.62rem',
+              fontWeight: 700,
+              color: isDark ? '#34d399' : '#059669',
+              letterSpacing: '1px',
+              textTransform: 'uppercase'
             }}
-          />
-          <div>
-            <div
-              style={{
-                fontWeight: 900,
-                fontSize: '1.1rem',
-                letterSpacing: '0.5px',
-                color: isDark ? '#fff' : '#0f172a',
-                lineHeight: 1.1
-              }}
-            >
-              {BRAND_CONFIG.appName.toUpperCase()}
-            </div>
-            <div
-              style={{
-                fontSize: '0.62rem',
-                fontWeight: 700,
-                color: isDark ? '#34d399' : '#059669',
-                letterSpacing: '1px'
-              }}
-            >
-              {t('brandSubtitle')}
-            </div>
+          >
+            {t('brandSubtitle')}
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

@@ -1,10 +1,9 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { Bell, X } from "lucide-react";
 import {
   getPushPermissionState,
   enablePushNotifications,
-  syncExistingPushToken,
-  removeUserPushToken
+  syncExistingPushToken
 } from "../../utils/fcm";
 
 const DISMISS_KEY = "tapbring_push_prompt_dismissed";
@@ -12,16 +11,6 @@ const DISMISS_KEY = "tapbring_push_prompt_dismissed";
 export default function PushPermissionBanner({ uid, ticketId }) {
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
-  const prevUidRef = useRef(uid);
-
-  // Clean up old user's device token on sign-out
-  useEffect(() => {
-    const prevUid = prevUidRef.current;
-    if (prevUid && !uid) {
-      removeUserPushToken(prevUid);
-    }
-    prevUidRef.current = uid;
-  }, [uid]);
 
   // Sync automatically if already granted, or show prompt when logged in / viewing ticket
   // Replace the second useEffect with:
