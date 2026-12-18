@@ -1,7 +1,8 @@
+import { Capacitor } from "@capacitor/core";
 import { initializeApp } from "firebase/app";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
 import { getDatabase } from "firebase/database";
-import { getAuth } from "firebase/auth";
+import { getAuth, initializeAuth, indexedDBLocalPersistence } from "firebase/auth";
 
 export const firebaseConfig = {
   apiKey: "AIzaSyBPR7DRnmDBP0IKcA83xwN2-455XEreSuY",
@@ -21,8 +22,11 @@ export const RECAPTCHA_ENTERPRISE_SITE_KEY =
 
 export const app = initializeApp(firebaseConfig);
 
+const isNative = Capacitor.isNativePlatform();
+
+// Web uses reCAPTCHA Enterprise; native iOS/Android require native App Check (App Attest / Play Integrity)
 export const appCheck =
-  typeof window !== "undefined"
+  typeof window !== "undefined" && !isNative
     ? initializeAppCheck(app, {
         provider: new ReCaptchaEnterpriseProvider(RECAPTCHA_ENTERPRISE_SITE_KEY),
         isTokenAutoRefreshEnabled: true
@@ -30,4 +34,8 @@ export const appCheck =
     : null;
 
 export const db = getDatabase(app);
-export const auth = getAuth(app);
+
+// Prevents getAuth() from hanging onAuthStateChanged inside iOS WKWebView
+export const auth = isNative
+  ? initializeAuth(app, { persistence: indexedDBLocalPersistence })
+  : getAuth(app);
