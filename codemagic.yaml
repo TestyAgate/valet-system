@@ -25,6 +25,30 @@ workflows:
         script: |
           npm run build
           npx cap sync ios
+      - name: Restore & bundle GoogleService-Info.plist
+        script: |
+          node -e '
+            const b64 = process.env.GOOGLE_SERVICE_INFO_PLIST_B64;
+            if (!b64) { console.error("Missing GOOGLE_SERVICE_INFO_PLIST_B64"); process.exit(1); }
+            require("fs").writeFileSync("ios/App/App/GoogleService-Info.plist", Buffer.from(b64.trim(), "base64"));
+          '
+          ruby -e "require 'xcodeproj'" 2>/dev/null || gem install xcodeproj --no-document
+          ruby -e '
+            require "xcodeproj"
+            plist_path = "ios/App/App/GoogleService-Info.plist"
+            abort("Missing #{plist_path}") unless File.exist?(plist_path)
+            project = Xcodeproj::Project.open("ios/App/App.xcodeproj")
+            target = project.targets.find { |t| t.name == "App" } || project.targets.first
+            app_group = project.main_group.children.find { |g| g.isa == "PBXGroup" && g.display_name == "App" }
+            file_ref = if app_group
+              app_group.files.find { |f| f.path == "GoogleService-Info.plist" } || app_group.new_reference("GoogleService-Info.plist")
+            else
+              project.main_group.files.find { |f| f.path == "App/GoogleService-Info.plist" } || project.main_group.new_reference("App/GoogleService-Info.plist")
+            end
+            target.resources_build_phase.add_file_reference(file_ref, true)
+            project.save
+            puts "Bundled GoogleService-Info.plist into #{target.name}"
+          '    
       - name: Set up code signing settings on Xcode project
         script: |
           xcode-project use-profiles
@@ -38,6 +62,7 @@ workflows:
           xcode-project build-ipa \
             --project "$XCODE_PROJECT" \
             --scheme "$XCODE_SCHEME"
+            unzip -l build/ios/ipa/*.ipa | grep "GoogleService-Info.plist"
     artifacts:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
