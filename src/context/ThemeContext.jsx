@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { SplashScreen } from '@capacitor/splash-screen';
@@ -36,6 +36,7 @@ export function ThemeProvider({ children }) {
   const [themeMode, setThemeModeState] = useState(getInitialThemeMode);
   const [systemDark, setSystemDark] = useState(getSystemPrefersDark);
   const isAppMode = detectAppMode();
+  const splashHiddenRef = useRef(false);
 
   // Listen live to device Dark/Light system changes
   useEffect(() => {
@@ -75,7 +76,14 @@ export function ThemeProvider({ children }) {
       if (Capacitor.getPlatform() === 'android') {
         StatusBar.setBackgroundColor({ color: dark ? '#080d1a' : '#f4f7f6' }).catch(() => {});
       }
-      SplashScreen.hide().catch(() => {});
+      if (!splashHiddenRef.current) {
+  splashHiddenRef.current = true;
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      SplashScreen.hide({ fadeOutDuration: 250 }).catch(() => {});
+    });
+  });
+}
     }
     
   }, [effectiveTheme]);
