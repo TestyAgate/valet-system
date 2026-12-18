@@ -188,7 +188,7 @@ function App() {
       )}
       <NetworkStatusBanner />
       <LiveNotificationToast />
-      <PushPermissionBanner uid={currentUid} ticketId={activeTicketOverlay} />
+      <PushPermissionBanner uid={currentUid} ticketId={activeTicketOverlay} introDone={!showIntro} />
       {activeScreen}
     </>
   );

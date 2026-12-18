@@ -106,18 +106,23 @@ export async function getPushPermissionState() {
   return Notification.permission;
 }
 
-export async function enablePushNotifications({ uid, ticketId }) {
+export async function enablePushNotifications({ uid, ticketId } = {}) {
   if (isNative()) {
     try {
       const { receive } = await FirebaseMessaging.requestPermissions();
       if (receive !== "granted") return { status: receive };
 
-      const token = await fetchDeviceToken();
-      if (!token) return { status: "failed" };
-
-      await saveTokenToDb(token, { uid, ticketId });
-      await startForegroundPushListener();
-      return { status: "granted", token };
+      try {
+        const token = await fetchDeviceToken();
+        if (token && (uid || ticketId)) {
+          await saveTokenToDb(token, { uid, ticketId });
+        }
+        await startForegroundPushListener();
+        return { status: "granted", token: token || null };
+      } catch (tokenErr) {
+        console.warn("Native FCM token sync deferred:", tokenErr?.message || tokenErr);
+        return { status: "granted", token: null };
+      }
     } catch (err) {
       console.warn("Native FCM enable failed:", err?.message || err);
       return { status: "failed" };

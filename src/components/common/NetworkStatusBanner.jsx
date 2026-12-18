@@ -16,6 +16,7 @@ export default function NetworkStatusBanner() {
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [bannerState, setBannerState] = useState('hidden'); // 'hidden' | 'offline' | 'restored'
+  const [viewportOffsetTop, setViewportOffsetTop] = useState(0);
 
   const bootReadyRef = useRef(false);
   const dbConnectedRef = useRef(false);
@@ -137,6 +138,36 @@ export default function NetworkStatusBanner() {
     };
   }, []);
 
+  // Keep banner pinned to the top of the visible screen when the iOS keyboard opens
+  useEffect(() => {
+    if (bannerState === 'hidden' || typeof window === 'undefined' || !window.visualViewport) {
+      setViewportOffsetTop(0);
+      return;
+    }
+
+    const vv = window.visualViewport;
+    let rafId = null;
+
+    const syncOffset = () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        setViewportOffsetTop(Math.max(0, Math.round(vv.offsetTop)));
+      });
+    };
+
+    syncOffset();
+    vv.addEventListener('resize', syncOffset);
+    vv.addEventListener('scroll', syncOffset);
+    window.addEventListener('scroll', syncOffset, { passive: true });
+
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      vv.removeEventListener('resize', syncOffset);
+      vv.removeEventListener('scroll', syncOffset);
+      window.removeEventListener('scroll', syncOffset);
+    };
+  }, [bannerState]);
+
   if (bannerState === 'hidden') return null;
 
   const isOffline = bannerState === 'offline';
@@ -156,13 +187,14 @@ export default function NetworkStatusBanner() {
           position: 'fixed',
           top: 'max(12px, env(safe-area-inset-top))',
           left: '50%',
-          transform: 'translateX(-50%)',
+          transform: `translate3d(-50%, ${viewportOffsetTop}px, 0)`,
           zIndex: 99998,
           width: 'calc(100% - 28px)',
           maxWidth: '460px',
           pointerEvents: 'none',
           display: 'flex',
-          justifyContent: 'center'
+          justifyContent: 'center',
+          willChange: 'transform'
         }}
       >
         <div
