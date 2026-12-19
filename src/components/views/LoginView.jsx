@@ -241,13 +241,7 @@ const handleEmailFocus = async () => {
           {isNativeAutofillSupported() && mode !== 'customer_register' && (
             <button
               type="button"
-              onClick={async () => { 
-                const creds = await readSavedCredentials();
-                if (creds) {
-                  setEmail(creds.username);
-                  setPassword(creds.password);
-                }
-              }}
+              onClick={triggerNativeAutofill}
               className="vibrant-input"
               style={{
                 marginBottom: '14px',
