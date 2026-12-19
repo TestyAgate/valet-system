@@ -5,7 +5,8 @@ import { ref, onValue, set } from 'firebase/database';
 import { onAuthStateChanged } from 'firebase/auth';
 import { DEFAULT_PARKING_MAP } from './config/valetConfig';
 import { vibrantStyles } from './styles/vibrantStyles';
-import { LiveNotificationToast } from './utils/notifications';
+import { LiveNotificationToast, consumePendingNotificationAction } from './utils/notifications';
+import { initNativePushListeners } from './utils/fcm';
 import { detectAppMode } from './utils/platform';
 import AppIntroSplash from './components/common/AppIntroSplash';
 import LandingPageView from './components/views/LandingPageView';
@@ -19,6 +20,7 @@ import WashBayView from './components/views/WashBayView';
 import ValetDashboardView from './components/views/ValetDashboardView';
 import HostessView from './components/views/HostessView';
 import PushPermissionBanner from './components/common/PushPermissionBanner';
+
 
 function App() {
   const [isAppMode] = useState(() => detectAppMode());
@@ -115,10 +117,28 @@ function App() {
   }, [activeTicketOverlay, authScreenMode, userRole, requestedTicketId]);
 
   useEffect(() => {
-    const handleNotificationAction = (e) => {
-      const action = e.detail || {};
+    initNativePushListeners();
+  }, []);
+
+  useEffect(() => {
+    if (authLoading) return;
+
+    const applyAction = (action) => {
+      if (!action) return;
       if (action.ticketId) {
-        setActiveTicketOverlay(action.ticketId);
+        const isStaff =
+          userRole &&
+          userRole !== 'customer';
+
+        if (isStaff) {
+          setActiveTicketOverlay(null);
+          window.__tapbringFocusTicket = { ticketId: action.ticketId, ts: Date.now() };
+          window.dispatchEvent(
+            new CustomEvent('tapbring-focus-ticket', { detail: { ticketId: action.ticketId } })
+          );
+        } else {
+          setActiveTicketOverlay(action.ticketId);
+        }
         return;
       }
       if (action.tab) {
@@ -136,9 +156,20 @@ function App() {
       }
     };
 
+    const handleNotificationAction = (e) => {
+      consumePendingNotificationAction();
+      applyAction(e.detail || {});
+    };
+
+    // Flush any push tap that arrived while auth or splash was still loading
+    const pending = consumePendingNotificationAction();
+    if (pending) {
+      applyAction(pending);
+    }
+
     window.addEventListener('tapbring-notification-action', handleNotificationAction);
     return () => window.removeEventListener('tapbring-notification-action', handleNotificationAction);
-  }, []);
+  }, [authLoading, userRole]);
 
   if (authLoading && !showIntro) {
     return (

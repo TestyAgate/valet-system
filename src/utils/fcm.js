@@ -198,25 +198,29 @@ export async function signOutAndUnbindPush() {
   await firebaseSignOut(auth);
 }
 
+export async function initNativePushListeners() {
+  if (!isNative() || nativeListenersBound) return;
+  nativeListenersBound = true;
+
+  await FirebaseMessaging.addListener("notificationReceived", (event) => {
+    const n = event?.notification;
+    const data = n?.data || event?.data || {};
+    const title = n?.title || data.title;
+    const body = n?.body || data.body || "";
+    if (!title) return;
+    if (Date.now() - lastLocalToastAt < 2000) return;
+    triggerPushNotification(title, body, data);
+  });
+
+  await FirebaseMessaging.addListener("notificationActionPerformed", (event) => {
+    const data = event?.notification?.data || event?.data || {};
+    dispatchNotificationAction(data);
+  });
+}
+
 export async function startForegroundPushListener() {
   if (isNative()) {
-    if (nativeListenersBound) return;
-    nativeListenersBound = true;
-
-    await FirebaseMessaging.addListener("notificationReceived", (event) => {
-      const n = event?.notification;
-      const data = n?.data || {};
-      const title = n?.title || data.title;
-      const body = n?.body || data.body || "";
-      if (!title) return;
-      if (Date.now() - lastLocalToastAt < 2000) return;
-      triggerPushNotification(title, body, data);
-    });
-
-    await FirebaseMessaging.addListener("notificationActionPerformed", (event) => {
-      const data = event?.notification?.data || {};
-      dispatchNotificationAction(data);
-    });
+    await initNativePushListeners();
     return;
   }
 

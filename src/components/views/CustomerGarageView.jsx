@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update, set, remove, query, orderByChild, equalTo } from 'firebase/database';
-import { signOut, deleteUser, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
+import { deleteUser, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 import { CAR_DATABASE } from '../../config/valetConfig';
 import { triggerPushNotification } from '../../utils/notifications';
 import { useLanguage } from '../../context/LanguageContext';
@@ -194,18 +194,18 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
 
           if (!initialLoadRef.current) {
             if (!prev && tk.status === 'parked') {
-              triggerPushNotification('Vehicle Safely Parked', `${carLabel} is secured in Spot ${tk.parkingSpot}.`);
+              triggerPushNotification('Vehicle Safely Parked', `${carLabel} is secured in Spot ${tk.parkingSpot}.`, { ticketId: tk.id });
             } else if (prev) {
               if (prev.washStatus !== tk.washStatus) {
-                if (tk.washStatus === 'queued') triggerPushNotification('Car Wash Queued', `${carLabel} has been added to the wash bay queue.`);
-                if (tk.washStatus === 'washing') triggerPushNotification('Washing Now', `The detail team has started washing your ${carLabel}.`);
-                if (tk.washStatus === 'completed') triggerPushNotification('Car Wash Complete', `Your ${carLabel} is spotless and shining.`);
+                if (tk.washStatus === 'queued') triggerPushNotification('Car Wash Queued', `${carLabel} has been added to the wash bay queue.`, { ticketId: tk.id });
+                if (tk.washStatus === 'washing') triggerPushNotification('Washing Now', `The detail team has started washing your ${carLabel}.`, { ticketId: tk.id });
+                if (tk.washStatus === 'completed') triggerPushNotification('Car Wash Complete', `Your ${carLabel} is spotless and shining.`, { ticketId: tk.id });
               }
               if (prev.status !== tk.status) {
-                if (tk.status === 'requested') triggerPushNotification('Request Received', `Valet team is preparing your ${carLabel}.`);
-                if (tk.status === 'incoming') triggerPushNotification('Car On The Way', `Your valet is bringing ${carLabel} to ${tk.returnLocation || 'the entrance'}.`);
-                if (tk.status === 'ready') triggerPushNotification('Car Ready at Door', `Your ${carLabel} is waiting at ${tk.returnLocation || 'the entrance'}.`);
-                if (tk.status === 'retrieved') triggerPushNotification('Vehicle Delivered', 'Hope you enjoyed your visit! You can now tip your valet from your garage.');
+                if (tk.status === 'requested') triggerPushNotification('Request Received', `Valet team is preparing your ${carLabel}.`, { ticketId: tk.id });
+                if (tk.status === 'incoming') triggerPushNotification('Car On The Way', `Your valet is bringing ${carLabel} to ${tk.returnLocation || 'the entrance'}.`, { ticketId: tk.id });
+                if (tk.status === 'ready') triggerPushNotification('Car Ready at Door', `Your ${carLabel} is waiting at ${tk.returnLocation || 'the entrance'}.`, { ticketId: tk.id });
+                if (tk.status === 'retrieved') triggerPushNotification('Vehicle Delivered', 'Hope you enjoyed your visit! You can now tip your valet from your garage.', { ticketId: tk.id });
               }
             }
           }

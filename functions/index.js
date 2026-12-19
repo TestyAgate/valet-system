@@ -17,7 +17,7 @@ function extractTokensFromMap(tokenMap, basePath) {
     }));
 }
 
-async function sendToTargets(targets, { title, body, link, tag }) {
+async function sendToTargets(targets, { title, body, link, tag, ticketId, targetRole }) {
   const uniqueMap = new Map();
   targets.forEach((t) => {
     if (!uniqueMap.has(t.token)) uniqueMap.set(t.token, t);
@@ -28,7 +28,14 @@ async function sendToTargets(targets, { title, body, link, tag }) {
   const response = await messaging.sendEachForMulticast({
     tokens: list.map((t) => t.token),
     notification: { title, body },
-    data: { title, body, link, tag: tag || "tapbring-alert" },
+    data: {
+      title: String(title || ""),
+      body: String(body || ""),
+      link: String(link || ""),
+      tag: String(tag || "tapbring-alert"),
+      ticketId: ticketId ? String(ticketId) : "",
+      targetRole: targetRole ? String(targetRole) : ""
+    },
     webpush: {
       headers: { Urgency: "high" },
       notification: {
@@ -303,21 +310,21 @@ exports.onTicketPushNotify = onValueWritten(
     if (customerMessages.length > 0) {
       const customerTargets = await getCustomerTargets(ticketId, after, allUsers);
       customerMessages.forEach((msg) => {
-        tasks.push(sendToTargets(customerTargets, { ...msg, link: ticketLink }));
+        tasks.push(sendToTargets(customerTargets, { ...msg, link: ticketLink, ticketId, targetRole: "customer" }));
       });
     }
 
     if (valetMessages.length > 0 && after.venueId) {
       const valetTargets = getStaffTargets(after.venueId, ["valet_runner", "master_admin"], allUsers);
       valetMessages.forEach((msg) => {
-        tasks.push(sendToTargets(valetTargets, { ...msg, link: staffLink }));
+        tasks.push(sendToTargets(valetTargets, { ...msg, link: staffLink, ticketId, targetRole: "staff" }));
       });
     }
 
     if (washMessages.length > 0 && after.venueId) {
       const washTargets = getStaffTargets(after.venueId, ["wash_team"], allUsers);
       washMessages.forEach((msg) => {
-        tasks.push(sendToTargets(washTargets, { ...msg, link: staffLink }));
+        tasks.push(sendToTargets(washTargets, { ...msg, link: staffLink, ticketId, targetRole: "staff" }));
       });
     }
 

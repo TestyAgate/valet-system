@@ -9,6 +9,11 @@ import Autocomplete from '../common/Autocomplete';
 import LanguageSwitcher from '../common/LanguageSwitcher';
 import LegalModal from '../modals/LegalModal';
 import PasswordStrengthMeter, { evaluatePasswordStrength } from '../common/PasswordStrengthMeter';
+import {
+  isNativeAutofillSupported,
+  promptSaveCredentials,
+  readSavedCredentials
+} from '../../utils/passwordAutofill';
 
 export default function LoginView({ initialMode = 'customer_login', onBackToLanding }) {
   const { t, isRtl } = useLanguage();
@@ -78,6 +83,18 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
           garage: initialGarage,
           createdAt: Date.now()
         });
+
+        await set(ref(db, `users/${uid}`), {
+          role: 'customer',
+          name: fullName.trim(),
+          email: email.trim(),
+          phone: fullPhone,
+          vipCode,
+          garage: initialGarage,
+          createdAt: Date.now()
+        });
+        await promptSaveCredentials(email, password);
+        
       } else {
         const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
         const snap = await get(ref(db, `users/${cred.user.uid}`));
@@ -95,6 +112,7 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
           setSubmitting(false);
           return;
         }
+        await promptSaveCredentials(email, password);
       }
     } catch (err) {
       if (err?.code === 'auth/email-already-in-use') {
@@ -211,6 +229,29 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
                 <input placeholder={t('platePlaceholder')} className="vibrant-input" style={{ textTransform: 'uppercase', fontWeight: 700 }} value={firstCarPlate} onChange={(e) => setFirstCarPlate(e.target.value)} autoComplete="off" />
               </div>
             </div>
+          )}
+
+          {isNativeAutofillSupported() && mode !== 'customer_register' && (
+            <button
+              type="button"
+              onClick={async () => {
+                const creds = await readSavedCredentials();
+                if (creds) {
+                  setEmail(creds.username);
+                  setPassword(creds.password);
+                }
+              }}
+              className="vibrant-input"
+              style={{
+                marginBottom: '14px',
+                textAlign: 'center',
+                fontWeight: 700,
+                cursor: 'pointer',
+                color: 'var(--accent-green)'
+              }}
+            >
+              Fill from Saved Passwords
+            </button>
           )}
 
           <button

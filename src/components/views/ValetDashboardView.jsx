@@ -13,9 +13,18 @@ import { useLanguage } from '../../context/LanguageContext';
 import LanguageSwitcher from '../common/LanguageSwitcher';
 import CustomPromptWidget from '../common/CustomPromptWidget';
 import LogArrivalModal from '../modals/LogArrivalModal';
+import { useFocusedTicket } from '../../hooks/useFocusedTicket';
 
 export default function ValetDashboardView({ parkingMap, venueId, venueName, userProfile }) {
   const { t, isRtl } = useLanguage();
+  const focusedTicketId = useFocusedTicket();
+  const getFocusStyle = (id) =>
+    focusedTicketId === id
+      ? {
+          boxShadow: '0 0 0 3px #34d399, 0 0 28px rgba(52, 211, 153, 0.5)',
+          transition: 'box-shadow 0.3s ease'
+        }
+      : {};
   const [tickets, setTickets] = useState([]);
   const activeTicketsRef = useRef([]);
   const [showScannerModal, setShowScannerModal] = useState(false);
@@ -52,25 +61,27 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
             const climateText = tk.cabinClimate === 'cool' ? ` • ${t('climateCool')}` : tk.cabinClimate === 'warm' ? ` • ${t('climateWarm')}` : '';
             triggerPushNotification(
               t('needsRetrieval'),
-              `${carName} • ${t('spot')} ${tk.parkingSpot}${hookText}${climateText} → ${tk.returnLocation || 'Main Entrance'}`
+              `${carName} • ${t('spot')} ${tk.parkingSpot}${hookText}${climateText} → ${tk.returnLocation || 'Main Entrance'}`,
+              { ticketId: id }
             );
           }
           if (!prev.wantsWash && tk.wantsWash) {
-            triggerPushNotification(t('washQueued'), `${carName} • ${t('spot')} ${tk.parkingSpot}`);
+            triggerPushNotification(t('washQueued'), `${carName} • ${t('spot')} ${tk.parkingSpot}`, { ticketId: id });
           }
           if (!prev.wantsEvCharge && tk.wantsEvCharge) {
-            triggerPushNotification(t('evChargeQueued'), `${carName} • ${t('spot')} ${tk.parkingSpot}`);
+            triggerPushNotification(t('evChargeQueued'), `${carName} • ${t('spot')} ${tk.parkingSpot}`, { ticketId: id });
           }
           if (prev.billSyncStatus !== 'prestage_requested' && tk.billSyncStatus === 'prestage_requested') {
             const tableText = tk.tableNumber ? ` (${t('table')} ${tk.tableNumber})` : '';
             const hookText = tk.keyHook ? ` • ${t('hook')} #${tk.keyHook}` : '';
             triggerPushNotification(
               `${t('checkRequested')} — ${t('pullForward')}`,
-              `${carName}${tableText} • ${t('spot')} ${tk.parkingSpot}${hookText}`
+              `${carName}${tableText} • ${t('spot')} ${tk.parkingSpot}${hookText}`,
+              { ticketId: id }
             );
           }
           if (!prev.tippedAmount && tk.tippedAmount) {
-            triggerPushNotification(t('valetTip'), `${carName}`);
+            triggerPushNotification(t('valetTip'), `${carName}`, { ticketId: id });
           }
         }
         prevValetTicketsRef.current[id] = {
@@ -356,7 +367,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
           <div className="queue-column">
             <h2 className="queue-title">{t('needsInfo')} ({drafts.length})</h2>
             {drafts.map((tk, i) => (
-              <div key={tk.id} className="ticket-card" style={{ borderInlineStart: '6px solid var(--draft-purple)', animationDelay: `${i * 0.05}s` }}>
+              <div key={tk.id} data-ticket-id={tk.id} className="ticket-card" style={{ borderInlineStart: '6px solid var(--draft-purple)', animationDelay: `${i * 0.05}s`, ...getFocusStyle(tk.id) }}>
                 <span className="status-badge status-draft">{t('draftTicket')}</span>
                 <p style={{ margin: '8px 0', color: 'var(--text-muted)', fontSize: '0.9rem', fontWeight: 500 }}>{t('draftTicketDesc')}</p>
                 <button onClick={() => setDraftToEdit(tk)} className="btn-outline" style={{ borderColor: 'var(--draft-purple)', color: 'var(--draft-purple)', marginTop: '8px', boxShadow: 'none' }}>{t('completeDetails')}</button>
@@ -368,7 +379,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
           <div className="queue-column">
             <h2 className="queue-title">{t('requested')} ({requested.length})</h2>
             {requested.map((tk, i) => (
-              <div key={tk.id} className="ticket-card" style={{ borderInlineStart: '6px solid var(--danger-red)', animationDelay: `${i * 0.05}s` }}>
+              <div key={tk.id} data-ticket-id={tk.id} className="ticket-card" style={{ borderInlineStart: '6px solid var(--danger-red)', animationDelay: `${i * 0.05}s`, ...getFocusStyle(tk.id) }}>
                 <span className="status-badge status-requested">{t('needsRetrieval')}</span>
                 {tk.isVipMember && (
                   <span className="status-badge" style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b' }}>
@@ -438,7 +449,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
           <div className="queue-column">
             <h2 className="queue-title">{t('transitReady')} ({incomingReady.length})</h2>
             {incomingReady.map((tk, i) => (
-              <div key={tk.id} className="ticket-card" style={{ borderInlineStart: `6px solid ${tk.status === 'ready' ? 'var(--accent-green)' : 'var(--warning-yellow)'}`, animationDelay: `${i * 0.05}s` }}>
+              <div key={tk.id} data-ticket-id={tk.id} className="ticket-card" style={{ borderInlineStart: `6px solid ${tk.status === 'ready' ? 'var(--accent-green)' : 'var(--warning-yellow)'}`, animationDelay: `${i * 0.05}s`, ...getFocusStyle(tk.id) }}>
                 <span className={`status-badge ${tk.status === 'ready' ? 'status-ready' : 'status-incoming'}`}>
                   {tk.status === 'ready' ? t('waitingAtDoor') : t('onTheWayShort')}
                 </span>
@@ -501,7 +512,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
           <div className="queue-column">
             <h2 className="queue-title">{t('parked')} ({parked.length})</h2>
             {parked.map((tk, i) => (
-              <div key={tk.id} className="ticket-card" style={{ borderInlineStart: `6px solid ${tk.billSyncStatus === 'prestage_requested' ? '#f59e0b' : tk.billSyncStatus === 'prestaged' ? 'var(--accent-green)' : '#cbd5e1'}`, animationDelay: `${i * 0.05}s` }}>
+              <div key={tk.id} data-ticket-id={tk.id} className="ticket-card" style={{ borderInlineStart: `6px solid ${tk.billSyncStatus === 'prestage_requested' ? '#f59e0b' : tk.billSyncStatus === 'prestaged' ? 'var(--accent-green)' : '#cbd5e1'}`, animationDelay: `${i * 0.05}s`, ...getFocusStyle(tk.id) }}>
                 <button className="edit-icon-btn" onClick={() => setDraftToEdit(tk)} aria-label={t('editBtn')}>
                   <Pencil size={15} strokeWidth={2.2} />
                 </button>

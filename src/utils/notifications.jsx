@@ -2,6 +2,8 @@ import { useState, useEffect, useRef } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { BRAND_CONFIG } from '../config/brandConfig';
 
+let pendingNotificationAction = null;
+
 function playNotificationChime() {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -37,8 +39,9 @@ export function normalizeNotificationAction(raw) {
   }
 
   const action = {
-    type: raw.type || (ticketId ? 'ticket' : null), // future: 'news' | 'patch_notes' | 'announcement'
+    type: raw.type || (ticketId ? 'ticket' : null),
     ticketId: ticketId || null,
+    targetRole: raw.targetRole || null,
     tab: raw.tab || null,
     route: raw.route || null,
     link: raw.link || null,
@@ -52,10 +55,17 @@ export function normalizeNotificationAction(raw) {
   return action;
 }
 
+export function consumePendingNotificationAction() {
+  const action = pendingNotificationAction;
+  pendingNotificationAction = null;
+  return action;
+}
+
 export function dispatchNotificationAction(rawAction) {
   const action = normalizeNotificationAction(rawAction);
   if (!action || typeof window === 'undefined') return;
 
+  pendingNotificationAction = action;
   window.dispatchEvent(
     new CustomEvent('tapbring-notification-action', { detail: action })
   );
@@ -106,6 +116,7 @@ export function LiveNotificationToast() {
   const clearTimerRef = useRef(null);
   const touchStartYRef = useRef(0);
   const touchMaxMoveRef = useRef(0);
+  const handledByTouchRef = useRef(false);
 
   const dismiss = () => {
     clearTimeout(hideTimerRef.current);
@@ -117,12 +128,20 @@ export function LiveNotificationToast() {
     clearTimerRef.current = setTimeout(() => setToast(null), 300);
   };
 
-  const handleTap = () => {
-    if (touchMaxMoveRef.current >= 10) return;
+  const runTapAction = () => {
     if (toast?.action) {
       dispatchNotificationAction(toast.action);
     }
     dismiss();
+  };
+
+  const handleClick = () => {
+    if (handledByTouchRef.current) {
+      handledByTouchRef.current = false;
+      return;
+    }
+    if (touchMaxMoveRef.current >= 14) return;
+    runTapAction();
   };
 
   useEffect(() => {
@@ -168,10 +187,11 @@ export function LiveNotificationToast() {
     <div
       role="alert"
       aria-live="assertive"
-      onClick={handleTap}
+      onClick={handleClick}
       onTouchStart={(e) => {
         touchStartYRef.current = e.touches[0].clientY;
         touchMaxMoveRef.current = 0;
+        handledByTouchRef.current = false;
         setDragging(true);
       }}
       onTouchMove={(e) => {
@@ -189,10 +209,15 @@ export function LiveNotificationToast() {
         setDragY(0);
 
         if (deltaY < -24) {
+          handledByTouchRef.current = true;
           dismiss();
         } else if (deltaY > 24) {
+          handledByTouchRef.current = true;
           clearTimeout(hideTimerRef.current);
           setExpanded(true);
+        } else if (touchMaxMoveRef.current < 14) {
+          handledByTouchRef.current = true;
+          runTapAction();
         }
       }}
       style={{

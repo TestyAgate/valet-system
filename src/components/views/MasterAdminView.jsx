@@ -14,6 +14,7 @@ import LogArrivalModal from '../modals/LogArrivalModal';
 import { BRAND_CONFIG } from '../../config/brandConfig';
 import { useLanguage } from '../../context/LanguageContext';
 import LanguageSwitcher from '../common/LanguageSwitcher';
+import { useFocusedTicket } from '../../hooks/useFocusedTicket';
 
 const PHOTO_RETENTION_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
 const DEFAULT_MANAGER_PIN = '123456';
@@ -25,6 +26,14 @@ const getLocalDateKey = (ts) => {
 
 export default function MasterAdminView({ parkingMap, venueId, venueName, userProfile }) {
   const { t } = useLanguage();
+  const focusedTicketId = useFocusedTicket();
+
+  useEffect(() => {
+    if (focusedTicketId) {
+      setActiveTab('operations');
+    }
+  }, [focusedTicketId]);
+
   const [history, setHistory] = useState([]);
   const [parkedCars, setParkedCars] = useState([]);
   const [activeTab, setActiveTab] = useState('operations'); // 'operations' | 'manager'
@@ -341,7 +350,15 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                   {parkedCars.map(tk => {
                     const { time } = formatDateTime(tk.timestamps?.parkedAt);
                     return (
-                      <tr key={tk.id}>
+                      <tr
+                        key={tk.id}
+                        data-ticket-id={tk.id}
+                        style={
+                          focusedTicketId === tk.id
+                            ? { background: 'rgba(52, 211, 153, 0.18)', outline: '2px solid #34d399', outlineOffset: '-2px' }
+                            : undefined
+                        }
+                      >
                         <td style={{ color: 'var(--text-main)', fontWeight: '700' }}>{tk.vehicle?.make || 'Waiting for details'} {tk.vehicle?.model || ''}</td>
                         <td style={{ fontWeight: 600 }}>{tk.vehicle?.licensePlate || '-'}</td>
                         <td style={{ fontWeight: '800' }}>{tk.parkingSpot || '-'}</td>

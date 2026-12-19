@@ -9,8 +9,11 @@ android {
 
 dependencies {
     implementation project(':capacitor-firebase-messaging')
+    implementation project(':capacitor-app')
     implementation project(':capacitor-splash-screen')
     implementation project(':capacitor-status-bar')
+    implementation project(':capawesome-capacitor-settings-launcher')
+    implementation project(':capgo-capacitor-autofill-save-password')
 
 }
 
