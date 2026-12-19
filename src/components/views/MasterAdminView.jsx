@@ -1,3 +1,4 @@
+import { signOutAndUnbindPush } from '../../utils/fcm';
 import { useState, useEffect } from 'react';
 import {
   Droplets, Zap, BatteryCharging, ShieldCheck, Banknote, Lock, Unlock,
@@ -289,7 +290,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
               </span>
               <h1 className="heading-dashboard">{venueName || venueId}</h1>
             </div>
-            <LanguageSwitcher /><button onClick={() => signOut(auth)} className="btn-outline" style={{ fontSize: '0.85rem', padding: '8px 16px', boxShadow: 'none', width: 'auto' }}>{t('logout')}</button>
+            <LanguageSwitcher /><button onClick={() => signOutAndUnbindPush()} className="btn-outline" style={{ fontSize: '0.85rem', padding: '8px 16px', boxShadow: 'none', width: 'auto' }}>{t('logout')}</button>
           </div>
           <button onClick={() => setDraftToEdit({ id: 'new' })} className="btn-green" style={{ width: 'auto', padding: '12px 32px' }}>
             <Plus size={18} strokeWidth={2.5} />

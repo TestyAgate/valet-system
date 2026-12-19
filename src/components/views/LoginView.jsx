@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ArrowLeft, ArrowRight, Car } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, set, get } from 'firebase/database';
-import { signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword, setPersistence, browserLocalPersistence } from 'firebase/auth';
+import { signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword } from 'firebase/auth';
 import { CAR_DATABASE, COUNTRY_CODES } from '../../config/valetConfig';
 import { useLanguage } from '../../context/LanguageContext';
 import Autocomplete from '../common/Autocomplete';
@@ -29,7 +29,6 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
   const availableMakes = Object.keys(CAR_DATABASE);
   const availableModels = CAR_DATABASE[firstCarMake] || [];
 
-  const unlockInput = (e) => e.target.removeAttribute('readonly');
 
   const handleAuth = async (e) => {
     e.preventDefault();
@@ -50,7 +49,6 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
     setSubmitting(true);
 
     try {
-      await setPersistence(auth, browserLocalPersistence);
 
       if (mode === 'customer_register') {
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
@@ -166,7 +164,7 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
 
         {error && <p style={{ color: 'var(--danger-red)', fontSize: '0.9rem', marginBottom: '20px', background: '#fef2f2', padding: '12px', borderRadius: '10px', fontWeight: 600, border: '1px solid #fecaca' }}>{error}</p>}
 
-        <form key={mode} onSubmit={handleAuth} autoComplete={mode === 'customer_register' ? 'off' : 'on'} style={{ textAlign: isRtl ? 'right' : 'left' }}>
+        <form key={mode} onSubmit={handleAuth} autoComplete="on" style={{ textAlign: isRtl ? 'right' : 'left' }}>
           {mode === 'customer_register' && (
             <>
               <input type="text" placeholder={t('fullName')} required className="vibrant-input" style={{ marginBottom: '14px' }} value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="off" />
@@ -187,8 +185,8 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
 
           {mode === 'customer_register' ? (
             <>
-              <input type="email" name="sky_reg_email" readOnly onFocus={unlockInput} placeholder={t('emailAddress')} required className="vibrant-input" style={{ marginBottom: '14px' }} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" />
-              <input type="password" name="sky_reg_pass" readOnly onFocus={unlockInput} placeholder={t('passwordPlaceholder')} required minLength={8} className="vibrant-input" style={{ marginBottom: password ? '12px' : '20px' }} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+              <input type="email" name="email" placeholder={t('emailAddress')} required className="vibrant-input" style={{ marginBottom: '14px' }} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
+              <input type="password" name="password" placeholder={t('passwordPlaceholder')} required minLength={8} className="vibrant-input" style={{ marginBottom: password ? '12px' : '20px' }} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
               <PasswordStrengthMeter password={password} />
             </>
           ) : (

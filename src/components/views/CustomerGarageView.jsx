@@ -1,3 +1,4 @@
+import { signOutAndUnbindPush } from '../../utils/fcm';
 import { useState, useEffect, useRef } from 'react';
 import {
   Car, Zap, ShieldCheck, FileText, Trash2, AlertTriangle, MapPin, Crown, Bell, QrCode, Droplets, KeyRound, X,
@@ -1083,7 +1084,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
               </button>
             </div>
 
-            <button onClick={() => signOut(auth)} className="btn-action" style={{ width: '100%', padding: '15px', borderRadius: '14px', fontSize: '0.98rem' }}>
+            <button onClick={() => signOutAndUnbindPush()} className="btn-action" style={{ width: '100%', padding: '15px', borderRadius: '14px', fontSize: '0.98rem' }}>
               {t('signOut')}
             </button>
 

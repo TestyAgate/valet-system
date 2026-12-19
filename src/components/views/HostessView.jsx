@@ -1,3 +1,4 @@
+import { signOutAndUnbindPush } from '../../utils/fcm';
 import { useState, useEffect } from 'react';
 import {
   UtensilsCrossed, Crown, QrCode, Car, ShieldCheck, Sparkles, ReceiptText
@@ -99,7 +100,7 @@ export default function HostessView({ venueId, venueName, userProfile }) {
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <LanguageSwitcher />
-            <button onClick={() => signOut(auth)} className="btn-outline" style={{ fontSize: '0.85rem', padding: '8px 16px', boxShadow: 'none', width: 'auto' }}>
+            <button onClick={() => signOutAndUnbindPush()} className="btn-outline" style={{ fontSize: '0.85rem', padding: '8px 16px', boxShadow: 'none', width: 'auto' }}>
               {t('logout')}
             </button>
           </div>

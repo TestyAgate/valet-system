@@ -114,6 +114,32 @@ function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, [activeTicketOverlay, authScreenMode, userRole, requestedTicketId]);
 
+  useEffect(() => {
+    const handleNotificationAction = (e) => {
+      const action = e.detail || {};
+      if (action.ticketId) {
+        setActiveTicketOverlay(action.ticketId);
+        return;
+      }
+      if (action.tab) {
+        setActiveTicketOverlay(null);
+        window.dispatchEvent(
+          new CustomEvent('tapbring-navigate-tab', { detail: { tab: action.tab } })
+        );
+        return;
+      }
+      if (action.type === 'news' || action.type === 'patch_notes' || action.type === 'announcement') {
+        setActiveTicketOverlay(null);
+        window.dispatchEvent(
+          new CustomEvent('tapbring-open-announcement', { detail: action })
+        );
+      }
+    };
+
+    window.addEventListener('tapbring-notification-action', handleNotificationAction);
+    return () => window.removeEventListener('tapbring-notification-action', handleNotificationAction);
+  }, []);
+
   if (authLoading && !showIntro) {
     return (
       <div className="app-container center-wrapper">

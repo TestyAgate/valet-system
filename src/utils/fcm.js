@@ -1,11 +1,13 @@
 import { Capacitor } from "@capacitor/core";
 import { FirebaseMessaging } from "@capacitor-firebase/messaging";
 import { getMessaging, getToken, onMessage, isSupported } from "firebase/messaging";
+import { signOut as firebaseSignOut } from "firebase/auth";
 import { ref, set, remove } from "firebase/database";
-import { app, db, VAPID_KEY } from "../firebase";
-import { triggerPushNotification } from "./notifications";
+import { app, auth, db, VAPID_KEY } from "../firebase";
+import { triggerPushNotification, dispatchNotificationAction } from "./notifications";
 
 const TOKEN_STORAGE_KEY = "tapbring_fcm_token";
+const LAST_UID_STORAGE_KEY = "tapbring_fcm_uid";
 const isNative = () => Capacitor.isNativePlatform();
 
 let messagingInstance = null;
@@ -82,6 +84,13 @@ async function saveTokenToDb(token, { uid, ticketId }) {
   };
 
   if (uid) {
+    try {
+      const prevUid = localStorage.getItem(LAST_UID_STORAGE_KEY);
+      if (prevUid && prevUid !== uid) {
+        await remove(ref(db, `users/${prevUid}/fcmTokens/${key}`)).catch(() => {});
+      }
+      localStorage.setItem(LAST_UID_STORAGE_KEY, uid);
+    } catch {}
     await set(ref(db, `users/${uid}/fcmTokens/${key}`), payload);
   }
   if (ticketId) {
@@ -167,10 +176,26 @@ export async function syncExistingPushToken({ uid, ticketId }) {
 export async function removeUserPushToken(uid) {
   if (!uid) return;
   try {
-    const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+    let token = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!token) {
+      token = await fetchDeviceToken().catch(() => null);
+    }
     if (!token) return;
     await remove(ref(db, `users/${uid}/fcmTokens/${makeTokenKey(token)}`));
+    if (localStorage.getItem(LAST_UID_STORAGE_KEY) === uid) {
+      localStorage.removeItem(LAST_UID_STORAGE_KEY);
+    }
   } catch {}
+}
+
+export async function signOutAndUnbindPush() {
+  try {
+    const uid = auth.currentUser?.uid || localStorage.getItem(LAST_UID_STORAGE_KEY);
+    if (uid) {
+      await removeUserPushToken(uid);
+    }
+  } catch {}
+  await firebaseSignOut(auth);
 }
 
 export async function startForegroundPushListener() {
@@ -180,21 +205,17 @@ export async function startForegroundPushListener() {
 
     await FirebaseMessaging.addListener("notificationReceived", (event) => {
       const n = event?.notification;
-      const title = n?.title || n?.data?.title;
-      const body = n?.body || n?.data?.body || "";
+      const data = n?.data || {};
+      const title = n?.title || data.title;
+      const body = n?.body || data.body || "";
       if (!title) return;
       if (Date.now() - lastLocalToastAt < 2000) return;
-      triggerPushNotification(title, body);
+      triggerPushNotification(title, body, data);
     });
 
     await FirebaseMessaging.addListener("notificationActionPerformed", (event) => {
-      const link = event?.notification?.data?.link;
-      if (link && link.includes("ticket=")) {
-        const ticketId = new URLSearchParams(link.split("?")[1]).get("ticket");
-        if (ticketId) {
-          window.location.search = `?ticket=${encodeURIComponent(ticketId)}`;
-        }
-      }
+      const data = event?.notification?.data || {};
+      dispatchNotificationAction(data);
     });
     return;
   }
@@ -204,11 +225,12 @@ export async function startForegroundPushListener() {
   if (!messaging) return;
 
   foregroundUnsub = onMessage(messaging, (payload) => {
-    const title = payload?.notification?.title || payload?.data?.title;
-    const body = payload?.notification?.body || payload?.data?.body || "";
+    const data = payload?.data || {};
+    const title = payload?.notification?.title || data.title;
+    const body = payload?.notification?.body || data.body || "";
     if (!title) return;
 
     if (Date.now() - lastLocalToastAt < 2000) return;
-    triggerPushNotification(title, body);
+    triggerPushNotification(title, body, data);
   });
 }

@@ -1,3 +1,4 @@
+import { signOutAndUnbindPush } from '../../utils/fcm';
 import { useState, useEffect } from 'react';
 import {
   Building2, UtensilsCrossed, Star, MapPin, Droplets, Zap, Banknote,
@@ -390,7 +391,7 @@ export default function DeveloperView({ userProfile }) {
             <h1 className="heading-dashboard" style={{ color: 'white' }}>SaaS Control Room</h1>
           </div>
           <button
-            onClick={() => signOut(auth)}
+            onClick={() => signOutAndUnbindPush()}
             className="btn-outline"
             style={{ fontSize: '0.85rem', padding: '8px 16px', background: 'transparent', color: 'white', borderColor: 'rgba(255,255,255,0.2)', boxShadow: 'none', width: 'auto' }}
           >

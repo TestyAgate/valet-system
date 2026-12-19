@@ -2,7 +2,12 @@ import { Capacitor } from "@capacitor/core";
 import { initializeApp } from "firebase/app";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
 import { getDatabase } from "firebase/database";
-import { getAuth, initializeAuth, indexedDBLocalPersistence } from "firebase/auth";
+import {
+  initializeAuth,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
+  browserSessionPersistence
+} from "firebase/auth";
 
 export const firebaseConfig = {
   apiKey: "AIzaSyBPR7DRnmDBP0IKcA83xwN2-455XEreSuY",
@@ -35,7 +40,11 @@ export const appCheck =
 
 export const db = getDatabase(app);
 
-// Prevents getAuth() from hanging onAuthStateChanged inside iOS WKWebView
+// Native (iOS/Android) persists across app restarts; Web clears when the tab closes
 export const auth = isNative
-  ? initializeAuth(app, { persistence: indexedDBLocalPersistence })
-  : getAuth(app);
+  ? initializeAuth(app, {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence]
+    })
+  : initializeAuth(app, {
+      persistence: browserSessionPersistence
+    });

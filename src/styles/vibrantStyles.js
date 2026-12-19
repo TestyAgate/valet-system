@@ -1071,14 +1071,14 @@ export const vibrantStyles = `
     gap: 4px;
     padding: 6px;
     border-radius: 999px;
-    background: linear-gradient(135deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.22) 100%);
-    backdrop-filter: blur(22px) saturate(200%);
-    -webkit-backdrop-filter: blur(22px) saturate(200%);
-    border: 1px solid rgba(255, 255, 255, 0.65);
-    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14), inset 0 1.5px 1px rgba(255, 255, 255, 0.85);
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.88) 0%, rgba(244, 247, 246, 0.78) 100%);
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    border: 1px solid rgba(15, 23, 42, 0.1);
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16), inset 0 1.5px 1px rgba(255, 255, 255, 0.95);
   }
   [data-theme="dark"] .glass-dock-pill {
-    background: linear-gradient(135deg, rgba(30, 41, 59, 0.48) 0%, rgba(15, 23, 42, 0.32) 100%);
+    background: linear-gradient(135deg, rgba(30, 41, 59, 0.62) 0%, rgba(15, 23, 42, 0.48) 100%);
     border: 1px solid rgba(255, 255, 255, 0.16);
     box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), inset 0 1px 1px rgba(255, 255, 255, 0.16);
   }
@@ -1087,7 +1087,7 @@ export const vibrantStyles = `
     position: relative;
     border: none;
     background: transparent;
-    color: var(--text-muted);
+    color: #334155;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1100,10 +1100,13 @@ export const vibrantStyles = `
     font-family: var(--font-ui);
     transition: background 0.22s ease, color 0.22s ease, transform 0.14s ease;
   }
+  [data-theme="dark"] .glass-dock-btn {
+    color: #cbd5e1;
+  }
   .glass-dock-btn.active {
     background: rgba(16, 185, 129, 0.16);
     color: var(--accent-green);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
   }
   [data-theme="dark"] .glass-dock-btn.active {
     background: rgba(16, 185, 129, 0.22);
@@ -1144,16 +1147,16 @@ export const vibrantStyles = `
     height: 62px;
     border-radius: 50%;
     flex-shrink: 0;
-    border: 1px solid rgba(255, 255, 255, 0.65);
-    background: linear-gradient(135deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.24) 100%);
-    backdrop-filter: blur(22px) saturate(200%);
-    -webkit-backdrop-filter: blur(22px) saturate(200%);
-    color: var(--text-main);
+    border: 1px solid rgba(15, 23, 42, 0.1);
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.9) 0%, rgba(244, 247, 246, 0.8) 100%);
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    color: #0f172a;
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16), inset 0 1.5px 1px rgba(255, 255, 255, 0.85);
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16), inset 0 1.5px 1px rgba(255, 255, 255, 0.95);
     transition: transform 0.24s cubic-bezier(0.34, 1.4, 0.64, 1), background 0.2s ease, color 0.2s ease;
   }
   [data-theme="dark"] .glass-dock-fab {

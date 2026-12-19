@@ -11,7 +11,7 @@
       "showSpinner": false
     },
     "FirebaseMessaging": {
-      "presentationOptions": ["badge", "sound", "alert"]
+      "presentationOptions": []
     }
   }
 }

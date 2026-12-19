@@ -1,3 +1,4 @@
+import { signOutAndUnbindPush } from '../../utils/fcm';
 import { useState, useEffect, useRef } from 'react';
 import {
   ScanLine, Zap, Crown, KeyRound, Droplets, Sparkles, BatteryCharging,
@@ -328,7 +329,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
               <h1 className="heading-dashboard">{venueName || venueId}</h1>
             </div>
             <LanguageSwitcher />
-            <button onClick={() => signOut(auth)} className="btn-outline" style={{ fontSize: '0.85rem', padding: '8px 16px', boxShadow: 'none', width: 'auto' }}>{t('logout')}</button>
+            <button onClick={() => signOutAndUnbindPush()} className="btn-outline" style={{ fontSize: '0.85rem', padding: '8px 16px', boxShadow: 'none', width: 'auto' }}>{t('logout')}</button>
           </div>
           <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
             <button
