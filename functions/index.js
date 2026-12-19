@@ -331,3 +331,38 @@ exports.onTicketPushNotify = onValueWritten(
     await Promise.all(tasks);
   }
 );
+
+exports.onUserTokenSaved = onValueWritten(
+  {
+    ref: "/users/{uid}/fcmTokens/{tokenKey}",
+    instance: "valet-system-ef398-default-rtdb",
+    region: "europe-west1"
+  },
+  async (event) => {
+    const after = event.data.after.val();
+    if (!after || !after.token) return;
+
+    const ownerUid = event.params.uid;
+    const tokenKey = event.params.tokenKey;
+    const tokenValue = after.token;
+
+    const usersSnap = await db.ref("users").once("value");
+    if (!usersSnap.exists()) return;
+
+    const removals = [];
+    Object.entries(usersSnap.val()).forEach(([otherUid, u]) => {
+      if (otherUid === ownerUid || !u?.fcmTokens) return;
+      Object.entries(u.fcmTokens).forEach(([otherKey, entry]) => {
+        if (otherKey === tokenKey || entry?.token === tokenValue) {
+          removals.push(
+            db.ref(`users/${otherUid}/fcmTokens/${otherKey}`).remove().catch(() => {})
+          );
+        }
+      });
+    });
+
+    if (removals.length > 0) {
+      await Promise.all(removals);
+    }
+  }
+);

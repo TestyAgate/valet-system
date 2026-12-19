@@ -93,7 +93,7 @@ async function saveTokenToDb(token, { uid, ticketId }) {
     } catch {}
     await set(ref(db, `users/${uid}/fcmTokens/${key}`), payload);
   }
-  if (ticketId) {
+  if (ticketId && !uid) {
     await set(ref(db, `tickets/${ticketId}/guestFcmTokens/${key}`), payload);
   }
 }

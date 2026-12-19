@@ -2,7 +2,8 @@ import { useState, useRef } from 'react';
 import { ArrowLeft, ArrowRight, Car } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, set, get } from 'firebase/database';
-import { signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword } from 'firebase/auth';
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
+import { signOutAndUnbindPush } from '../../utils/fcm';
 import { CAR_DATABASE, COUNTRY_CODES } from '../../config/valetConfig';
 import { useLanguage } from '../../context/LanguageContext';
 import Autocomplete from '../common/Autocomplete';
@@ -108,13 +109,13 @@ const handleEmailFocus = async () => {
         const role = snap.exists() ? (snap.val().role || 'customer') : 'valet_runner';
 
         if (mode === 'customer_login' && role !== 'customer') {
-          await signOut(auth);
+          await signOutAndUnbindPush();
           setError(t('errStaffPortalOnly'));
           setSubmitting(false);
           return;
         }
         if (mode === 'staff_login' && role === 'customer') {
-          await signOut(auth);
+          await signOutAndUnbindPush();
           setError(t('errCustomerLoginOnly'));
           setSubmitting(false);
           return;
