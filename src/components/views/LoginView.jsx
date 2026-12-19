@@ -83,18 +83,8 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
           garage: initialGarage,
           createdAt: Date.now()
         });
-
-        await set(ref(db, `users/${uid}`), {
-          role: 'customer',
-          name: fullName.trim(),
-          email: email.trim(),
-          phone: fullPhone,
-          vipCode,
-          garage: initialGarage,
-          createdAt: Date.now()
-        });
         await promptSaveCredentials(email, password);
-        
+
       } else {
         const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
         const snap = await get(ref(db, `users/${cred.user.uid}`));

@@ -7,7 +7,6 @@ import {
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update, set, query, orderByChild, equalTo } from 'firebase/database';
-import { signOut } from 'firebase/auth';
 import { DEFAULT_VENUE_SETTINGS, getZonePrefix } from '../../config/valetConfig';
 import CustomConfirmWidget from '../common/CustomConfirmWidget';
 import LogArrivalModal from '../modals/LogArrivalModal';

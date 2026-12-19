@@ -3,7 +3,6 @@ import { useState, useEffect } from 'react';
 import { Droplets, Clock, Sparkles, KeyRound } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update, query, orderByChild, equalTo } from 'firebase/database';
-import { signOut } from 'firebase/auth';
 import { useLanguage } from '../../context/LanguageContext';
 import LanguageSwitcher from '../common/LanguageSwitcher';
 import { useFocusedTicket } from '../../hooks/useFocusedTicket';

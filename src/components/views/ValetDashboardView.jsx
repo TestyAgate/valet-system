@@ -7,7 +7,6 @@ import {
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update, set, query, orderByChild, equalTo } from 'firebase/database';
-import { signOut } from 'firebase/auth';
 import { triggerPushNotification } from '../../utils/notifications';
 import { useLanguage } from '../../context/LanguageContext';
 import LanguageSwitcher from '../common/LanguageSwitcher';
