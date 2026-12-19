@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { ArrowLeft, ArrowRight, Car } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, set, get } from 'firebase/database';
@@ -30,6 +30,23 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [legalModalType, setLegalModalType] = useState(null);
+  const autofillPromptedRef = useRef(false);
+
+const triggerNativeAutofill = async () => {
+  const creds = await readSavedCredentials();
+  if (creds) {
+    setEmail(creds.username);
+    setPassword(creds.password);
+    document.activeElement?.blur?.();
+  }
+};
+
+const handleEmailFocus = async () => {
+  if (!isNativeAutofillSupported() || mode === 'customer_register') return;
+  if (autofillPromptedRef.current || email || password) return;
+  autofillPromptedRef.current = true;
+  await triggerNativeAutofill();
+};
 
   const availableMakes = Object.keys(CAR_DATABASE);
   const availableModels = CAR_DATABASE[firstCarMake] || [];
@@ -199,7 +216,7 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
             </>
           ) : (
             <>
-              <input type="email" name="email" placeholder={mode === 'staff_login' ? t('staffEmail') : t('emailAddress')} required className="vibrant-input" style={{ marginBottom: '14px' }} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
+              <input type="email" name="email" placeholder={mode === 'staff_login' ? t('staffEmail') : t('emailAddress')} required className="vibrant-input" style={{ marginBottom: '14px' }} value={email} onChange={(e) => setEmail(e.target.value)} onFocus={handleEmailFocus} autoComplete="username" />
               <input type="password" name="password" placeholder={t('passwordPlaceholder')} required minLength={6} className="vibrant-input" style={{ marginBottom: '20px' }} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
             </>
           )}
@@ -224,7 +241,7 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
           {isNativeAutofillSupported() && mode !== 'customer_register' && (
             <button
               type="button"
-              onClick={async () => {
+              onClick={async () => { 
                 const creds = await readSavedCredentials();
                 if (creds) {
                   setEmail(creds.username);

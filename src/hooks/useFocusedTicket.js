@@ -5,25 +5,39 @@ export function useFocusedTicket() {
 
   useEffect(() => {
     let clearTimer = null;
+    let pollTimer = null;
 
     const focusTicket = (ticketId) => {
       if (!ticketId) return;
+      clearTimeout(clearTimer);
+      clearInterval(pollTimer);
       setFocusedTicketId(ticketId);
 
-      // Wait a frame for the dashboard/list to render, then scroll the card into view
-      setTimeout(() => {
+      let attempts = 0;
+      const tryScroll = () => {
+        attempts += 1;
         const el = document.querySelector(`[data-ticket-id="${ticketId}"]`);
         if (el) {
           el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          clearInterval(pollTimer);
+          clearTimeout(clearTimer);
+          clearTimer = setTimeout(() => setFocusedTicketId(null), 4500);
+          return true;
         }
-      }, 150);
+        if (attempts >= 40) {
+          clearInterval(pollTimer);
+          clearTimer = setTimeout(() => setFocusedTicketId(null), 2000);
+        }
+        return false;
+      };
 
-      clearTimeout(clearTimer);
-      clearTimer = setTimeout(() => setFocusedTicketId(null), 4500);
+      if (!tryScroll()) {
+        pollTimer = setInterval(tryScroll, 200);
+      }
     };
 
     const pending = window.__tapbringFocusTicket;
-    if (pending?.ticketId && Date.now() - pending.ts < 15000) {
+    if (pending?.ticketId && Date.now() - pending.ts < 30000) {
       window.__tapbringFocusTicket = null;
       focusTicket(pending.ticketId);
     }
@@ -37,6 +51,7 @@ export function useFocusedTicket() {
     return () => {
       window.removeEventListener('tapbring-focus-ticket', onFocusEvent);
       clearTimeout(clearTimer);
+      clearInterval(pollTimer);
     };
   }, []);
 

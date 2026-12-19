@@ -70,6 +70,12 @@ export function dispatchNotificationAction(rawAction) {
     new CustomEvent('tapbring-notification-action', { detail: action })
   );
 }
+if (typeof window !== 'undefined') {
+  window.__tapbringReceiveNativeAction = (rawAction) => {
+    dispatchNotificationAction(rawAction);
+    return true;
+  };
+}
 
 export function triggerPushNotification(title, body = '', action = null) {
   if (!title) return;
