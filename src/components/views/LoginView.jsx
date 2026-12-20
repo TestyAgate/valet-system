@@ -266,13 +266,25 @@ const handleEmailFocus = async () => {
           {mode === 'customer_register' && (
             <p style={{ margin: '14px 0 0 0', fontSize: '0.78rem', color: 'var(--text-muted)', textAlign: 'center', lineHeight: 1.5 }}>
               {t('agreeTermsPrefix')}{' '}
-              <button type="button" onClick={() => setLegalModalType('terms')} style={{ background: 'none', border: 'none', color: 'var(--accent-green)', fontWeight: 700, cursor: 'pointer', padding: 0, textDecoration: 'underline', fontFamily: 'var(--font-ui)' }}>
-                {t('termsOfService')}
-              </button>{' '}
-              {t('andWord')}{' '}
-              <button type="button" onClick={() => setLegalModalType('privacy')} style={{ background: 'none', border: 'none', color: 'var(--accent-green)', fontWeight: 700, cursor: 'pointer', padding: 0, textDecoration: 'underline', fontFamily: 'var(--font-ui)' }}>
-                {t('privacyPolicy')}
-              </button>.
+              {isApp ? (
+                <button type="button" onClick={() => setLegalModalType('terms')} style={{ background: 'none', border: 'none', color: 'var(--accent-green)', fontWeight: 700, cursor: 'pointer', padding: 0, textDecoration: 'underline', fontFamily: 'var(--font-ui)' }}>
+                  {t('termsOfService')}
+                </button>
+              ) : (
+                <a href="/terms" target="_blank" rel="noreferrer" style={{ color: 'var(--accent-green)', fontWeight: 700, textDecoration: 'underline', fontFamily: 'var(--font-ui)' }}>
+                  {t('termsOfService')}
+                </a>
+              )}
+              {' & '}
+              {isApp ? (
+                <button type="button" onClick={() => setLegalModalType('privacy')} style={{ background: 'none', border: 'none', color: 'var(--accent-green)', fontWeight: 700, cursor: 'pointer', padding: 0, textDecoration: 'underline', fontFamily: 'var(--font-ui)' }}>
+                  {t('privacyPolicy')}
+                </button>
+              ) : (
+                <a href="/privacy" target="_blank" rel="noreferrer" style={{ color: 'var(--accent-green)', fontWeight: 700, textDecoration: 'underline', fontFamily: 'var(--font-ui)' }}>
+                  {t('privacyPolicy')}
+                </a>
+              )}
             </p>
           )}
         </form>

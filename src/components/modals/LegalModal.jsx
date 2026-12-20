@@ -1,107 +1,126 @@
-import { ShieldCheck, FileText, X } from 'lucide-react';
-import { BRAND_CONFIG } from '../../config/brandConfig';
+import { X, ShieldCheck, FileText, ExternalLink } from 'lucide-react';
+import { useLanguage } from '../../context/LanguageContext';
 
 export default function LegalModal({ type, onClose }) {
+  const { t, isRtl } = useLanguage();
   if (!type) return null;
+
   const isPrivacy = type === 'privacy';
+  const pageUrl = isPrivacy ? 'https://tapbring.com/privacy' : 'https://tapbring.com/terms';
 
   return (
     <div className="modal-overlay" style={{ zIndex: 10000 }} onClick={onClose}>
       <div
         className="vibrant-card animate-scale-in"
-        style={{ maxWidth: '580px', maxHeight: '84vh', display: 'flex', flexDirection: 'column', textAlign: 'left', padding: '24px' }}
+        style={{
+          maxWidth: '560px',
+          maxHeight: '84vh',
+          overflowY: 'auto',
+          textAlign: isRtl ? 'right' : 'left',
+          padding: '24px 22px'
+        }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', gap: '12px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
           <h3 className="inline-icon-row" style={{ margin: 0, fontSize: '1.3rem', fontWeight: 900 }}>
             {isPrivacy ? (
               <ShieldCheck size={20} strokeWidth={2.3} color="var(--accent-green)" />
             ) : (
               <FileText size={20} strokeWidth={2.3} color="var(--accent-blue)" />
             )}
-            <span>{isPrivacy ? 'Privacy Policy' : 'Terms of Service'}</span>
+            <span>{isPrivacy ? t('privacyPolicy') : t('termsOfService')}</span>
           </h3>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
-            style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+            aria-label={t('close')}
+            style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex' }}
           >
             <X size={20} strokeWidth={2.4} />
           </button>
         </div>
 
-        <div style={{ overflowY: 'auto', paddingRight: '4px', fontSize: '0.9rem', lineHeight: 1.65, color: 'var(--text-main)' }}>
-          <p style={{ margin: '0 0 12px 0', fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-            Last Updated: December 2026 • {BRAND_CONFIG.appName}
-          </p>
+        <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 700, marginTop: 0, marginBottom: '16px' }}>
+          Effective Date: December 20, 2026 &bull; Tapbring
+        </p>
 
-          {isPrivacy ? (
-            <>
-              <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>1. Information We Collect</h4>
-              <p style={{ margin: '0 0 10px 0', color: 'var(--text-muted)' }}>
-                To provide digital valet check-in, retrieval, and optional add-on services, {BRAND_CONFIG.appName} collects your name, email address, mobile number, saved vehicle details (make, model, color, license plate), and valet session timestamps.
+        {isPrivacy ? (
+          <div style={{ fontSize: '0.88rem', lineHeight: 1.6, color: 'var(--text-main)', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <p style={{ margin: 0 }}>
+              Tapbring provides digital valet ticketing and vehicle retrieval services for guests and participating hotels, restaurants, and valet operators.
+            </p>
+            <div>
+              <strong>1. Information We Collect</strong>
+              <p style={{ margin: '4px 0 0 0', color: 'var(--text-muted)' }}>
+                Account details (name, email, phone), saved vehicles and ticket records (make, model, color, plate, Express Pass, spot, timestamps), up to 4 exterior arrival inspection photos locked upon parking, push notification tokens, and optional on-device location when you open the Nearby tab and grant permission.
               </p>
+            </div>
+            <div>
+              <strong>2. On-Site Add-On Services</strong>
+              <p style={{ margin: '4px 0 0 0', color: 'var(--text-muted)' }}>
+                Optional services such as Car Wash or EV Charging are requested through the app and paid directly on-site upon pickup. Tapbring does not collect or store payment card numbers in the app.
+              </p>
+            </div>
+            <div>
+              <strong>3. Data Sharing &amp; Retention</strong>
+              <p style={{ margin: '4px 0 0 0', color: 'var(--text-muted)' }}>
+                We never sell your personal data or use ad trackers. Data is shared only with the participating location where you park and with Google Firebase &amp; Vercel to run the service. Arrival inspection photos are automatically deleted 14 days after vehicle delivery.
+              </p>
+            </div>
+            <div>
+              <strong>4. Account Deletion &amp; Contact</strong>
+              <p style={{ margin: '4px 0 0 0', color: 'var(--text-muted)' }}>
+                Delete your account anytime under Account &rarr; Delete Account Permanently, or contact support@tapbring.com.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div style={{ fontSize: '0.88rem', lineHeight: 1.6, color: 'var(--text-main)', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <p style={{ margin: 0 }}>
+              By using Tapbring, you agree to these Terms of Service.
+            </p>
+            <div>
+              <strong>1. Role of Tapbring</strong>
+              <p style={{ margin: '4px 0 0 0', color: 'var(--text-muted)' }}>
+                Tapbring provides digital valet ticketing and vehicle retrieval software. Tapbring does not physically park, drive, store, wash, or charge vehicles; all physical valet services are operated independently by the participating location.
+              </p>
+            </div>
+            <div>
+              <strong>2. Handover PIN &amp; Arrival Photos</strong>
+              <p style={{ margin: '4px 0 0 0', color: 'var(--text-muted)' }}>
+                Keep your 4-digit anti-theft Handover PIN private and share it only with the valet attendant handing over your keys. Exterior arrival photos are locked upon parking and automatically deleted 14 days after delivery.
+              </p>
+            </div>
+            <div>
+              <strong>3. On-Site Add-On Services</strong>
+              <p style={{ margin: '4px 0 0 0', color: 'var(--text-muted)' }}>
+                Car Wash and EV Charging availability and pricing are set by the participating location and paid directly on-site upon pickup.
+              </p>
+            </div>
+            <div>
+              <strong>4. Liability &amp; Contact</strong>
+              <p style={{ margin: '4px 0 0 0', color: 'var(--text-muted)' }}>
+                The service is provided "as is." Tapbring is not liable for vehicle damage, personal items, or delays caused by participating locations. Questions: support@tapbring.com.
+              </p>
+            </div>
+          </div>
+        )}
 
-              <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>2. Arrival Inspection Photos (14-Day Auto-Purge)</h4>
-              <p style={{ margin: '0 0 10px 0', color: 'var(--text-muted)' }}>
-                Partner valet staff may capture up to 4 exterior arrival photos to protect both you and the venue against damage disputes. Completed inspection photos are automatically purged from our database 14 days after vehicle retrieval.
-              </p>
-
-              <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>3. Location Data</h4>
-              <p style={{ margin: '0 0 10px 0', color: 'var(--text-muted)' }}>
-                When you open the Nearby tab, we optionally request foreground location access solely to sort partner hotels and restaurants by distance. We never track your background location.
-              </p>
-
-              <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>4. Payments & Security</h4>
-              <p style={{ margin: '0 0 10px 0', color: 'var(--text-muted)' }}>
-                {BRAND_CONFIG.enableInAppPayments
-                  ? 'Payment receipts record only masked last-4 card digits, payment method, and transaction totals. Vehicle release is protected by a one-time 4-digit Anti-Theft Handover PIN.'
-                  : `Optional add-on services requested in the app are settled directly at the partner venue; ${BRAND_CONFIG.appName} does not collect or store payment card details inside the app. Vehicle release is protected by a one-time 4-digit Anti-Theft Handover PIN.`}
-              </p>
-
-              <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>5. Account & Data Deletion</h4>
-              <p style={{ margin: '0 0 10px 0', color: 'var(--text-muted)' }}>
-                You may permanently delete your account and saved vehicle garage at any time directly inside the app via <strong>Account → Delete Account</strong> (once no vehicle is actively parked). For additional support, contact <strong>{BRAND_CONFIG.supportEmail}</strong>.
-              </p>
-            </>
-          ) : (
-            <>
-              <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>1. Platform Role</h4>
-              <p style={{ margin: '0 0 10px 0', color: 'var(--text-muted)' }}>
-                {BRAND_CONFIG.appName} provides digital ticketing, queue management, and communication software connecting guests with independent partner hotels, restaurants, and valet operators. Physical custody and operation of vehicles remain the responsibility of the partner venue.
-              </p>
-
-              <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>2. Accurate Vehicle Info & Handover PIN</h4>
-              <p style={{ margin: '0 0 10px 0', color: 'var(--text-muted)' }}>
-                You agree to provide accurate license plate and contact details. Keep your one-time 4-digit Handover PIN confidential and share it only with uniformed valet personnel when collecting your keys.
-              </p>
-
-              <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>3. Add-On Services</h4>
-              <p style={{ margin: '0 0 10px 0', color: 'var(--text-muted)' }}>
-                {BRAND_CONFIG.enableInAppPayments
-                  ? 'Car Wash and EV Charging services are offered subject to bay availability at Tier 2 partner venues. Service prices are displayed clearly prior to checkout. Digital gratuities are settled through the venue manager.'
-                  : 'Car Wash and EV Charging requests are offered subject to bay availability at Tier 2 partner venues. Estimated service prices are displayed clearly prior to confirmation and settled directly with the partner venue upon pickup.'}
-              </p>
-
-              <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>4. {BRAND_CONFIG.vipPlanName}</h4>
-              <p style={{ margin: '0 0 10px 0', color: 'var(--text-muted)' }}>
-                {BRAND_CONFIG.enableInAppPayments
-                  ? `${BRAND_CONFIG.vipPlanName} ($49/month) unlocks #1 Priority Retrieval, Cabin Pre-Conditioning, and 50% off eligible car washes at participating venues. Subscriptions may be canceled prior to the next renewal cycle.`
-                  : `Complimentary ${BRAND_CONFIG.vipPlanName} recognition may be granted by participating partner venues to unlock #1 Priority Retrieval and Cabin Pre-Conditioning on-site.`}
-              </p>
-
-              <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>5. Account Termination</h4>
-              <p style={{ margin: '0 0 10px 0', color: 'var(--text-muted)' }}>
-                You may close your account at any time from your Account settings when you have no active parked vehicles. We reserve the right to suspend accounts involved in fraudulent activity or misuse.
-              </p>
-            </>
-          )}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '20px' }}>
+          <a
+            href={pageUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="btn-outline"
+            style={{ width: '100%', boxSizing: 'border-box', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px', fontSize: '0.86rem' }}
+          >
+            <span>{t('openFullPage')}</span>
+            <ExternalLink size={14} strokeWidth={2.3} />
+          </a>
+          <button type="button" onClick={onClose} className="btn-green" style={{ width: '100%' }}>
+            {t('close')}
+          </button>
         </div>
-
-        <button type="button" onClick={onClose} className="btn-outline" style={{ width: '100%', marginTop: '16px' }}>
-          Close
-        </button>
       </div>
     </div>
   );

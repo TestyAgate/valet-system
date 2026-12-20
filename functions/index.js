@@ -67,7 +67,7 @@ async function sendToTargets(targets, { title, body, link, tag, ticketId, target
         code === "messaging/registration-token-not-registered" ||
         code === "messaging/invalid-registration-token"
       ) {
-        cleanupPromises.push(db.ref(list[idx].dbPath).remove().catch(() => {}));
+        cleanupPromises.push(db.ref(list[idx].dbPath).remove().catch(() => { }));
       }
     }
   });
@@ -205,8 +205,8 @@ exports.onTicketPushNotify = onValueWritten(
           after.cabinClimate === "cool"
             ? " • AC Cool"
             : after.cabinClimate === "warm"
-            ? " • Heat Warm"
-            : "";
+              ? " • Heat Warm"
+              : "";
 
         valetMessages.push({
           title: `${vipTag}Vehicle Retrieval Requested`,
@@ -228,7 +228,7 @@ exports.onTicketPushNotify = onValueWritten(
       } else if (nextStatus === "retrieved") {
         customerMessages.push({
           title: "Vehicle Delivered",
-          body: `Thank you for using Tapbring! You can leave a gratuity for your valet anytime.`,
+          body: `Thank you for using Tapbring! We hope you enjoyed your visit.`,
           tag: `done-${ticketId}`
         });
       }
@@ -355,7 +355,7 @@ exports.onUserTokenSaved = onValueWritten(
       Object.entries(u.fcmTokens).forEach(([otherKey, entry]) => {
         if (otherKey === tokenKey || entry?.token === tokenValue) {
           removals.push(
-            db.ref(`users/${otherUid}/fcmTokens/${otherKey}`).remove().catch(() => {})
+            db.ref(`users/${otherUid}/fcmTokens/${otherKey}`).remove().catch(() => { })
           );
         }
       });

@@ -141,8 +141,10 @@ export default function LandingPageView({ onNavigateAuth, onOpenTicket }) {
         <div style={{ maxWidth: '1300px', margin: '0 auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 600 }}>
           <span>© {new Date().getFullYear()} {BRAND_CONFIG.appName}. All rights reserved.</span>
           <div style={{ display: 'flex', gap: '20px' }}>
-            <button type="button" onClick={() => setLegalModalType('privacy')} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontWeight: 700, cursor: 'pointer', padding: 0, fontFamily: 'var(--font-ui)' }}>Privacy Policy</button>
-            <button type="button" onClick={() => setLegalModalType('terms')} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontWeight: 700, cursor: 'pointer', padding: 0, fontFamily: 'var(--font-ui)' }}>Terms of Service</button>
+            <a href="/privacy" target="_blank" rel="noreferrer" style={{ color: 'var(--text-muted)', fontWeight: 700, textDecoration: 'none', fontFamily: 'var(--font-ui)' }}>Privacy Policy</a>
+            <a href="/terms" target="_blank" rel="noreferrer" style={{ color: 'var(--text-muted)', fontWeight: 700, textDecoration: 'none', fontFamily: 'var(--font-ui)' }}>Terms of Service</a>
+            <a href="/support" target="_blank" rel="noreferrer" style={{ color: 'var(--text-muted)', fontWeight: 700, textDecoration: 'none', fontFamily: 'var(--font-ui)' }}>Support</a>
+            <a href="/delete-account" target="_blank" rel="noreferrer" style={{ color: 'var(--text-muted)', fontWeight: 700, textDecoration: 'none', fontFamily: 'var(--font-ui)' }}>Delete Account</a>
           </div>
         </div>
       </footer>

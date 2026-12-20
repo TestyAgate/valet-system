@@ -3,12 +3,13 @@ import { useState, useEffect, useRef } from 'react';
 import {
   Car, Zap, ShieldCheck, FileText, Trash2, AlertTriangle, MapPin, Crown, Bell, QrCode, Droplets, KeyRound, X,
   Building2, UtensilsCrossed, Navigation, ReceiptText, Calendar,
-  Banknote, Globe, Moon, Sun, Smartphone, Ticket, Map, ArrowLeft, ArrowRight, Radio, User
+  Banknote, Globe, Moon, LifeBuoy, Sun, Smartphone, Ticket, Map, ArrowLeft, ArrowRight, Radio, User
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update, set, remove, query, orderByChild, equalTo } from 'firebase/database';
 import { deleteUser, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 import { CAR_DATABASE } from '../../config/valetConfig';
+import LocationPermissionBanner from '../common/LocationPermissionBanner';
 import {
   triggerPushNotification,
   dispatchNotificationAction,
@@ -40,15 +41,6 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
   const [nearbyFilter, setNearbyFilter] = useState('hotel');
   const [userCoords, setUserCoords] = useState(null);
   const [directionsVenue, setDirectionsVenue] = useState(null);
-
-  useEffect(() => {
-    if (activeTab !== 'nearby' || !navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition(
-      (pos) => setUserCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-      () => { },
-      { enableHighAccuracy: false, timeout: 8000 }
-    );
-  }, [activeTab]);
 
   const getDistanceKm = (lat1, lon1, lat2, lon2) => {
     const R = 6371;
@@ -772,6 +764,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
 
           return (
             <div className="animate-slide-up" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <LocationPermissionBanner active={activeTab === 'nearby'} onCoords={setUserCoords} />
               <div className="segmented-tabs" style={{ marginBottom: '4px' }}>
                 <button
                   type="button"
@@ -1116,27 +1109,72 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                 </div>
               )}
 
-              <button type="button" className="account-menu-row" onClick={() => setLegalModalType('privacy')}>
-                <div>
-                  <div className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.96rem' }}>
-                    <ShieldCheck size={17} strokeWidth={2.2} color="var(--accent-green)" />
-                    <span>{t('privacyPolicy')}</span>
-                  </div>
-                  <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 500, marginTop: '2px' }}>{t('privacyDesc')}</div>
-                </div>
-                <ArrowIcon size={15} color="var(--text-muted)" />
-              </button>
+              {isAppMode ? (
+                <>
+                  <button type="button" className="account-menu-row" onClick={() => setLegalModalType('privacy')}>
+                    <div>
+                      <div className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.96rem' }}>
+                        <ShieldCheck size={17} strokeWidth={2.2} color="var(--accent-green)" />
+                        <span>{t('privacyPolicy')}</span>
+                      </div>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 500, marginTop: '2px' }}>{t('privacyDesc')}</div>
+                    </div>
+                    <ArrowIcon size={15} color="var(--text-muted)" />
+                  </button>
 
-              <button type="button" className="account-menu-row" onClick={() => setLegalModalType('terms')}>
+                  <button type="button" className="account-menu-row" onClick={() => setLegalModalType('terms')}>
+                    <div>
+                      <div className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.96rem' }}>
+                        <FileText size={17} strokeWidth={2.2} color="var(--accent-blue)" />
+                        <span>{t('termsOfService')}</span>
+                      </div>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 500, marginTop: '2px' }}>{t('termsDesc')}</div>
+                    </div>
+                    <ArrowIcon size={15} color="var(--text-muted)" />
+                  </button>
+                </>
+              ) : (
+                <>
+                  <a href="/privacy" target="_blank" rel="noreferrer" className="account-menu-row" style={{ textDecoration: 'none' }}>
+                    <div>
+                      <div className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.96rem' }}>
+                        <ShieldCheck size={17} strokeWidth={2.2} color="var(--accent-green)" />
+                        <span>{t('privacyPolicy')}</span>
+                      </div>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 500, marginTop: '2px' }}>{t('privacyDesc')}</div>
+                    </div>
+                    <ArrowIcon size={15} color="var(--text-muted)" />
+                  </a>
+
+                  <a href="/terms" target="_blank" rel="noreferrer" className="account-menu-row" style={{ textDecoration: 'none' }}>
+                    <div>
+                      <div className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.96rem' }}>
+                        <FileText size={17} strokeWidth={2.2} color="var(--accent-blue)" />
+                        <span>{t('termsOfService')}</span>
+                      </div>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 500, marginTop: '2px' }}>{t('termsDesc')}</div>
+                    </div>
+                    <ArrowIcon size={15} color="var(--text-muted)" />
+                  </a>
+                </>
+              )}
+
+              <a
+                href={isAppMode ? 'https://tapbring.com/support' : '/support'}
+                target="_blank"
+                rel="noreferrer"
+                className="account-menu-row"
+                style={{ textDecoration: 'none' }}
+              >
                 <div>
                   <div className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.96rem' }}>
-                    <FileText size={17} strokeWidth={2.2} color="var(--accent-blue)" />
-                    <span>{t('termsOfService')}</span>
+                    <LifeBuoy size={17} strokeWidth={2.2} color="#f59e0b" />
+                    <span>{t('helpSupport')}</span>
                   </div>
-                  <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 500, marginTop: '2px' }}>{t('termsDesc')}</div>
+                  <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 500, marginTop: '2px' }}>{t('helpSupportDesc')}</div>
                 </div>
                 <ArrowIcon size={15} color="var(--text-muted)" />
-              </button>
+              </a>
             </div>
 
             <button onClick={() => signOutAndUnbindPush()} className="btn-action" style={{ width: '100%', padding: '15px', borderRadius: '14px', fontSize: '0.98rem' }}>

@@ -105,6 +105,14 @@ export const NEW_FEATURE_TRANSLATIONS = {
     noParkedClear: 'No vehicles currently parked',
     urgentRequestsAlert: '{count} retrieval request(s) waiting — Tap to view',
     searchQueuePlaceholder: 'Search plate, make, spot, or hook #...',
+    enableLocationTitle: 'Enable Nearby Location',
+    enableLocationDesc: 'Sort partner hotels & restaurants by distance',
+    enableLocationDeniedDesc: 'Turn on Location in Settings to see distances',
+    enableBtn: 'Enable',
+    openSettingsBtn: 'Settings',
+    helpSupport: 'Help & Support',
+    helpSupportDesc: 'FAQs & direct support at support@tapbring.com',
+    openFullPage: 'Open full page on tapbring.com',
     climateWarm: 'Warm'
   },
   ar: {
@@ -213,6 +221,14 @@ export const NEW_FEATURE_TRANSLATIONS = {
     noParkedClear: 'لا توجد سيارات مصفوفة حالياً',
     urgentRequestsAlert: 'يوجد {count} طلب استرجاع بانتظارك — اضغط للعرض',
     searchQueuePlaceholder: 'ابحث باللوحة أو النوع أو الموقف أو الخطاف...',
+    enableLocationTitle: 'تفعيل الموقع للأماكن القريبة',
+    enableLocationDesc: 'رتب الفنادق والمطاعم الشريكة حسب المسافة',
+    enableLocationDeniedDesc: 'فعّل الموقع من الإعدادات لعرض المسافات',
+    enableBtn: 'تفعيل',
+    openSettingsBtn: 'الإعدادات',
+    helpSupport: 'المساعدة والدعم',
+    helpSupportDesc: 'الأسئلة الشائعة والدعم عبر support@tapbring.com',
+    openFullPage: 'فتح الصفحة الكاملة على tapbring.com',
     climateWarm: 'تدفئة'
   },
   he: {
@@ -321,6 +337,14 @@ export const NEW_FEATURE_TRANSLATIONS = {
     noParkedClear: 'אין רכבים חונים כרגע',
     urgentRequestsAlert: '{count} בקשות איסוף ממתינות — לחץ לצפייה',
     searchQueuePlaceholder: 'חפש לוחית, יצרן, חניה או וו #...',
+    enableLocationTitle: 'הפעל מיקום למקומות קרובים',
+    enableLocationDesc: 'מיין מלונות ומסעדות שותפים לפי מרחק',
+    enableLocationDeniedDesc: 'הפעל מיקום בהגדרות כדי לראות מרחקים',
+    enableBtn: 'הפעל',
+    openSettingsBtn: 'הגדרות',
+    helpSupport: 'עזרה ותמיכה',
+    helpSupportDesc: 'שאלות נפוצות ותמיכה ב-support@tapbring.com',
+    openFullPage: 'פתח עמוד מלא ב-tapbring.com',
     climateWarm: 'חימום'
   },
   ru: {
@@ -429,6 +453,14 @@ export const NEW_FEATURE_TRANSLATIONS = {
     noParkedClear: 'Сейчас нет припаркованных авто',
     urgentRequestsAlert: 'Ожидают выдачи: {count} — Нажмите для просмотра',
     searchQueuePlaceholder: 'Поиск по номеру, марке, месту или крючку...',
+    enableLocationTitle: 'Включить геолокацию',
+    enableLocationDesc: 'Сортировка отелей и ресторанов по расстоянию',
+    enableLocationDeniedDesc: 'Включите геолокацию в настройках устройства',
+    enableBtn: 'Включить',
+    openSettingsBtn: 'Настройки',
+    helpSupport: 'Помощь и поддержка',
+    helpSupportDesc: 'Частые вопросы и support@tapbring.com',
+    openFullPage: 'Открыть полную страницу на tapbring.com',
     climateWarm: 'Обогрев'
   },
   fr: {
@@ -537,6 +569,14 @@ export const NEW_FEATURE_TRANSLATIONS = {
     noParkedClear: 'Aucun véhicule stationné actuellement',
     urgentRequestsAlert: '{count} demande(s) en attente — Appuyez pour voir',
     searchQueuePlaceholder: 'Rechercher plaque, marque, place ou crochet...',
+    enableLocationTitle: 'Activer la localisation',
+    enableLocationDesc: 'Trier les hôtels et restaurants par distance',
+    enableLocationDeniedDesc: 'Activez la localisation dans les réglages',
+    enableBtn: 'Activer',
+    openSettingsBtn: 'Réglages',
+    helpSupport: 'Aide et support',
+    helpSupportDesc: 'FAQ et support direct à support@tapbring.com',
+    openFullPage: 'Ouvrir la page complète sur tapbring.com',
     climateWarm: 'Chaud'
   },
   zh: {
@@ -645,6 +685,14 @@ export const NEW_FEATURE_TRANSLATIONS = {
     noParkedClear: '当前没有在停车辆',
     urgentRequestsAlert: '有 {count} 辆车等待取车 — 点击查看',
     searchQueuePlaceholder: '搜索车牌、品牌、车位或钥匙钩号...',
+    enableLocationTitle: '开启附近定位',
+    enableLocationDesc: '按距离排序合作酒店与餐厅',
+    enableLocationDeniedDesc: '请在系统设置中开启定位以查看距离',
+    enableBtn: '开启',
+    openSettingsBtn: '设置',
+    helpSupport: '帮助与支持',
+    helpSupportDesc: '常见问题及 support@tapbring.com 支持',
+    openFullPage: '在 tapbring.com 打开完整页面',
     climateWarm: '制暖'
   },
   hi: {
@@ -753,6 +801,14 @@ export const NEW_FEATURE_TRANSLATIONS = {
     noParkedClear: 'अभी कोई वाहन पार्क नहीं है',
     urgentRequestsAlert: '{count} वापसी अनुरोध प्रतीक्षा में — देखने के लिए टैप करें',
     searchQueuePlaceholder: 'प्लेट, ब्रांड, स्पॉट या हुक # खोजें...',
+    enableLocationTitle: 'आस-पास की लोकेशन चालू करें',
+    enableLocationDesc: 'दूरी के अनुसार पार्टनर होटल और रेस्तरां देखें',
+    enableLocationDeniedDesc: 'दूरी देखने के लिए सेटिंग्स में लोकेशन चालू करें',
+    enableBtn: 'चालू करें',
+    openSettingsBtn: 'सेटिंग्स',
+    helpSupport: 'सहायता और सपोर्ट',
+    helpSupportDesc: 'FAQ और support@tapbring.com पर सीधी मदद',
+    openFullPage: 'tapbring.com पर पूरा पेज खोलें',
     climateWarm: 'गर्म'
   },
   ur: {
@@ -861,6 +917,14 @@ export const NEW_FEATURE_TRANSLATIONS = {
     noParkedClear: 'اس وقت کوئی گاڑی پارک نہیں',
     urgentRequestsAlert: '{count} واپسی کی درخواست(یں) منتظر ہیں — دیکھنے کے لیے ٹیپ کریں',
     searchQueuePlaceholder: 'پلیٹ، کمپنی، جگہ یا ہک # تلاش کریں...',
+    enableLocationTitle: 'قریبی لوکیشن فعال کریں',
+    enableLocationDesc: 'پارٹنر ہوٹلز اور ریسٹورنٹس فاصلے کے مطابق دیکھیں',
+    enableLocationDeniedDesc: 'فاصلہ دیکھنے کے لیے سیٹنگز میں لوکیشن آن کریں',
+    enableBtn: 'فعال کریں',
+    openSettingsBtn: 'سیٹنگز',
+    helpSupport: 'مدد اور سپورٹ',
+    helpSupportDesc: 'عمومی سوالات اور support@tapbring.com پر رابطہ',
+    openFullPage: 'tapbring.com پر مکمل صفحہ کھولیں',
     climateWarm: 'گرم'
   },
   es: {
@@ -969,6 +1033,14 @@ export const NEW_FEATURE_TRANSLATIONS = {
     noParkedClear: 'No hay vehículos estacionados ahora',
     urgentRequestsAlert: '{count} solicitud(es) esperando — Toca para ver',
     searchQueuePlaceholder: 'Buscar placa, marca, espacio o gancho #...',
+    enableLocationTitle: 'Activar ubicación cercana',
+    enableLocationDesc: 'Ordena hoteles y restaurantes por distancia',
+    enableLocationDeniedDesc: 'Activa la ubicación en Ajustes para ver distancias',
+    enableBtn: 'Activar',
+    openSettingsBtn: 'Ajustes',
+    helpSupport: 'Ayuda y soporte',
+    helpSupportDesc: 'Preguntas frecuentes y support@tapbring.com',
+    openFullPage: 'Abrir página completa en tapbring.com',
     climateWarm: 'Calor'
   },
   de: {
@@ -1077,6 +1149,14 @@ export const NEW_FEATURE_TRANSLATIONS = {
     noParkedClear: 'Aktuell keine geparkten Fahrzeuge',
     urgentRequestsAlert: '{count} Abholanfrage(n) warten — Zum Ansehen tippen',
     searchQueuePlaceholder: 'Kennzeichen, Marke, Platz oder Haken # suchen...',
+    enableLocationTitle: 'Standort aktivieren',
+    enableLocationDesc: 'Partnerhotels & Restaurants nach Entfernung sortieren',
+    enableLocationDeniedDesc: 'Aktiviere den Standort in den Einstellungen',
+    enableBtn: 'Aktivieren',
+    openSettingsBtn: 'Einstellungen',
+    helpSupport: 'Hilfe & Support',
+    helpSupportDesc: 'FAQ & direkter Support unter support@tapbring.com',
+    openFullPage: 'Vollständige Seite auf tapbring.com öffnen',
     climateWarm: 'Wärmen'
   },
   it: {
@@ -1185,6 +1265,14 @@ export const NEW_FEATURE_TRANSLATIONS = {
     noParkedClear: 'Nessun veicolo attualmente parcheggiato',
     urgentRequestsAlert: '{count} richiesta/e in attesa — Tocca per vedere',
     searchQueuePlaceholder: 'Cerca targa, marca, posto o gancio #...',
+    enableLocationTitle: 'Attiva posizione',
+    enableLocationDesc: 'Ordina hotel e ristoranti partner per distanza',
+    enableLocationDeniedDesc: 'Attiva la posizione nelle Impostazioni per vedere le distanze',
+    enableBtn: 'Attiva',
+    openSettingsBtn: 'Impostazioni',
+    helpSupport: 'Aiuto e supporto',
+    helpSupportDesc: 'FAQ e supporto diretto a support@tapbring.com',
+    openFullPage: 'Apri pagina completa su tapbring.com',
     climateWarm: 'Caldo'
   },
   tr: {
@@ -1293,6 +1381,14 @@ export const NEW_FEATURE_TRANSLATIONS = {
     noParkedClear: 'Şu an park halinde araç yok',
     urgentRequestsAlert: '{count} araç talebi bekliyor — Görmek için dokunun',
     searchQueuePlaceholder: 'Plaka, marka, park yeri veya askı # ara...',
+    enableLocationTitle: 'Yakın Konumu Etkinleştir',
+    enableLocationDesc: 'Anlaşmalı otel ve restoranları mesafeye göre sırala',
+    enableLocationDeniedDesc: 'Mesafeleri görmek için Ayarlar’dan Konum’u açın',
+    enableBtn: 'Etkinleştir',
+    openSettingsBtn: 'Ayarlar',
+    helpSupport: 'Yardım ve Destek',
+    helpSupportDesc: 'SSS ve support@tapbring.com üzerinden destek',
+    openFullPage: 'tapbring.com’da tam sayfayı aç',
     climateWarm: 'Sıcak'
   }
 };
