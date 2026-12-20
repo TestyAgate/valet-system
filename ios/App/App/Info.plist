@@ -58,5 +58,7 @@
 	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>
     <false/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Tapbring uses your location while open to sort nearby partner hotels and restaurants by distance.</string>
 </dict>
 </plist>
