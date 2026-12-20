@@ -3,11 +3,19 @@ import { useState, useEffect, useRef } from 'react';
 import {
   ScanLine, Zap, Crown, KeyRound, Droplets, Sparkles, BatteryCharging,
   Plug, Snowflake, Flame, MapPin, ShieldCheck, Pencil, ReceiptText,
-  Check, FileText, X, AlertTriangle, Car, ArrowRight, ArrowLeft
+  Check, FileText, X, AlertTriangle, Car, ArrowRight, ArrowLeft, User,
+  Phone, Lock, Bell, Clock, Search, LayoutGrid, LogOut
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update, set, query, orderByChild, equalTo } from 'firebase/database';
-import { triggerPushNotification } from '../../utils/notifications';
+import {
+  triggerPushNotification,
+  dispatchNotificationAction,
+  getNotificationInbox,
+  removeNotificationFromInbox,
+  markNotificationInboxRead,
+  clearNotificationInbox
+} from '../../utils/notifications';
 import { useLanguage } from '../../context/LanguageContext';
 import LanguageSwitcher from '../common/LanguageSwitcher';
 import CustomPromptWidget from '../common/CustomPromptWidget';
@@ -17,15 +25,20 @@ import { useFocusedTicket } from '../../hooks/useFocusedTicket';
 export default function ValetDashboardView({ parkingMap, venueId, venueName, userProfile }) {
   const { t, isRtl } = useLanguage();
   const focusedTicketId = useFocusedTicket();
-  const getFocusStyle = (id) =>
-    focusedTicketId === id
-      ? {
-          boxShadow: '0 0 0 3px #34d399, 0 0 28px rgba(52, 211, 153, 0.5)',
-          transition: 'box-shadow 0.3s ease'
-        }
-      : {};
+  const currentUid = auth.currentUser?.uid || null;
+
   const [tickets, setTickets] = useState([]);
   const activeTicketsRef = useRef([]);
+  const [activeQueue, setActiveQueue] = useState(() =>
+    typeof window !== 'undefined' && window.innerWidth >= 1024 ? 'all' : 'requested'
+  );
+  const [queueSearch, setQueueSearch] = useState('');
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  const [showNotifModal, setShowNotifModal] = useState(false);
+  const [notifHistory, setNotifHistory] = useState(() => getNotificationInbox(currentUid));
+  const unreadNotifs = notifHistory.filter((n) => !n.read).length;
+
   const [showScannerModal, setShowScannerModal] = useState(false);
   const [scanInputCode, setScanInputCode] = useState('');
   const [scanError, setScanError] = useState('');
@@ -38,6 +51,88 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
   const [knownPlates, setKnownPlates] = useState({});
   const [promptConfig, setPromptConfig] = useState({ isOpen: false, ticketId: null, expectedPlate: '', verifyType: 'plate' });
   const [inspectTicket, setInspectTicket] = useState(null);
+
+  const shiftStorageKey = `tapbring_valet_shift_${currentUid || 'anon'}`;
+  const isPhoneLockedByDev = Boolean(userProfile?.phoneLocked && userProfile?.phone);
+  const [activeShift, setActiveShift] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem(shiftStorageKey);
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [shiftNameInput, setShiftNameInput] = useState(userProfile?.name || '');
+  const [shiftPhoneInput, setShiftPhoneInput] = useState(userProfile?.phone || '');
+
+  useEffect(() => {
+    if (!shiftNameInput && userProfile?.name) setShiftNameInput(userProfile.name);
+    if (isPhoneLockedByDev) {
+      setShiftPhoneInput(userProfile.phone);
+    } else if (!shiftPhoneInput && userProfile?.phone) {
+      setShiftPhoneInput(userProfile.phone);
+    }
+  }, [userProfile?.name, userProfile?.phone, isPhoneLockedByDev]);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const syncInbox = () => setNotifHistory(getNotificationInbox(currentUid));
+    syncInbox();
+    window.addEventListener('tapbring-inbox-updated', syncInbox);
+    window.addEventListener('storage', syncInbox);
+    const pruneTimer = setInterval(syncInbox, 60000);
+    return () => {
+      window.removeEventListener('tapbring-inbox-updated', syncInbox);
+      window.removeEventListener('storage', syncInbox);
+      clearInterval(pruneTimer);
+    };
+  }, [currentUid]);
+
+  const effectiveShiftName = activeShift?.name || userProfile?.name || userProfile?.email || auth.currentUser?.email || 'Valet Staff';
+  const effectiveShiftPhone = isPhoneLockedByDev
+    ? userProfile.phone
+    : (activeShift?.phone ?? userProfile?.phone ?? '');
+
+  const handleStartShift = async (e) => {
+    e.preventDefault();
+    const cleanName = shiftNameInput.trim();
+    if (!cleanName) return;
+    const cleanPhone = isPhoneLockedByDev ? userProfile.phone : shiftPhoneInput.trim();
+    const shiftRecord = { name: cleanName, phone: cleanPhone, startedAt: Date.now() };
+    setActiveShift(shiftRecord);
+    try {
+      sessionStorage.setItem(shiftStorageKey, JSON.stringify(shiftRecord));
+    } catch {}
+    if (auth.currentUser?.uid) {
+      await update(ref(db, `users/${auth.currentUser.uid}`), {
+        activeShift: shiftRecord
+      }).catch(() => {});
+    }
+  };
+
+  const handleValetLogout = async () => {
+    try {
+      sessionStorage.removeItem(shiftStorageKey);
+    } catch {}
+    if (auth.currentUser?.uid) {
+      await update(ref(db, `users/${auth.currentUser.uid}`), {
+        activeShift: null
+      }).catch(() => {});
+    }
+    await signOutAndUnbindPush();
+  };
+
+  const getFocusStyle = (id) =>
+    focusedTicketId === id
+      ? {
+          boxShadow: '0 0 0 3px #34d399, 0 0 28px rgba(52, 211, 153, 0.5)',
+          transition: 'box-shadow 0.3s ease'
+        }
+      : {};
 
   const currentDomain = window.Capacitor?.isNativePlatform?.() ? 'https://tapbring.com' : window.location.origin;
 
@@ -61,14 +156,14 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
             triggerPushNotification(
               t('needsRetrieval'),
               `${carName} • ${t('spot')} ${tk.parkingSpot}${hookText}${climateText} → ${tk.returnLocation || 'Main Entrance'}`,
-              { ticketId: id }
+              { ticketId: id, targetRole: 'valet_runner' }
             );
           }
           if (!prev.wantsWash && tk.wantsWash) {
-            triggerPushNotification(t('washQueued'), `${carName} • ${t('spot')} ${tk.parkingSpot}`, { ticketId: id });
+            triggerPushNotification(t('washQueued'), `${carName} • ${t('spot')} ${tk.parkingSpot}`, { ticketId: id, targetRole: 'valet_runner' });
           }
           if (!prev.wantsEvCharge && tk.wantsEvCharge) {
-            triggerPushNotification(t('evChargeQueued'), `${carName} • ${t('spot')} ${tk.parkingSpot}`, { ticketId: id });
+            triggerPushNotification(t('evChargeQueued'), `${carName} • ${t('spot')} ${tk.parkingSpot}`, { ticketId: id, targetRole: 'valet_runner' });
           }
           if (prev.billSyncStatus !== 'prestage_requested' && tk.billSyncStatus === 'prestage_requested') {
             const tableText = tk.tableNumber ? ` (${t('table')} ${tk.tableNumber})` : '';
@@ -76,11 +171,11 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
             triggerPushNotification(
               `${t('checkRequested')} — ${t('pullForward')}`,
               `${carName}${tableText} • ${t('spot')} ${tk.parkingSpot}${hookText}`,
-              { ticketId: id }
+              { ticketId: id, targetRole: 'valet_runner' }
             );
           }
           if (!prev.tippedAmount && tk.tippedAmount) {
-            triggerPushNotification(t('valetTip'), `${carName}`, { ticketId: id });
+            triggerPushNotification(t('valetTip'), `${carName}`, { ticketId: id, targetRole: 'valet_runner' });
           }
         }
         prevValetTicketsRef.current[id] = {
@@ -133,7 +228,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
                 vipCode: isVip ? `VIP-${rawDigits}` : rawDigits,
                 customerId: uid,
                 ownerName: u.name || 'Guest',
-                phone: u.phone || '+971 500000000',
+                phone: u.phone || '',
                 isVipMember: isVip
               });
             });
@@ -145,6 +240,17 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
 
     return () => { unsubscribe(); unsubUsers(); };
   }, [venueId]);
+
+  // Auto-switch to the queue containing the focused ticket when tapping a notification
+  useEffect(() => {
+    if (!focusedTicketId) return;
+    const target = tickets.find((tk) => tk.id === focusedTicketId);
+    if (!target || activeQueue === 'all') return;
+    if (target.status === 'requested') setActiveQueue('requested');
+    else if (target.status === 'incoming' || target.status === 'ready') setActiveQueue('transit');
+    else if (target.status === 'draft') setActiveQueue('drafts');
+    else if (target.status === 'parked') setActiveQueue('parked');
+  }, [focusedTicketId, tickets]);
 
   const videoRef = useRef(null);
 
@@ -179,12 +285,12 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
   };
 
   const matchScannedCode = (rawText) => {
-    const query = String(rawText || '').trim().toUpperCase();
-    if (!query) return false;
-    const cleanQuery = query.replace(/\s+/g, '');
+    const qStr = String(rawText || '').trim().toUpperCase();
+    if (!qStr) return false;
+    const cleanQuery = qStr.replace(/\s+/g, '');
 
     const codeMatches = registeredVipCars.filter(c =>
-      (c.vipCode && c.vipCode.toUpperCase() === query) ||
+      (c.vipCode && c.vipCode.toUpperCase() === qStr) ||
       (c.rawCode && c.rawCode === cleanQuery)
     );
     const plateMatches = registeredVipCars.filter(c =>
@@ -287,10 +393,21 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
 
   const changeStatus = async (ticketId, field, newStatus) => {
     const updates = { [field]: newStatus };
-    if (newStatus === 'retrieved') {
-      updates['timestamps/retrievedAt'] = Date.now();
-      updates.retrievedByUserId = auth.currentUser?.uid || null;
-      updates.retrievedByName = userProfile?.name || userProfile?.email || auth.currentUser?.email || 'Valet Staff';
+    const now = Date.now();
+    if (field === 'status') {
+      if (newStatus === 'incoming') {
+        updates['timestamps/incomingAt'] = now;
+        updates.retrievedByUserId = auth.currentUser?.uid || null;
+        updates.retrievedByName = effectiveShiftName;
+        updates.retrievedByPhone = effectiveShiftPhone;
+      } else if (newStatus === 'ready') {
+        updates['timestamps/readyAt'] = now;
+      } else if (newStatus === 'retrieved') {
+        updates['timestamps/retrievedAt'] = now;
+        updates.retrievedByUserId = auth.currentUser?.uid || null;
+        updates.retrievedByName = effectiveShiftName;
+        updates.retrievedByPhone = effectiveShiftPhone;
+      }
     }
     await update(ref(db, `tickets/${ticketId}`), updates);
   };
@@ -301,314 +418,796 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
       venueId: venueId,
       status: 'draft',
       parkedByUserId: auth.currentUser.uid,
-      parkedByName: userProfile?.name || userProfile?.email || 'Valet Team',
-      parkedByPhone: '+971501234567',
+      parkedByName: effectiveShiftName,
+      parkedByPhone: effectiveShiftPhone,
       vehicle: { make: '', model: '', licensePlate: '', color: '' },
       timestamps: { created: Date.now() }
     });
     setQuickQrId(ticketId);
   };
 
-  const drafts = tickets.filter(tk => tk.status === 'draft');
-  const requested = tickets
+  const matchesSearch = (tk) => {
+    const q = queueSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      (tk.vehicle?.licensePlate || '').toLowerCase().includes(q) ||
+      (tk.vehicle?.make || '').toLowerCase().includes(q) ||
+      (tk.vehicle?.model || '').toLowerCase().includes(q) ||
+      (tk.parkingSpot || '').toLowerCase().includes(q) ||
+      String(tk.keyHook || '').toLowerCase().includes(q) ||
+      (tk.returnLocation || '').toLowerCase().includes(q) ||
+      (tk.tableNumber || '').toLowerCase().includes(q)
+    );
+  };
+
+  const allDrafts = tickets.filter(tk => tk.status === 'draft');
+  const allRequested = tickets
     .filter(tk => tk.status === 'requested')
-    .sort((a, b) => (b.isVipMember ? 1 : 0) - (a.isVipMember ? 1 : 0));
-  const incomingReady = tickets.filter(tk => tk.status === 'incoming' || tk.status === 'ready');
-  const parked = tickets
+    .sort((a, b) => {
+      const vipDiff = (b.isVipMember ? 1 : 0) - (a.isVipMember ? 1 : 0);
+      if (vipDiff !== 0) return vipDiff;
+      return (a.timestamps?.requestedAt || 0) - (b.timestamps?.requestedAt || 0);
+    });
+  const allIncomingReady = tickets
+    .filter(tk => tk.status === 'incoming' || tk.status === 'ready')
+    .sort((a, b) => (a.status === 'ready' ? -1 : 1));
+  const allParked = tickets
     .filter(tk => tk.status === 'parked')
     .sort((a, b) => {
       const rank = (x) => (x.billSyncStatus === 'prestage_requested' ? 2 : x.billSyncStatus === 'prestaged' ? 1 : 0);
       return rank(b) - rank(a);
     });
-  const occupiedSpots = parked.map(tk => tk.parkingSpot);
+
+  const drafts = allDrafts.filter(matchesSearch);
+  const requested = allRequested.filter(matchesSearch);
+  const incomingReady = allIncomingReady.filter(matchesSearch);
+  const parked = allParked.filter(matchesSearch);
+
+  const occupiedSpots = allParked.map(tk => tk.parkingSpot);
   const occupiedKeyHooks = tickets
     .map(tk => tk.keyHook)
     .filter(Boolean)
     .map(h => String(h));
   const SelectArrow = isRtl ? ArrowLeft : ArrowRight;
 
+  const formatWaitMins = (ts) => {
+    if (!ts) return '';
+    const mins = Math.max(0, Math.floor((nowTick - ts) / 60000));
+    return mins < 1 ? '<1m' : `${mins}m`;
+  };
+
+  const renderRequestedCard = (tk, i) => {
+    const waitStr = formatWaitMins(tk.timestamps?.requestedAt);
+    return (
+      <div
+        key={tk.id}
+        data-ticket-id={tk.id}
+        className="ticket-card"
+        style={{ borderInlineStart: '6px solid var(--danger-red)', marginBottom: 0, animationDelay: `${i * 0.04}s`, ...getFocusStyle(tk.id) }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            <span className="status-badge status-requested">{t('needsRetrieval')}</span>
+            {tk.isVipMember && (
+              <span className="status-badge" style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b' }}>
+                <Crown size={13} strokeWidth={2.4} />
+                <span>{t('vipPriority1')}</span>
+              </span>
+            )}
+          </div>
+          {waitStr && (
+            <span className="inline-icon-row" style={{ fontSize: '0.76rem', fontWeight: 800, color: 'var(--danger-red)', background: 'rgba(239, 68, 68, 0.1)', padding: '3px 9px', borderRadius: '999px' }}>
+              <Clock size={12} strokeWidth={2.5} />
+              <span>{waitStr}</span>
+            </span>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <h3 style={{ margin: 0, fontWeight: 900, fontSize: '1.12rem' }}>
+            {tk.vehicle?.make || 'Unknown'} {tk.vehicle?.model || ''}
+          </h3>
+          {tk.vehicle?.licensePlate && (
+            <span className="plate-pill" style={{ fontSize: '0.84rem', padding: '3px 9px' }}>
+              {tk.vehicle.licensePlate}
+            </span>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <span className="status-badge status-parked" style={{ fontSize: '0.78rem', padding: '4px 10px' }}>
+            {t('spot')}: {tk.parkingSpot || '-'}
+          </span>
+          {tk.keyHook && (
+            <span className="inline-icon-row" style={{ background: '#0f172a', color: '#34d399', padding: '4px 10px', borderRadius: '999px', fontSize: '0.78rem', fontWeight: 800, fontFamily: 'monospace' }}>
+              <KeyRound size={12} strokeWidth={2.4} />
+              <span>{t('hook')} #{tk.keyHook}</span>
+            </span>
+          )}
+        </div>
+
+        {tk.wantsWash && (
+          <div style={{ padding: '8px 10px', background: '#f0f9ff', borderRadius: '10px', fontSize: '0.84rem', fontWeight: 700, border: '1px solid #bae6fd' }}>
+            {tk.washStatus === 'queued' && <span className="inline-icon-row" style={{ color: 'var(--warning-yellow)' }}><Droplets size={14} /> {t('washQueued')}</span>}
+            {tk.washStatus === 'washing' && <span className="inline-icon-row" style={{ color: 'var(--accent-blue)' }}><Droplets size={14} /> {t('washingInProgress')}</span>}
+            {tk.washStatus === 'completed' && <span className="inline-icon-row" style={{ color: 'var(--accent-green)' }}><Sparkles size={14} /> {t('washCompleted')}</span>}
+          </div>
+        )}
+        {tk.wantsEvCharge && (
+          <div className="inline-icon-row" style={{ padding: '8px 10px', background: '#fffbeb', borderRadius: '10px', fontSize: '0.84rem', fontWeight: 800, border: '1px solid #fde68a', color: tk.evStatus === 'completed' ? 'var(--accent-green)' : '#b45309' }}>
+            {tk.evStatus === 'completed' ? (
+              <><BatteryCharging size={15} /><span>{t('evChargeCompleted')}</span></>
+            ) : tk.evStatus === 'charging' ? (
+              <><Zap size={15} /><span>{t('evUnplugWarning')}</span></>
+            ) : (
+              <><Plug size={15} /><span>{t('evQueuedNotStarted')}</span></>
+            )}
+          </div>
+        )}
+        {tk.cabinClimate && (
+          <div
+            className="inline-icon-row"
+            style={{
+              padding: '8px 10px',
+              borderRadius: '10px',
+              fontSize: '0.84rem',
+              fontWeight: 800,
+              background: tk.cabinClimate === 'cool' ? '#e0f2fe' : '#ffedd5',
+              color: tk.cabinClimate === 'cool' ? '#0369a1' : '#c2410c',
+              border: `1px solid ${tk.cabinClimate === 'cool' ? '#7dd3fc' : '#fdba74'}`
+            }}
+          >
+            {tk.cabinClimate === 'cool' ? (
+              <><Snowflake size={15} strokeWidth={2.4} /><span>{t('vipTurnAcOn')}</span></>
+            ) : (
+              <><Flame size={15} strokeWidth={2.4} /><span>{t('vipTurnHeatOn')}</span></>
+            )}
+          </div>
+        )}
+
+        <div className="inline-icon-row" style={{ background: 'var(--bg-color)', padding: '10px 12px', borderRadius: '12px', fontSize: '0.88rem', fontWeight: 800, border: '1px solid var(--card-border)', color: 'var(--text-main)' }}>
+          <MapPin size={15} strokeWidth={2.4} color="var(--accent-green)" />
+          <span>{t('deliverToPrefix')}: {tk.returnLocation || 'Main Entrance'}</span>
+        </div>
+
+        <button
+          onClick={() => changeStatus(tk.id, 'status', 'incoming')}
+          className="btn-green"
+          style={{ background: '#f59e0b', color: '#0f172a', boxShadow: '0 4px 14px rgba(245, 158, 11, 0.35)', fontWeight: 900 }}
+        >
+          <span>{t('bringCar')}</span>
+          <SelectArrow size={16} strokeWidth={2.5} />
+        </button>
+      </div>
+    );
+  };
+
+  const renderTransitCard = (tk, i) => (
+    <div
+      key={tk.id}
+      data-ticket-id={tk.id}
+      className="ticket-card"
+      style={{ borderInlineStart: `6px solid ${tk.status === 'ready' ? 'var(--accent-green)' : 'var(--warning-yellow)'}`, marginBottom: 0, animationDelay: `${i * 0.04}s`, ...getFocusStyle(tk.id) }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+        <span className={`status-badge ${tk.status === 'ready' ? 'status-ready' : 'status-incoming'}`}>
+          {tk.status === 'ready' ? t('waitingAtDoor') : t('onTheWayShort')}
+        </span>
+        {tk.returnLocation && (
+          <span className="inline-icon-row" style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+            <MapPin size={12} color="var(--accent-green)" />
+            <span>{tk.returnLocation}</span>
+          </span>
+        )}
+      </div>
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        <h3 style={{ margin: 0, fontWeight: 900, fontSize: '1.1rem' }}>
+          {tk.vehicle?.make || 'Unknown'} {tk.vehicle?.model || ''}
+        </h3>
+        {tk.vehicle?.licensePlate && (
+          <span className="plate-pill" style={{ fontSize: '0.84rem', padding: '3px 9px' }}>
+            {tk.vehicle.licensePlate}
+          </span>
+        )}
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        {tk.parkingSpot && (
+          <span className="status-badge status-parked" style={{ fontSize: '0.76rem', padding: '4px 9px' }}>
+            {t('spot')} {tk.parkingSpot}
+          </span>
+        )}
+        {tk.keyHook && (
+          <span className="inline-icon-row" style={{ background: '#0f172a', color: '#34d399', padding: '4px 9px', borderRadius: '999px', fontSize: '0.76rem', fontWeight: 800, fontFamily: 'monospace' }}>
+            <KeyRound size={12} strokeWidth={2.4} />
+            <span>{t('hook')} #{tk.keyHook}</span>
+          </span>
+        )}
+      </div>
+
+      {tk.status === 'incoming' ? (
+        <button onClick={() => changeStatus(tk.id, 'status', 'ready')} className="btn-green" style={{ boxShadow: 'none' }}>
+          {t('markReadyAtDoor')}
+        </button>
+      ) : (
+        <button
+          onClick={() => {
+            const phoneDigits = String(tk.guestPhone || '').replace(/\D/g, '');
+            const last4Phone = phoneDigits.length >= 4 ? phoneDigits.slice(-4) : '';
+            const verifyType = tk.handoverPin ? 'pin' : last4Phone ? 'phone' : 'plate';
+            const expectedValue =
+              verifyType === 'pin'
+                ? tk.handoverPin
+                : verifyType === 'phone'
+                ? last4Phone
+                : (tk.vehicle?.licensePlate || '');
+
+            setPromptConfig({
+              isOpen: true,
+              ticketId: tk.id,
+              expectedPlate: expectedValue,
+              verifyType
+            });
+          }}
+          className="btn-outline"
+          style={{
+            borderColor: 'var(--accent-green)',
+            color: 'var(--accent-green)',
+            boxShadow: 'none',
+            width: '100%',
+            maxWidth: '100%',
+            boxSizing: 'border-box',
+            whiteSpace: 'normal',
+            lineHeight: 1.25,
+            padding: '10px 12px',
+            fontSize: '0.88rem',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '6px'
+          }}
+        >
+          <ShieldCheck size={16} strokeWidth={2.3} />
+          <span>{t('verifyPinHandover')}</span>
+        </button>
+      )}
+    </div>
+  );
+
+  const renderDraftCard = (tk, i) => (
+    <div
+      key={tk.id}
+      data-ticket-id={tk.id}
+      className="ticket-card"
+      style={{ borderInlineStart: '6px solid var(--draft-purple)', marginBottom: 0, animationDelay: `${i * 0.04}s`, ...getFocusStyle(tk.id) }}
+    >
+      <span className="status-badge status-draft">{t('draftTicket')}</span>
+      <p style={{ margin: '4px 0', color: 'var(--text-muted)', fontSize: '0.88rem', fontWeight: 500 }}>{t('draftTicketDesc')}</p>
+      <button onClick={() => setDraftToEdit(tk)} className="btn-outline" style={{ borderColor: 'var(--draft-purple)', color: 'var(--draft-purple)', boxShadow: 'none' }}>
+        {t('completeDetails')}
+      </button>
+    </div>
+  );
+
+  const renderParkedCard = (tk, i) => (
+    <div
+      key={tk.id}
+      data-ticket-id={tk.id}
+      className="ticket-card"
+      style={{ borderInlineStart: `6px solid ${tk.billSyncStatus === 'prestage_requested' ? '#f59e0b' : tk.billSyncStatus === 'prestaged' ? 'var(--accent-green)' : 'var(--accent-blue)'}`, marginBottom: 0, animationDelay: `${i * 0.04}s`, ...getFocusStyle(tk.id) }}
+    >
+      <button className="edit-icon-btn" onClick={() => setDraftToEdit(tk)} aria-label={t('editBtn')}>
+        <Pencil size={15} strokeWidth={2.2} />
+      </button>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingInlineEnd: '28px', gap: '8px' }}>
+        <h3 style={{ margin: 0, fontWeight: 800, fontSize: '1.05rem' }}>{tk.vehicle?.make || 'Unknown'} {tk.vehicle?.model || ''}</h3>
+        <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexShrink: 0 }}>
+          {tk.keyHook && (
+            <span className="status-badge" style={{ background: '#0f172a', color: '#34d399', border: '1px solid #334155', fontSize: '0.74rem', padding: '4px 8px', fontFamily: 'monospace' }}>
+              <KeyRound size={11} strokeWidth={2.4} />
+              <span>#{tk.keyHook}</span>
+            </span>
+          )}
+          <span className="status-badge status-parked" style={{ fontSize: '0.74rem', padding: '4px 8px' }}>{tk.parkingSpot}</span>
+        </div>
+      </div>
+
+      <p style={{ margin: 0, color: 'var(--text-muted)', fontWeight: 700, fontFamily: 'monospace', fontSize: '0.92rem' }}>
+        {tk.vehicle?.licensePlate || ''}
+      </p>
+
+      {tk.billSyncStatus === 'prestage_requested' && (
+        <div style={{ padding: '10px', background: '#fffbeb', borderRadius: '10px', fontSize: '0.84rem', fontWeight: 800, border: '1.5px solid #f59e0b', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <span className="inline-icon-row" style={{ color: '#b45309' }}>
+            <ReceiptText size={15} strokeWidth={2.4} />
+            <span>{t('checkRequested')}{tk.tableNumber ? ` (${t('table')} ${tk.tableNumber})` : ''} — {t('pullForward')}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => changeStatus(tk.id, 'billSyncStatus', 'prestaged')}
+            className="btn-green"
+            style={{ padding: '7px 10px', fontSize: '0.78rem', boxShadow: 'none' }}
+          >
+            <Check size={14} strokeWidth={2.6} />
+            <span>{t('markPreStaged')}</span>
+          </button>
+        </div>
+      )}
+      {tk.billSyncStatus === 'prestaged' && (
+        <div className="inline-icon-row" style={{ padding: '8px 10px', background: '#ecfdf5', borderRadius: '8px', fontSize: '0.82rem', fontWeight: 800, color: 'var(--accent-green)', border: '1px solid #a7f3d0' }}>
+          <Sparkles size={14} strokeWidth={2.4} />
+          <span>{t('preStagedUpFront')}{tk.tableNumber ? ` • ${t('table')} ${tk.tableNumber}` : ''}</span>
+        </div>
+      )}
+
+      {tk.damagePhotos && Object.keys(tk.damagePhotos).length > 0 && (
+        <button
+          type="button"
+          onClick={() => setInspectTicket(tk)}
+          className="btn-outline"
+          style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+        >
+          <ShieldCheck size={14} strokeWidth={2.3} />
+          <span>{t('viewArrivalPhotos', { count: Object.keys(tk.damagePhotos).length })}</span>
+        </button>
+      )}
+
+      {tk.wantsWash && (
+        <div style={{ padding: '8px', background: '#f0f9ff', borderRadius: '8px', fontSize: '0.84rem', fontWeight: 700, border: '1px solid #bae6fd' }}>
+          {tk.washStatus === 'queued' && <span className="inline-icon-row" style={{ color: 'var(--warning-yellow)' }}><Droplets size={14} /> {t('washQueued')}</span>}
+          {tk.washStatus === 'washing' && <span className="inline-icon-row" style={{ color: 'var(--accent-blue)' }}><Droplets size={14} /> {t('washingInProgress')}</span>}
+          {tk.washStatus === 'completed' && <span className="inline-icon-row" style={{ color: 'var(--accent-green)' }}><Sparkles size={14} /> {t('washCompleted')}</span>}
+        </div>
+      )}
+
+      {tk.wantsEvCharge && (
+        <div style={{ padding: '10px', background: '#fffbeb', borderRadius: '10px', fontSize: '0.84rem', fontWeight: 700, border: '1px solid #fde68a', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          {tk.evStatus === 'queued' && (
+            <>
+              <span className="inline-icon-row" style={{ color: '#b45309' }}><Plug size={14} /> {t('evChargeQueued')}</span>
+              <button
+                onClick={() => changeStatus(tk.id, 'evStatus', 'charging')}
+                className="btn-outline"
+                style={{ padding: '6px 10px', fontSize: '0.78rem', borderColor: '#f59e0b', color: '#b45309', boxShadow: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
+              >
+                <Zap size={14} strokeWidth={2.3} />
+                <span>{t('plugInStartCharge')}</span>
+              </button>
+            </>
+          )}
+          {tk.evStatus === 'charging' && (
+            <>
+              <span className="inline-icon-row" style={{ color: 'var(--accent-blue)' }}><Zap size={14} /> {t('chargingNow')}</span>
+              <button onClick={() => changeStatus(tk.id, 'evStatus', 'completed')} className="btn-green" style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none' }}>
+                <BatteryCharging size={14} strokeWidth={2.3} />
+                <span>{t('markCharged')}</span>
+              </button>
+            </>
+          )}
+          {tk.evStatus === 'completed' && (
+            <span className="inline-icon-row" style={{ color: 'var(--accent-green)' }}>
+              <BatteryCharging size={14} /> {t('evChargeCompleted')}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  const statTiles = [
+    {
+      id: 'requested',
+      label: t('requested'),
+      count: allRequested.length,
+      color: 'var(--danger-red)',
+      icon: Bell,
+      urgent: allRequested.length > 0
+    },
+    {
+      id: 'transit',
+      label: t('transitReady'),
+      count: allIncomingReady.length,
+      color: 'var(--warning-yellow)',
+      icon: Car,
+      urgent: false
+    },
+    {
+      id: 'parked',
+      label: t('parked'),
+      count: allParked.length,
+      color: 'var(--accent-blue)',
+      icon: ShieldCheck,
+      urgent: false
+    },
+    {
+      id: 'drafts',
+      label: t('needsInfo'),
+      count: allDrafts.length,
+      color: 'var(--draft-purple)',
+      icon: FileText,
+      urgent: false
+    }
+  ];
+
   return (
     <div className="app-container">
       <div className="dashboard-wrapper">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px', flexWrap: 'wrap', gap: '16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
-            <div>
-              <span style={{ color: 'var(--accent-green)', fontWeight: 800, fontSize: '0.8rem', letterSpacing: '1.2px', textTransform: 'uppercase', display: 'block' }}>
-                {t('valetDispatcher')} • {userProfile?.name || userProfile?.email || auth.currentUser?.email || 'Staff'}
+        {/* TOP HEADER BAR */}
+        <div
+          dir={isRtl ? 'rtl' : 'ltr'}
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'nowrap',
+            gap: '10px',
+            marginBottom: '18px',
+            width: '100%',
+            boxSizing: 'border-box'
+          }}
+        >
+          <div style={{ flex: 1, minWidth: 0, textAlign: isRtl ? 'right' : 'left' }}>
+            <div
+              className="inline-icon-row"
+              style={{
+                color: 'var(--accent-green)',
+                fontWeight: 800,
+                fontSize: '0.72rem',
+                letterSpacing: '0.6px',
+                textTransform: 'uppercase',
+                marginBottom: '2px',
+                maxWidth: '100%'
+              }}
+            >
+              <span className="valet-live-dot" />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {t('onShiftLabel')}: {effectiveShiftName}
               </span>
-              <h1 className="heading-dashboard">{venueName || venueId}</h1>
             </div>
-            <LanguageSwitcher />
-            <button onClick={() => signOutAndUnbindPush()} className="btn-outline" style={{ fontSize: '0.85rem', padding: '8px 16px', boxShadow: 'none', width: 'auto' }}>{t('logout')}</button>
+            <h1
+              className="heading-dashboard"
+              style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', margin: 0 }}
+            >
+              {venueName || venueId}
+            </h1>
           </div>
-          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
             <button
-              onClick={() => { setScanError(''); setScanMatches([]); setShowScannerModal(true); }}
-              className="btn-outline"
-              style={{ width: 'auto', display: 'inline-flex', alignItems: 'center', gap: '7px' }}
+              type="button"
+              className="glass-icon-btn"
+              style={{ width: '40px', height: '40px' }}
+              aria-label={t('notifications')}
+              title={t('notifications')}
+              onClick={() => { setShowNotifModal(true); markNotificationInboxRead(currentUid); }}
             >
-              <ScanLine size={17} strokeWidth={2.2} />
-              <span>{t('scanGuestPass')}</span>
+              <Bell size={19} strokeWidth={2.1} />
+              {unreadNotifs > 0 && <span className="glass-notif-dot" />}
             </button>
+            <LanguageSwitcher />
             <button
-              onClick={handleQuickDropOff}
-              className="btn-purple"
-              style={{ width: 'auto', display: 'inline-flex', alignItems: 'center', gap: '7px' }}
+              type="button"
+              onClick={handleValetLogout}
+              className="glass-icon-btn"
+              style={{ width: '40px', height: '40px', color: 'var(--danger-red)' }}
+              aria-label={t('logout')}
+              title={t('logout')}
             >
-              <Zap size={17} strokeWidth={2.3} />
-              <span>{t('quickQrDropOff')}</span>
+              <LogOut size={18} strokeWidth={2.3} />
             </button>
           </div>
         </div>
 
-        <div className="dashboard-grid">
-          {/* NEEDS INFO */}
-          <div className="queue-column">
-            <h2 className="queue-title">{t('needsInfo')} ({drafts.length})</h2>
-            {drafts.map((tk, i) => (
-              <div key={tk.id} data-ticket-id={tk.id} className="ticket-card" style={{ borderInlineStart: '6px solid var(--draft-purple)', animationDelay: `${i * 0.05}s`, ...getFocusStyle(tk.id) }}>
-                <span className="status-badge status-draft">{t('draftTicket')}</span>
-                <p style={{ margin: '8px 0', color: 'var(--text-muted)', fontSize: '0.9rem', fontWeight: 500 }}>{t('draftTicketDesc')}</p>
-                <button onClick={() => setDraftToEdit(tk)} className="btn-outline" style={{ borderColor: 'var(--draft-purple)', color: 'var(--draft-purple)', marginTop: '8px', boxShadow: 'none' }}>{t('completeDetails')}</button>
-              </div>
-            ))}
-          </div>
+        {/* QUICK ACTIONS BAR */}
+        <div className="valet-actions-bar">
+          <button
+            onClick={() => { setScanError(''); setScanMatches([]); setShowScannerModal(true); }}
+            className="btn-green"
+            style={{ padding: '13px 14px', fontSize: '0.92rem' }}
+          >
+            <ScanLine size={17} strokeWidth={2.3} />
+            <span>{t('scanGuestPass')}</span>
+          </button>
+          <button
+            onClick={handleQuickDropOff}
+            className="btn-purple"
+            style={{ padding: '13px 14px', fontSize: '0.92rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '7px' }}
+          >
+            <Zap size={17} strokeWidth={2.3} />
+            <span>{t('quickQrDropOff')}</span>
+          </button>
+        </div>
 
-          {/* REQUESTED */}
-          <div className="queue-column">
-            <h2 className="queue-title">{t('requested')} ({requested.length})</h2>
-            {requested.map((tk, i) => (
-              <div key={tk.id} data-ticket-id={tk.id} className="ticket-card" style={{ borderInlineStart: '6px solid var(--danger-red)', animationDelay: `${i * 0.05}s`, ...getFocusStyle(tk.id) }}>
-                <span className="status-badge status-requested">{t('needsRetrieval')}</span>
-                {tk.isVipMember && (
-                  <span className="status-badge" style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b' }}>
-                    <Crown size={13} strokeWidth={2.4} />
-                    <span>{t('vipPriority1')}</span>
+        {/* 4-TILE COMMAND STRIP */}
+        <div className="valet-command-grid">
+          {statTiles.map(({ id, label, count, color, icon: Icon, urgent }) => {
+            const isSelected = activeQueue === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveQueue(id)}
+                className={`valet-stat-tile ${urgent && !isSelected ? 'urgent-pulse' : ''}`}
+                style={{
+                  borderColor: isSelected ? color : undefined,
+                  background: isSelected ? `${color}14` : undefined
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                  <span className="valet-stat-count" style={{ color: urgent || isSelected ? color : 'var(--text-main)' }}>
+                    {count}
                   </span>
-                )}
-                <h3 style={{ margin: '8px 0 0 0', fontWeight: 800 }}>{tk.vehicle?.make || 'Unknown'} <span style={{ color: 'var(--text-muted)' }}>{tk.vehicle?.licensePlate || ''}</span></h3>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginTop: '6px' }}>
-                  <span style={{ fontWeight: 700, fontSize: '0.92rem' }}>{t('spot')}: {tk.parkingSpot}</span>
-                  {tk.keyHook && (
-                    <span className="inline-icon-row" style={{ background: '#0f172a', color: '#34d399', padding: '3px 9px', borderRadius: '6px', fontSize: '0.78rem', fontWeight: 800, fontFamily: 'monospace' }}>
-                      <KeyRound size={12} strokeWidth={2.4} />
-                      <span>{t('hook')} #{tk.keyHook}</span>
-                    </span>
-                  )}
-                </div>
-                {tk.wantsWash && (
-                  <div style={{ marginTop: '8px', padding: '8px', background: '#f0f9ff', borderRadius: '8px', fontSize: '0.85rem', fontWeight: 700, border: '1px solid #bae6fd' }}>
-                    {tk.washStatus === 'queued' && <span className="inline-icon-row" style={{ color: 'var(--warning-yellow)' }}><Droplets size={14} /> {t('washQueued')}</span>}
-                    {tk.washStatus === 'washing' && <span className="inline-icon-row" style={{ color: 'var(--accent-blue)' }}><Droplets size={14} /> {t('washingInProgress')}</span>}
-                    {tk.washStatus === 'completed' && <span className="inline-icon-row" style={{ color: 'var(--accent-green)' }}><Sparkles size={14} /> {t('washCompleted')}</span>}
-                  </div>
-                )}
-                {tk.wantsEvCharge && (
-                  <div className="inline-icon-row" style={{ marginTop: '8px', padding: '8px', background: '#fffbeb', borderRadius: '8px', fontSize: '0.84rem', fontWeight: 800, border: '1px solid #fde68a', color: tk.evStatus === 'completed' ? 'var(--accent-green)' : '#b45309' }}>
-                    {tk.evStatus === 'completed' ? (
-                      <><BatteryCharging size={15} /><span>{t('evChargeCompleted')}</span></>
-                    ) : tk.evStatus === 'charging' ? (
-                      <><Zap size={15} /><span>{t('evUnplugWarning')}</span></>
-                    ) : (
-                      <><Plug size={15} /><span>{t('evQueuedNotStarted')}</span></>
-                    )}
-                  </div>
-                )}
-                {tk.cabinClimate && (
-                  <div
-                    className="inline-icon-row"
+                  <span
                     style={{
-                      marginTop: '8px',
-                      padding: '8px 10px',
-                      borderRadius: '8px',
-                      fontSize: '0.84rem',
-                      fontWeight: 800,
-                      background: tk.cabinClimate === 'cool' ? '#e0f2fe' : '#ffedd5',
-                      color: tk.cabinClimate === 'cool' ? '#0369a1' : '#c2410c',
-                      border: `1px solid ${tk.cabinClimate === 'cool' ? '#7dd3fc' : '#fdba74'}`
-                    }}
-                  >
-                    {tk.cabinClimate === 'cool' ? (
-                      <><Snowflake size={15} strokeWidth={2.4} /><span>{t('vipTurnAcOn')}</span></>
-                    ) : (
-                      <><Flame size={15} strokeWidth={2.4} /><span>{t('vipTurnHeatOn')}</span></>
-                    )}
-                  </div>
-                )}
-                <div className="inline-icon-row" style={{ background: '#f8fafc', padding: '12px', borderRadius: '12px', fontSize: '0.9rem', fontWeight: 700, marginTop: '8px', border: '1px solid #e2e8f0', color: '#0f172a' }}>
-                  <MapPin size={15} strokeWidth={2.3} color="var(--accent-green)" />
-                  <span>{t('deliverToPrefix')}: {tk.returnLocation}</span>
-                </div>
-                <button onClick={() => changeStatus(tk.id, 'status', 'incoming')} className="btn-outline" style={{ borderColor: 'var(--warning-yellow)', color: 'var(--warning-yellow)', marginTop: '8px', boxShadow: 'none' }}>{t('bringCar')}</button>
-              </div>
-            ))}
-          </div>
-
-          {/* TRANSIT / READY */}
-          <div className="queue-column">
-            <h2 className="queue-title">{t('transitReady')} ({incomingReady.length})</h2>
-            {incomingReady.map((tk, i) => (
-              <div key={tk.id} data-ticket-id={tk.id} className="ticket-card" style={{ borderInlineStart: `6px solid ${tk.status === 'ready' ? 'var(--accent-green)' : 'var(--warning-yellow)'}`, animationDelay: `${i * 0.05}s`, ...getFocusStyle(tk.id) }}>
-                <span className={`status-badge ${tk.status === 'ready' ? 'status-ready' : 'status-incoming'}`}>
-                  {tk.status === 'ready' ? t('waitingAtDoor') : t('onTheWayShort')}
-                </span>
-                <h3 style={{ margin: '8px 0 12px 0', fontWeight: 800 }}>{tk.vehicle?.make || 'Unknown'} <span style={{ color: 'var(--text-muted)' }}>{tk.vehicle?.licensePlate || ''}</span></h3>
-                {tk.keyHook && (
-                  <p className="inline-icon-row" style={{ margin: '-6px 0 10px 0', fontSize: '0.82rem', fontWeight: 800, color: 'var(--text-muted)' }}>
-                    <KeyRound size={13} strokeWidth={2.3} />
-                    <span>{t('hook')} #{tk.keyHook} • {t('spot')} {tk.parkingSpot}</span>
-                  </p>
-                )}
-                {tk.status === 'incoming' ? (
-                  <button onClick={() => changeStatus(tk.id, 'status', 'ready')} className="btn-green" style={{ boxShadow: 'none' }}>{t('markReadyAtDoor')}</button>
-                ) : (
-                  <button
-                    onClick={() => {
-                      const phoneDigits = String(tk.guestPhone || '').replace(/\D/g, '');
-                      const last4Phone = phoneDigits.length >= 4 ? phoneDigits.slice(-4) : '';
-                      const verifyType = tk.handoverPin ? 'pin' : last4Phone ? 'phone' : 'plate';
-                      const expectedValue =
-                        verifyType === 'pin'
-                          ? tk.handoverPin
-                          : verifyType === 'phone'
-                          ? last4Phone
-                          : (tk.vehicle?.licensePlate || '');
-
-                      setPromptConfig({
-                        isOpen: true,
-                        ticketId: tk.id,
-                        expectedPlate: expectedValue,
-                        verifyType
-                      });
-                    }}
-                    className="btn-outline"
-                    style={{
-                      borderColor: 'var(--accent-green)',
-                      color: 'var(--accent-green)',
-                      boxShadow: 'none',
-                      width: '100%',
-                      maxWidth: '100%',
-                      boxSizing: 'border-box',
-                      whiteSpace: 'normal',
-                      lineHeight: 1.25,
-                      padding: '10px 12px',
-                      fontSize: '0.88rem',
+                      width: '32px',
+                      height: '32px',
+                      borderRadius: '10px',
+                      background: `${color}1f`,
+                      color,
                       display: 'inline-flex',
                       alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '6px'
+                      justifyContent: 'center'
                     }}
                   >
-                    <ShieldCheck size={16} strokeWidth={2.3} />
-                    <span>{t('verifyPinHandover')}</span>
-                  </button>
+                    <Icon size={16} strokeWidth={2.4} />
+                  </span>
+                </div>
+                <span className="valet-stat-label" style={{ color: isSelected ? color : 'var(--text-muted)' }}>
+                  {label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* PINNED URGENT RETRIEVAL ALERT (WHEN VIEWING ANOTHER QUEUE) */}
+        {activeQueue !== 'requested' && activeQueue !== 'all' && allRequested.length > 0 && (
+          <button
+            type="button"
+            className="valet-urgent-banner animate-scale-in"
+            onClick={() => setActiveQueue('requested')}
+          >
+            <span className="inline-icon-row">
+              <Bell size={18} strokeWidth={2.5} />
+              <span>{t('urgentRequestsAlert', { count: allRequested.length })}</span>
+            </span>
+            <SelectArrow size={18} strokeWidth={2.6} />
+          </button>
+        )}
+
+        {/* COMPACT SEARCH + ALL-QUEUES TOGGLE */}
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '18px', flexWrap: 'wrap' }}>
+          <div style={{ position: 'relative', flex: 1, minWidth: '210px' }}>
+            <Search
+              size={16}
+              strokeWidth={2.2}
+              color="var(--text-muted)"
+              style={{ position: 'absolute', top: '50%', insetInlineStart: '13px', transform: 'translateY(-50%)', pointerEvents: 'none' }}
+            />
+            <input
+              type="text"
+              className="vibrant-input"
+              placeholder={t('searchQueuePlaceholder')}
+              value={queueSearch}
+              onChange={(e) => setQueueSearch(e.target.value)}
+              style={{ paddingInlineStart: '38px', paddingInlineEnd: queueSearch ? '36px' : '14px', marginBottom: 0 }}
+              autoComplete="off"
+            />
+            {queueSearch && (
+              <button
+                type="button"
+                onClick={() => setQueueSearch('')}
+                aria-label="Clear search"
+                style={{ position: 'absolute', top: '50%', insetInlineEnd: '10px', transform: 'translateY(-50%)', background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex' }}
+              >
+                <X size={16} strokeWidth={2.4} />
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveQueue(activeQueue === 'all' ? 'requested' : 'all')}
+            className={activeQueue === 'all' ? 'btn-green' : 'btn-outline'}
+            style={{ width: 'auto', padding: '11px 16px', fontSize: '0.86rem', boxShadow: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+          >
+            <LayoutGrid size={15} strokeWidth={2.3} />
+            <span>{t('allQueues')} ({tickets.length})</span>
+          </button>
+        </div>
+
+        {/* QUEUE CONTENT */}
+        {activeQueue === 'all' ? (
+          <div className="dashboard-grid" style={{ marginTop: 0 }}>
+            {/* COLUMN 1: REQUESTED FIRST */}
+            <div className="queue-column">
+              <h2 className="queue-title" style={{ color: requested.length > 0 ? 'var(--danger-red)' : 'var(--text-main)' }}>
+                {t('requested')} ({requested.length})
+              </h2>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                {requested.map(renderRequestedCard)}
+                {requested.length === 0 && (
+                  <div className="valet-empty-state" style={{ padding: '26px 14px', fontSize: '0.84rem' }}>{t('noRequestsClear')}</div>
                 )}
               </div>
-            ))}
+            </div>
+
+            {/* COLUMN 2: TRANSIT / READY */}
+            <div className="queue-column">
+              <h2 className="queue-title">{t('transitReady')} ({incomingReady.length})</h2>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                {incomingReady.map(renderTransitCard)}
+                {incomingReady.length === 0 && (
+                  <div className="valet-empty-state" style={{ padding: '26px 14px', fontSize: '0.84rem' }}>{t('noTransitClear')}</div>
+                )}
+              </div>
+            </div>
+
+            {/* COLUMN 3: NEEDS INFO */}
+            <div className="queue-column">
+              <h2 className="queue-title">{t('needsInfo')} ({drafts.length})</h2>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                {drafts.map(renderDraftCard)}
+                {drafts.length === 0 && (
+                  <div className="valet-empty-state" style={{ padding: '26px 14px', fontSize: '0.84rem' }}>{t('noDraftsClear')}</div>
+                )}
+              </div>
+            </div>
+
+            {/* COLUMN 4: PARKED */}
+            <div className="queue-column">
+              <h2 className="queue-title">{t('parked')} ({parked.length})</h2>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                {parked.map(renderParkedCard)}
+                {parked.length === 0 && (
+                  <div className="valet-empty-state" style={{ padding: '26px 14px', fontSize: '0.84rem' }}>{t('noParkedClear')}</div>
+                )}
+              </div>
+            </div>
           </div>
-
-          {/* PARKED */}
-          <div className="queue-column">
-            <h2 className="queue-title">{t('parked')} ({parked.length})</h2>
-            {parked.map((tk, i) => (
-              <div key={tk.id} data-ticket-id={tk.id} className="ticket-card" style={{ borderInlineStart: `6px solid ${tk.billSyncStatus === 'prestage_requested' ? '#f59e0b' : tk.billSyncStatus === 'prestaged' ? 'var(--accent-green)' : '#cbd5e1'}`, animationDelay: `${i * 0.05}s`, ...getFocusStyle(tk.id) }}>
-                <button className="edit-icon-btn" onClick={() => setDraftToEdit(tk)} aria-label={t('editBtn')}>
-                  <Pencil size={15} strokeWidth={2.2} />
-                </button>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingInlineEnd: '26px' }}>
-                  <h3 style={{ margin: 0, fontWeight: 700 }}>{tk.vehicle?.make || 'Unknown'}</h3>
-                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                    {tk.keyHook && (
-                      <span className="status-badge" style={{ background: '#0f172a', color: '#34d399', border: '1px solid #334155', fontSize: '0.75rem', padding: '4px 8px', fontFamily: 'monospace' }}>
-                        <KeyRound size={11} strokeWidth={2.4} />
-                        <span>#{tk.keyHook}</span>
-                      </span>
-                    )}
-                    <span className="status-badge status-parked" style={{ background: '#f8fafc', border: '1px solid #e2e8f0' }}>{tk.parkingSpot}</span>
-                  </div>
+        ) : (
+          <div className="animate-slide-up">
+            {activeQueue === 'requested' && (
+              requested.length === 0 ? (
+                <div className="valet-empty-state">
+                  <Bell size={28} strokeWidth={1.8} color="var(--accent-green)" />
+                  <span>{t('noRequestsClear')}</span>
                 </div>
-                <p style={{ margin: 0, color: 'var(--text-muted)', fontWeight: 600 }}>{tk.vehicle?.licensePlate || ''}</p>
+              ) : (
+                <div className="valet-cards-grid">{requested.map(renderRequestedCard)}</div>
+              )
+            )}
 
-                {tk.billSyncStatus === 'prestage_requested' && (
-                  <div style={{ marginTop: '4px', padding: '10px', background: '#fffbeb', borderRadius: '10px', fontSize: '0.84rem', fontWeight: 800, border: '1.5px solid #f59e0b', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <span className="inline-icon-row" style={{ color: '#b45309' }}>
-                      <ReceiptText size={15} strokeWidth={2.4} />
-                      <span>{t('checkRequested')}{tk.tableNumber ? ` (${t('table')} ${tk.tableNumber})` : ''} — {t('pullForward')}</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => changeStatus(tk.id, 'billSyncStatus', 'prestaged')}
-                      className="btn-green"
-                      style={{ padding: '7px 10px', fontSize: '0.78rem', boxShadow: 'none' }}
-                    >
-                      <Check size={14} strokeWidth={2.6} />
-                      <span>{t('markPreStaged')}</span>
-                    </button>
-                  </div>
-                )}
-                {tk.billSyncStatus === 'prestaged' && (
-                  <div className="inline-icon-row" style={{ marginTop: '4px', padding: '8px 10px', background: '#ecfdf5', borderRadius: '8px', fontSize: '0.82rem', fontWeight: 800, color: 'var(--accent-green)', border: '1px solid #a7f3d0' }}>
-                    <Sparkles size={14} strokeWidth={2.4} />
-                    <span>{t('preStagedUpFront')}{tk.tableNumber ? ` • ${t('table')} ${tk.tableNumber}` : ''}</span>
-                  </div>
-                )}
+            {activeQueue === 'transit' && (
+              incomingReady.length === 0 ? (
+                <div className="valet-empty-state">
+                  <Car size={28} strokeWidth={1.8} color="var(--warning-yellow)" />
+                  <span>{t('noTransitClear')}</span>
+                </div>
+              ) : (
+                <div className="valet-cards-grid">{incomingReady.map(renderTransitCard)}</div>
+              )
+            )}
 
-                {tk.damagePhotos && Object.keys(tk.damagePhotos).length > 0 && (
+            {activeQueue === 'parked' && (
+              parked.length === 0 ? (
+                <div className="valet-empty-state">
+                  <ShieldCheck size={28} strokeWidth={1.8} color="var(--accent-blue)" />
+                  <span>{t('noParkedClear')}</span>
+                </div>
+              ) : (
+                <div className="valet-cards-grid">{parked.map(renderParkedCard)}</div>
+              )
+            )}
+
+            {activeQueue === 'drafts' && (
+              drafts.length === 0 ? (
+                <div className="valet-empty-state">
+                  <FileText size={28} strokeWidth={1.8} color="var(--draft-purple)" />
+                  <span>{t('noDraftsClear')}</span>
+                </div>
+              ) : (
+                <div className="valet-cards-grid">{drafts.map(renderDraftCard)}</div>
+              )
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 24-HOUR NOTIFICATION BELL MODAL */}
+      {showNotifModal && (
+        <div className="modal-overlay" onClick={() => setShowNotifModal(false)}>
+          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '420px', padding: '24px 20px', textAlign: isRtl ? 'right' : 'left' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', gap: '8px' }}>
+              <h3 className="inline-icon-row" style={{ margin: 0, fontSize: '1.25rem', fontWeight: 900 }}>
+                <Bell size={20} strokeWidth={2.2} color="var(--accent-green)" />
+                <span>{t('notifications')}</span>
+              </h3>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                {notifHistory.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setInspectTicket(tk)}
-                    className="btn-outline"
-                    style={{ padding: '6px 10px', fontSize: '0.78rem', marginTop: '4px', boxShadow: 'none', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                    onClick={() => clearNotificationInbox(currentUid)}
+                    style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font-ui)' }}
                   >
-                    <ShieldCheck size={14} strokeWidth={2.3} />
-                    <span>{t('viewArrivalPhotos', { count: Object.keys(tk.damagePhotos).length })}</span>
+                    {t('clearAll')}
                   </button>
                 )}
-
-                {tk.wantsWash && (
-                  <div style={{ marginTop: '4px', padding: '8px', background: '#f0f9ff', borderRadius: '8px', fontSize: '0.85rem', fontWeight: 700, border: '1px solid #bae6fd' }}>
-                    {tk.washStatus === 'queued' && <span className="inline-icon-row" style={{ color: 'var(--warning-yellow)' }}><Droplets size={14} /> {t('washQueued')}</span>}
-                    {tk.washStatus === 'washing' && <span className="inline-icon-row" style={{ color: 'var(--accent-blue)' }}><Droplets size={14} /> {t('washingInProgress')}</span>}
-                    {tk.washStatus === 'completed' && <span className="inline-icon-row" style={{ color: 'var(--accent-green)' }}><Sparkles size={14} /> {t('washCompleted')}</span>}
-                  </div>
-                )}
-
-                {tk.wantsEvCharge && (
-                  <div style={{ marginTop: '4px', padding: '10px', background: '#fffbeb', borderRadius: '10px', fontSize: '0.84rem', fontWeight: 700, border: '1px solid #fde68a', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {tk.evStatus === 'queued' && (
-                      <>
-                        <span className="inline-icon-row" style={{ color: '#b45309' }}><Plug size={14} /> {t('evChargeQueued')}</span>
-                        <button
-                          onClick={() => changeStatus(tk.id, 'evStatus', 'charging')}
-                          className="btn-outline"
-                          style={{ padding: '6px 10px', fontSize: '0.78rem', borderColor: '#f59e0b', color: '#b45309', boxShadow: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
-                        >
-                          <Zap size={14} strokeWidth={2.3} />
-                          <span>{t('plugInStartCharge')}</span>
-                        </button>
-                      </>
-                    )}
-                    {tk.evStatus === 'charging' && (
-                      <>
-                        <span className="inline-icon-row" style={{ color: 'var(--accent-blue)' }}><Zap size={14} /> {t('chargingNow')}</span>
-                        <button onClick={() => changeStatus(tk.id, 'evStatus', 'completed')} className="btn-green" style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none' }}>
-                          <BatteryCharging size={14} strokeWidth={2.3} />
-                          <span>{t('markCharged')}</span>
-                        </button>
-                      </>
-                    )}
-                    {tk.evStatus === 'completed' && (
-                      <span className="inline-icon-row" style={{ color: 'var(--accent-green)' }}>
-                        <BatteryCharging size={14} /> {t('evChargeCompleted')}
-                      </span>
-                    )}
-                  </div>
-                )}
+                <button type="button" onClick={() => setShowNotifModal(false)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}>
+                  <X size={20} strokeWidth={2.4} />
+                </button>
               </div>
-            ))}
+            </div>
+
+            {notifHistory.length === 0 ? (
+              <p style={{ color: 'var(--text-muted)', textAlign: 'center', padding: '24px 0', margin: 0, fontWeight: 500 }}>
+                {t('noNewAlerts')}
+              </p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '55vh', overflowY: 'auto' }}>
+                {notifHistory.map((n) => {
+                  const created = new Date(n.createdAt || Date.now());
+                  const isToday = created.toDateString() === new Date().toDateString();
+                  const timeStr = isToday
+                    ? created.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                    : `${created.toLocaleDateString([], { month: 'short', day: 'numeric' })} • ${created.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+                  return (
+                    <div
+                      key={n.id}
+                      onClick={() => {
+                        removeNotificationFromInbox(currentUid, n.id);
+                        setShowNotifModal(false);
+                        if (n.action) {
+                          dispatchNotificationAction(n.action);
+                        }
+                      }}
+                      style={{
+                        padding: '12px 14px',
+                        borderRadius: '14px',
+                        background: 'var(--bg-color)',
+                        border: '1px solid var(--card-border)',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: '10px'
+                      }}
+                    >
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', marginBottom: '4px' }}>
+                          <strong style={{ fontSize: '0.92rem' }}>{n.title}</strong>
+                          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 700, whiteSpace: 'nowrap' }}>{timeStr}</span>
+                        </div>
+                        <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-muted)', fontWeight: 500 }}>{n.body}</p>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Delete notification"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeNotificationFromInbox(currentUid, n.id);
+                        }}
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: 'var(--text-muted)',
+                          cursor: 'pointer',
+                          padding: '2px',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0
+                        }}
+                      >
+                        <X size={16} strokeWidth={2.4} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
-      </div>
+      )}
 
       {(draftToEdit || scannedVipPrefill) && (
         <LogArrivalModal
@@ -620,6 +1219,8 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
           knownPlates={knownPlates}
           editingTicket={draftToEdit}
           prefillVipData={scannedVipPrefill}
+          valetName={effectiveShiftName}
+          valetPhone={effectiveShiftPhone}
           lockDetails={Boolean(
             scannedVipPrefill ||
             draftToEdit?.customerId ||
@@ -811,6 +1412,80 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
             )}
 
             <button onClick={() => { setShowScannerModal(false); setScanMatches([]); }} className="btn-outline" style={{ width: '100%', padding: '14px' }}>{t('closeScanner')}</button>
+          </div>
+        </div>
+      )}
+
+      {!activeShift && (
+        <div className="modal-overlay" style={{ zIndex: 10000 }}>
+          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '430px', textAlign: isRtl ? 'right' : 'left', padding: '26px 22px' }}>
+            <h2 className="heading-brand inline-icon-row" style={{ margin: '0 0 8px 0', fontSize: '1.45rem' }}>
+              <User size={22} strokeWidth={2.4} color="var(--accent-green)" />
+              <span>{t('shiftCheckInTitle')}</span>
+            </h2>
+            <p style={{ margin: '0 0 18px 0', color: 'var(--text-muted)', fontSize: '0.9rem', fontWeight: 500, lineHeight: 1.5 }}>
+              {t('shiftCheckInSubtitle')}
+            </p>
+
+            <form onSubmit={handleStartShift}>
+              <input
+                type="text"
+                required
+                autoFocus
+                placeholder={t('shiftValetNamePlaceholder')}
+                className="vibrant-input"
+                style={{ marginBottom: '12px', fontWeight: 700 }}
+                value={shiftNameInput}
+                onChange={(e) => setShiftNameInput(e.target.value)}
+              />
+
+              {isPhoneLockedByDev ? (
+                <div style={{ background: 'var(--bg-color)', border: '1.5px solid var(--card-border)', borderRadius: '12px', padding: '11px 14px', marginBottom: '14px' }}>
+                  <div className="inline-icon-row" style={{ fontSize: '0.72rem', fontWeight: 800, color: '#d97706', textTransform: 'uppercase', marginBottom: '4px' }}>
+                    <Lock size={12} strokeWidth={2.5} />
+                    <span>{t('shiftPhoneLockedLabel')}</span>
+                  </div>
+                  <div className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--text-main)' }} dir="ltr">
+                    <Phone size={14} strokeWidth={2.3} color="var(--accent-green)" />
+                    <span>{userProfile.phone}</span>
+                  </div>
+                </div>
+              ) : (
+                <input
+                  type="tel"
+                  placeholder={t('shiftValetPhonePlaceholder')}
+                  className="vibrant-input"
+                  style={{ marginBottom: '14px', textAlign: isRtl ? 'right' : 'left' }}
+                  value={shiftPhoneInput}
+                  onChange={(e) => setShiftPhoneInput(e.target.value)}
+                />
+              )}
+
+              <div
+                className="inline-icon-row"
+                style={{
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  alignItems: 'flex-start',
+                  background: '#fffbeb',
+                  color: '#92400e',
+                  border: '1px solid #fde68a',
+                  borderRadius: '12px',
+                  padding: '11px 12px',
+                  fontSize: '0.82rem',
+                  fontWeight: 700,
+                  lineHeight: 1.45,
+                  marginBottom: '18px'
+                }}
+              >
+                <AlertTriangle size={16} strokeWidth={2.4} style={{ flexShrink: 0, marginTop: '2px' }} />
+                <span>{t('shiftLogoutReminder')}</span>
+              </div>
+
+              <button type="submit" className="btn-green" style={{ width: '100%' }}>
+                {t('startShiftBtn')}
+              </button>
+            </form>
           </div>
         </div>
       )}

@@ -30,6 +30,32 @@ function makeTokenKey(token) {
   return `tok_${Math.abs(hash).toString(36)}_${safeTail}`;
 }
 
+function isDeveloperSession() {
+  return typeof window !== "undefined" && window.__tapbringActiveRole === "developer";
+}
+
+function shouldAcceptPushForCurrentRole(data = {}) {
+  const activeRole = typeof window !== "undefined" ? window.__tapbringActiveRole : null;
+  if (activeRole === "developer") return false;
+
+  const targetRole = data?.targetRole || null;
+  if (!targetRole) return true;
+
+  if (targetRole === "customer") {
+    return !activeRole || activeRole === "customer";
+  }
+
+  if (!activeRole || activeRole === "customer") {
+    return false;
+  }
+
+  if (targetRole === "staff" || activeRole === "master_admin") {
+    return true;
+  }
+
+  return activeRole === targetRole;
+}
+
 async function getMessagingSafe() {
   if (typeof window === "undefined" || !("Notification" in window) || !("serviceWorker" in navigator)) {
     return null;
@@ -116,6 +142,7 @@ export async function getPushPermissionState() {
 }
 
 export async function enablePushNotifications({ uid, ticketId } = {}) {
+  if (isDeveloperSession()) return { status: "muted" };
   if (isNative()) {
     try {
       const { receive } = await FirebaseMessaging.requestPermissions();
@@ -159,6 +186,7 @@ export async function enablePushNotifications({ uid, ticketId } = {}) {
 }
 
 export async function syncExistingPushToken({ uid, ticketId }) {
+  if (isDeveloperSession()) return;
   const perm = await getPushPermissionState();
   if (perm !== "granted") return;
 
@@ -205,6 +233,7 @@ export async function initNativePushListeners() {
   await FirebaseMessaging.addListener("notificationReceived", (event) => {
     const n = event?.notification;
     const data = n?.data || event?.data || {};
+    if (!shouldAcceptPushForCurrentRole(data)) return;
     const title = n?.title || data.title;
     const body = n?.body || data.body || "";
     if (!title) return;
@@ -213,6 +242,7 @@ export async function initNativePushListeners() {
   });
 
   await FirebaseMessaging.addListener("notificationActionPerformed", (event) => {
+    if (isDeveloperSession()) return;
     const data = event?.notification?.data || event?.data || {};
     dispatchNotificationAction(data);
   });
@@ -230,6 +260,7 @@ export async function startForegroundPushListener() {
 
   foregroundUnsub = onMessage(messaging, (payload) => {
     const data = payload?.data || {};
+    if (!shouldAcceptPushForCurrentRole(data)) return;
     const title = payload?.notification?.title || data.title;
     const body = payload?.notification?.body || data.body || "";
     if (!title) return;

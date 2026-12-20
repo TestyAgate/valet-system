@@ -14,6 +14,7 @@ import { BRAND_CONFIG } from '../../config/brandConfig';
 
 export default function GuestTicketView({ ticketId, onBack }) {
   const { t, isRtl } = useLanguage();
+  const paymentsEnabled = BRAND_CONFIG.enableInAppPayments;
   const [ticket, setTicket] = useState(null);
   const prevStatusRef = useRef({ status: null, wash: null, ev: null });
   const [venueSettings, setVenueSettings] = useState(DEFAULT_VENUE_SETTINGS);
@@ -35,10 +36,23 @@ export default function GuestTicketView({ ticketId, onBack }) {
       if (snapshot.exists()) {
         const data = snapshot.val();
         setTicket(data);
-        get(ref(db, `venues/${data.venueId}/settings`)).then(snap => { if (snap.exists()) setVenueSettings(snap.val()); });
+        get(ref(db, `venues/${data.venueId}/settings`)).then(snap => {
+          if (snap.exists()) {
+            const s = snap.val();
+            setVenueSettings(s);
+            if (Array.isArray(s.returnLocations) && s.returnLocations.length > 0) {
+              setRequestDetails(prev =>
+                s.returnLocations.includes(prev.location)
+                  ? prev
+                  : { ...prev, location: s.returnLocations[0] }
+              );
+            }
+          }
+        });
         get(ref(db, `venues/${data.venueId}/name`)).then(snap => { if (snap.exists()) setVenueName(snap.val()); });
-        if (data.status === 'retrieved' && !data.tippedAmount && data.wantsWash !== 'processing') setShowTipModal(true);
-
+        if (paymentsEnabled && data.status === 'retrieved' && !data.tippedAmount && data.wantsWash !== 'processing') {
+          setShowTipModal(true);
+        }
         const prev = prevStatusRef.current;
         if (prev.status !== null) {
           if (data.status !== prev.status) {
@@ -47,7 +61,7 @@ export default function GuestTicketView({ ticketId, onBack }) {
             } else if (data.status === 'ready') {
               triggerPushNotification(t('readyAtDoor'), `${data.vehicle?.make || ''} → ${data.returnLocation || 'Main Entrance'}`);
             } else if (data.status === 'retrieved') {
-              triggerPushNotification(t('vehicleDelivered'), t('tipPromptDesc'));
+              triggerPushNotification(t('vehicleDelivered'), paymentsEnabled ? t('tipPromptDesc') : t('vehicleDeliveredNoTip'));
             }
           }
           if (data.washStatus !== prev.wash) {
@@ -72,29 +86,45 @@ export default function GuestTicketView({ ticketId, onBack }) {
     return () => unsubscribeTicket();
   }, [ticketId]);
 
-  const handleWashCheckout = async (method) => {
-    const transaction = { date: Date.now(), last4: Math.floor(1000 + Math.random() * 9000), status: 'Done', method, amount: effectiveWashPrice };
-    await update(ref(db, `tickets/${ticketId}`), { wantsWash: true, washPaid: true, washStatus: 'queued', 'timestamps/washRequestedAt': Date.now(), washTransaction: transaction });
+ const handleWashCheckout = async (method) => {
+    const isPayAtVenue = !paymentsEnabled || method === 'Pay at Venue';
+    const transaction = isPayAtVenue
+      ? { date: Date.now(), status: 'Pay at Venue', method: 'Pay at Venue', amount: effectiveWashPrice }
+      : { date: Date.now(), last4: Math.floor(1000 + Math.random() * 9000), status: 'Done', method, amount: effectiveWashPrice };
+    const payload = {
+      wantsWash: true,
+      washStatus: 'queued',
+      'timestamps/washRequestedAt': Date.now(),
+      washTransaction: transaction
+    };
+    if (!isPayAtVenue) payload.washPaid = true;
+    await update(ref(db, `tickets/${ticketId}`), payload);
     setShowPaymentModal(false);
   };
 
   const handleEvCheckout = async (method) => {
-    const transaction = { date: Date.now(), last4: Math.floor(1000 + Math.random() * 9000), status: 'Done', method, amount: evChargePrice };
-    await update(ref(db, `tickets/${ticketId}`), {
+    const isPayAtVenue = !paymentsEnabled || method === 'Pay at Venue';
+    const transaction = isPayAtVenue
+      ? { date: Date.now(), status: 'Pay at Venue', method: 'Pay at Venue', amount: evChargePrice }
+      : { date: Date.now(), last4: Math.floor(1000 + Math.random() * 9000), status: 'Done', method, amount: evChargePrice };
+    const payload = {
       wantsEvCharge: true,
-      evPaid: true,
       evStatus: 'queued',
       'timestamps/evRequestedAt': Date.now(),
       evTransaction: transaction
-    });
+    };
+    if (!isPayAtVenue) payload.evPaid = true;
+    await update(ref(db, `tickets/${ticketId}`), payload);
     setShowPaymentModal(false);
   };
 
   const submitVehicleRequest = async () => {
+    const locations = venueSettings.returnLocations?.length ? venueSettings.returnLocations : ['Main Entrance'];
+    const selectedLocation = locations.includes(requestDetails.location) ? requestDetails.location : locations[0];
     const handoverPin = ticket?.handoverPin || String(Math.floor(1000 + Math.random() * 9000));
     await update(ref(db, `tickets/${ticketId}`), {
       status: 'requested',
-      returnLocation: requestDetails.location,
+      returnLocation: selectedLocation,
       cabinClimate: ticket?.isVipMember && requestDetails.cabinClimate !== 'none' ? requestDetails.cabinClimate : null,
       handoverPin,
       'timestamps/requestedAt': Date.now()
@@ -292,12 +322,14 @@ export default function GuestTicketView({ ticketId, onBack }) {
               <p style={{ margin: '0 0 8px 0', fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-muted)' }}>
                 {t('yourValet')}: <span style={{ color: 'var(--text-main)' }}>{parkedByName || t('teamMember')}</span>
               </p>
+              {parkedByPhone && (
               <div className="contact-bar">
-                <a href={`https://wa.me/${parkedByPhone?.replace('+', '')}`} className="btn-contact btn-outline" target="_blank" rel="noreferrer">
+                <a href={`https://wa.me/${parkedByPhone.replace(/\D/g, '')}`} className="btn-contact btn-outline" target="_blank" rel="noreferrer">
                   <MessageCircle size={17} strokeWidth={2.2} color="var(--accent-green)" />
                   <span>{t('chatWithValet')}</span>
                 </a>
               </div>
+            )}
             </div>
           )}
 
@@ -331,7 +363,9 @@ export default function GuestTicketView({ ticketId, onBack }) {
             <h3 style={{ fontSize: '1.5rem', fontWeight: 800, margin: '0 0 24px 0' }}>{t('confirmReturnDetails')}</h3>
             <p style={{ textAlign: isRtl ? 'right' : 'left', fontWeight: 600, marginBottom: '8px' }}>{t('deliverCarTo')}</p>
             <select className="vibrant-input" style={{ marginBottom: '32px', cursor: 'pointer' }} value={requestDetails.location} onChange={(e) => setRequestDetails({ ...requestDetails, location: e.target.value })}>
-              {(venueSettings.returnLocations || ['Main Entrance']).map(loc => <option key={loc}>{loc}</option>)}
+              {(venueSettings.returnLocations?.length ? venueSettings.returnLocations : ['Main Entrance']).map(loc => (
+                <option key={loc} value={loc}>{loc}</option>
+              ))}
             </select>
             {ticket.isVipMember && (
               <div style={{ marginTop: '-16px', marginBottom: '24px', textAlign: isRtl ? 'right' : 'left' }}>
@@ -384,23 +418,40 @@ export default function GuestTicketView({ ticketId, onBack }) {
       )}
 
       {showPaymentModal && (
-        <div className="modal-overlay">
-          <div className="vibrant-card animate-slide-up">
-            <h3 style={{ fontSize: '1.5rem', fontWeight: 800, margin: '0 0 8px 0' }}>{t('completePayment')}</h3>
-            <p style={{ color: 'var(--text-muted)', marginBottom: '24px', fontWeight: 500 }}>
-              {checkoutService === 'ev' ? t('evChargingTopUp') : t('premiumWashService')}:{' '}
-              <strong>${checkoutService === 'ev' ? evChargePrice : effectiveWashPrice}.00</strong>
-            </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '24px' }}>
-              <button onClick={() => checkoutService === 'ev' ? handleEvCheckout('Apple Pay') : handleWashCheckout('Apple Pay')} className="btn-apple-pay"><ApplePayLogo /></button>
-              <button onClick={() => checkoutService === 'ev' ? handleEvCheckout('Google Pay') : handleWashCheckout('Google Pay')} className="btn-google-pay"><GooglePayLogo /></button>
-            </div>
-            <button onClick={() => setShowPaymentModal(false)} className="btn-outline" style={{ width: '100%' }}>{t('cancel')}</button>
-          </div>
-        </div>
-      )}
+     <div className="modal-overlay">
+       <div className="vibrant-card animate-slide-up">
+         <h3 style={{ fontSize: '1.5rem', fontWeight: 800, margin: '0 0 8px 0' }}>
+           {paymentsEnabled ? t('completePayment') : t('confirmServiceRequest')}
+         </h3>
+         <p style={{ color: 'var(--text-muted)', marginBottom: paymentsEnabled ? '24px' : '12px', fontWeight: 500 }}>
+           {checkoutService === 'ev' ? t('evChargingTopUp') : t('premiumWashService')}:{' '}
+           <strong>${checkoutService === 'ev' ? evChargePrice : effectiveWashPrice}.00</strong>
+         </p>
+         {paymentsEnabled ? (
+           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '24px' }}>
+             <button onClick={() => checkoutService === 'ev' ? handleEvCheckout('Apple Pay') : handleWashCheckout('Apple Pay')} className="btn-apple-pay"><ApplePayLogo /></button>
+             <button onClick={() => checkoutService === 'ev' ? handleEvCheckout('Google Pay') : handleWashCheckout('Google Pay')} className="btn-google-pay"><GooglePayLogo /></button>
+           </div>
+         ) : (
+           <>
+             <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', lineHeight: 1.5, margin: '0 0 22px 0', background: 'var(--bg-color)', padding: '12px 14px', borderRadius: '12px', border: '1px solid var(--card-border)', fontWeight: 600 }}>
+               {t('payAtVenueNote')}
+             </p>
+             <button
+               onClick={() => checkoutService === 'ev' ? handleEvCheckout('Pay at Venue') : handleWashCheckout('Pay at Venue')}
+               className="btn-green"
+               style={{ width: '100%', marginBottom: '12px' }}
+             >
+               {t('confirmPayAtVenue')}
+             </button>
+           </>
+         )}
+         <button onClick={() => setShowPaymentModal(false)} className="btn-outline" style={{ width: '100%' }}>{t('cancel')}</button>
+       </div>
+     </div>
+   )}
 
-      {showTipModal && (
+      {paymentsEnabled && showTipModal && (
         <div className="modal-overlay">
           <div className="vibrant-card animate-slide-up">
             <h3 style={{ fontSize: '1.5rem', fontWeight: 800, margin: '0 0 8px 0' }}>{t('vehicleDelivered')}</h3>

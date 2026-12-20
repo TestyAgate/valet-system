@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import {
   Droplets, Zap, BatteryCharging, ShieldCheck, Banknote, Lock, Unlock,
   ArrowUp, ArrowDown, X, Plus, FileText, Download, KeyRound, ShieldAlert,
-  BarChart3, Map, Settings
+  BarChart3, Map, Settings, User, Phone
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update, set, query, orderByChild, equalTo } from 'firebase/database';
@@ -124,7 +124,15 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
         const plates = [];
         const staffMap = {};
         Object.entries(usersObj).forEach(([uid, u]) => {
-          staffMap[uid] = { name: u.name || '', email: u.email || '', role: u.role || '' };
+          staffMap[uid] = {
+            uid,
+            name: u.name || '',
+            email: u.email || '',
+            phone: u.phone || '',
+            role: u.role || '',
+            venueId: u.venueId || '',
+            activeShift: u.activeShift || null
+          };
           if (u.garage) {
             Object.values(u.garage).forEach(car => {
               if (car.licensePlate) plates.push(car.licensePlate.trim().toUpperCase());
@@ -341,10 +349,35 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
 
         <div>
           {/* ===================== TAB 1: LIVE OPERATIONS (MAIN PAGE) ===================== */}
-          {activeTab === 'operations' && (
-            <div style={{ overflowX: 'auto' }}>
-              <table className="luxury-table animate-slide-up">
-                <thead><tr><th>{t('vehicle')}</th><th>{t('plateCol')}</th><th>{t('spot')}</th><th>{t('valetStatus')}</th><th>{t('servicesCol')}</th><th>{t('timeParkedCol')}</th><th>{t('actionsCol')}</th></tr></thead>
+          {activeTab === 'operations' && (() => {
+            const onShiftStaff = Object.values(staffDirectory).filter(
+              (s) => s.venueId === venueId && s.activeShift?.name
+            );
+            return (
+            <div>
+              {onShiftStaff.length > 0 && (
+                <div style={{ background: 'var(--card-bg)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '12px 16px', marginBottom: '16px', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                  <span className="inline-icon-row" style={{ fontSize: '0.78rem', fontWeight: 900, color: 'var(--accent-green)', textTransform: 'uppercase', letterSpacing: '0.8px' }}>
+                    <User size={14} strokeWidth={2.5} />
+                    <span>{t('onShiftNow')}:</span>
+                  </span>
+                  {onShiftStaff.map((s) => (
+                    <span
+                      key={s.uid}
+                      className="inline-icon-row"
+                      style={{ background: 'var(--bg-color)', border: '1px solid var(--card-border)', padding: '5px 11px', borderRadius: '999px', fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-main)' }}
+                    >
+                      <span>{s.activeShift.name}</span>
+                      {s.activeShift.phone && (
+                        <span style={{ color: 'var(--text-muted)', fontSize: '0.76rem' }} dir="ltr">• {s.activeShift.phone}</span>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div style={{ overflowX: 'auto' }}>
+                <table className="luxury-table animate-slide-up">
+                  <thead><tr><th>{t('vehicle')}</th><th>{t('plateCol')}</th><th>{t('spot')}</th><th>{t('valetStaffCol')}</th><th>{t('valetStatus')}</th><th>{t('servicesCol')}</th><th>{t('timeParkedCol')}</th><th>{t('actionsCol')}</th></tr></thead>
                 <tbody>
                   {parkedCars.map(tk => {
                     const { time } = formatDateTime(tk.timestamps?.parkedAt);
@@ -361,6 +394,16 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                         <td style={{ color: 'var(--text-main)', fontWeight: '700' }}>{tk.vehicle?.make || 'Waiting for details'} {tk.vehicle?.model || ''}</td>
                         <td style={{ fontWeight: 600 }}>{tk.vehicle?.licensePlate || '-'}</td>
                         <td style={{ fontWeight: '800' }}>{tk.parkingSpot || '-'}</td>
+                        <td>
+                          <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--text-main)' }}>
+                            {tk.parkedByName || staffDirectory[tk.parkedByUserId]?.name || staffDirectory[tk.parkedByUserId]?.email || '-'}
+                          </div>
+                          {tk.parkedByPhone && (
+                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }} dir="ltr">
+                              {tk.parkedByPhone}
+                            </div>
+                          )}
+                        </td>
                         <td>
                           {tk.status === 'draft' && <span className="status-badge status-draft">Draft</span>}
                           {tk.status === 'parked' && <span className="status-badge status-parked">Parked</span>}
@@ -408,11 +451,13 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                       </tr>
                     );
                   })}
-                  {parkedCars.length === 0 && <tr><td colSpan="7" style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)' }}>{t('noCarsOnSite')}</td></tr>}
+                  {parkedCars.length === 0 && <tr><td colSpan="8" style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)' }}>{t('noCarsOnSite')}</td></tr>}
                 </tbody>
               </table>
+              </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* ===================== TAB 2: PIN-PROTECTED MANAGER PANEL ===================== */}
           {activeTab === 'manager' && isManagerUnlocked && (
@@ -452,34 +497,35 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                 const filteredHistory = showAllMetricsDates
                   ? history
                   : history.filter((t) => {
-                      const refTs = t.timestamps?.retrievedAt || t.timestamps?.parkedAt;
-                      return refTs ? getLocalDateKey(refTs) === selectedPayoutDate : false;
-                    });
+                    const refTs = t.timestamps?.retrievedAt || t.timestamps?.parkedAt;
+                    return refTs ? getLocalDateKey(refTs) === selectedPayoutDate : false;
+                  });
 
                 let grossTipsTotal = 0;
                 let grossWashTotal = 0;
                 let grossEvTotal = 0;
                 const valetBuckets = {};
 
-                filteredHistory.forEach((t) => {
-                  const valetUid = t.retrievedByUserId || t.parkedByUserId || 'team';
+                filteredHistory.forEach((tk) => {
+                  const valetUid = tk.retrievedByUserId || tk.parkedByUserId || 'team';
                   const staffRec = staffDirectory[valetUid];
-                  const valetName = staffRec?.name || staffRec?.email || t.retrievedByName || t.parkedByName || 'Valet Team';
+                  const valetName = tk.retrievedByName || tk.parkedByName || staffRec?.name || staffRec?.email || 'Valet Team';
+                  const bucketKey = valetName.trim().toLowerCase();
 
-                  if (!valetBuckets[valetUid]) {
-                    valetBuckets[valetUid] = { uid: valetUid, name: valetName, cars: 0, grossTips: 0, netTips: 0 };
+                  if (!valetBuckets[bucketKey]) {
+                    valetBuckets[bucketKey] = { uid: bucketKey, name: valetName, cars: 0, grossTips: 0, netTips: 0 };
                   }
-                  valetBuckets[valetUid].cars += 1;
+                  valetBuckets[bucketKey].cars += 1;
 
-                  if (t.tippedAmount) {
-                    const gross = Number(t.tippedAmount) || 0;
+                  if (tk.tippedAmount) {
+                    const gross = Number(tk.tippedAmount) || 0;
                     const net = +(gross * (1 - tipFeePct / 100)).toFixed(2);
                     grossTipsTotal += gross;
-                    valetBuckets[valetUid].grossTips += gross;
-                    valetBuckets[valetUid].netTips = +(valetBuckets[valetUid].netTips + net).toFixed(2);
+                    valetBuckets[bucketKey].grossTips += gross;
+                    valetBuckets[bucketKey].netTips = +(valetBuckets[bucketKey].netTips + net).toFixed(2);
                   }
-                  if (t.washPaid) grossWashTotal += Number(t.washTransaction?.amount ?? venueSettings.carWashPrice ?? 25);
-                  if (t.evPaid) grossEvTotal += Number(t.evTransaction?.amount ?? venueSettings.evChargingPrice ?? 20);
+                  if (tk.washPaid || tk.wantsWash) grossWashTotal += Number(tk.washTransaction?.amount ?? venueSettings.carWashPrice ?? 25);
+                  if (tk.evPaid || tk.wantsEvCharge) grossEvTotal += Number(tk.evTransaction?.amount ?? venueSettings.evChargingPrice ?? 20);
                 });
 
                 const netTipsTotal = +(grossTipsTotal * (1 - tipFeePct / 100)).toFixed(2);
@@ -561,49 +607,54 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                       <table className="luxury-table">
                         <thead><tr><th>{t('vehicle')}</th><th>{t('plateCol')}</th><th>{t('valetStaffCol')}</th><th>{t('date')}</th><th>{t('servicesCol')}</th><th>{t('netTipCol')}</th><th>{t('retrievalTimeCol')}</th><th>{t('inspectionCol')}</th></tr></thead>
                         <tbody>
-                          {filteredHistory.map(t => {
-                            const { date } = formatDateTime(t.timestamps?.parkedAt);
-                            const retrievedAt = t.timestamps?.retrievedAt || 0;
-                            const requestedAt = t.timestamps?.requestedAt || 0;
+                          {filteredHistory.map((tk) => {
+                            const { date } = formatDateTime(tk.timestamps?.parkedAt);
+                            const retrievedAt = tk.timestamps?.retrievedAt || 0;
+                            const requestedAt = tk.timestamps?.requestedAt || 0;
                             const ms = (retrievedAt > requestedAt && requestedAt > 0) ? retrievedAt - requestedAt : 0;
                             const mins = Math.floor(ms / 60000);
                             const secs = ((ms % 60000) / 1000).toFixed(0);
-                            const valetUid = t.retrievedByUserId || t.parkedByUserId;
-                            const valetLabel = staffDirectory[valetUid]?.name || staffDirectory[valetUid]?.email || t.retrievedByName || t.parkedByName || '-';
-                            const netTip = t.tippedAmount ? +(Number(t.tippedAmount) * (1 - tipFeePct / 100)).toFixed(2) : 0;
+                            const parkedName = tk.parkedByName || staffDirectory[tk.parkedByUserId]?.name || staffDirectory[tk.parkedByUserId]?.email || '-';
+                            const deliveredName = tk.retrievedByName || staffDirectory[tk.retrievedByUserId]?.name || '';
+                            const netTip = tk.tippedAmount ? +(Number(tk.tippedAmount) * (1 - tipFeePct / 100)).toFixed(2) : 0;
 
                             return (
-                              <tr key={t.id}>
-                                <td style={{ color: 'var(--text-main)', fontWeight: '700' }}>{t.vehicle?.make || 'Unknown'} {t.vehicle?.model || ''}</td>
-                                <td style={{ fontWeight: 600 }}>{t.vehicle?.licensePlate || ''}</td>
-                                <td style={{ fontWeight: 600, color: 'var(--text-muted)', fontSize: '0.86rem' }}>{valetLabel}</td>
+                              <tr key={tk.id}>
+                                <td style={{ color: 'var(--text-main)', fontWeight: '700' }}>{tk.vehicle?.make || 'Unknown'} {tk.vehicle?.model || ''}</td>
+                                <td style={{ fontWeight: 600 }}>{tk.vehicle?.licensePlate || ''}</td>
+                                <td style={{ fontWeight: 600, color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+                                  <div><strong style={{ color: 'var(--text-main)' }}>{parkedName}</strong></div>
+                                  {deliveredName && deliveredName !== parkedName && (
+                                    <div style={{ fontSize: '0.75rem' }}>{t('deliveredByLabel')}: {deliveredName}</div>
+                                  )}
+                                </td>
                                 <td style={{ fontWeight: 500 }}>{date}</td>
-                                <td style={{ fontWeight: 700, color: (t.washPaid || t.evPaid) ? '#0ea5e9' : 'var(--text-muted)' }}>
-                                  {!t.washPaid && !t.evPaid ? 'No' : (
-                                    <span className="inline-icon-row">
-                                      {t.washPaid && <><Droplets size={13} /><span>Wash</span></>}
-                                      {t.washPaid && t.evPaid && <span>+</span>}
-                                      {t.evPaid && <><Zap size={13} color="#f59e0b" /><span style={{ color: '#d97706' }}>EV</span></>}
+                                <td style={{ fontWeight: 700, color: (tk.washPaid || tk.wantsWash || tk.evPaid || tk.wantsEvCharge) ? '#0ea5e9' : 'var(--text-muted)' }}>
+                                  {!(tk.washPaid || tk.wantsWash) && !(tk.evPaid || tk.wantsEvCharge) ? 'No' : (
+                                    <span className="inline-icon-row" style={{ gap: '6px' }}>
+                                      {(tk.washPaid || tk.wantsWash) && <><Droplets size={13} /><span>Wash</span></>}
+                                      {(tk.washPaid || tk.wantsWash) && (tk.evPaid || tk.wantsEvCharge) && <span>+</span>}
+                                      {(tk.evPaid || tk.wantsEvCharge) && <><Zap size={13} color="#f59e0b" /><span style={{ color: '#d97706' }}>EV</span></>}
                                     </span>
                                   )}
                                 </td>
                                 <td style={{ fontWeight: 800, color: 'var(--accent-green)' }}>
-                                  {t.tippedAmount ? `$${netTip.toFixed(2)}` : '-'}
+                                  {tk.tippedAmount ? `$${netTip.toFixed(2)}` : '-'}
                                 </td>
                                 <td style={{ color: mins > 5 ? 'var(--danger-red)' : 'var(--accent-green)', fontWeight: '800' }}>{mins}m {secs}s</td>
                                 <td>
-                                  {t.damagePhotos && Object.keys(t.damagePhotos).length > 0 ? (() => {
-                                    const refTime = t.timestamps?.retrievedAt || t.timestamps?.parkedAt || Date.now();
+                                  {tk.damagePhotos && Object.keys(tk.damagePhotos).length > 0 ? (() => {
+                                    const refTime = tk.timestamps?.retrievedAt || tk.timestamps?.parkedAt || Date.now();
                                     const daysLeft = Math.max(1, Math.ceil((PHOTO_RETENTION_MS - (Date.now() - refTime)) / (24 * 60 * 60 * 1000)));
                                     return (
                                       <button
                                         type="button"
-                                        onClick={() => setInspectTicket(t)}
+                                        onClick={() => setInspectTicket(tk)}
                                         className="btn-outline"
                                         style={{ padding: '5px 10px', fontSize: '0.76rem', boxShadow: 'none', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
                                       >
                                         <ShieldCheck size={14} strokeWidth={2.3} />
-                                        <span>{Object.keys(t.damagePhotos).length}/4 ({daysLeft}d)</span>
+                                        <span>{Object.keys(tk.damagePhotos).length}/4 ({daysLeft}d)</span>
                                       </button>
                                     );
                                   })() : (
@@ -925,6 +976,8 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
 
       {draftToEdit && (
         <LogArrivalModal
+        valetName={userProfile?.name || userProfile?.email || auth.currentUser?.email || 'Manager'}
+          valetPhone={userProfile?.phone || ''}
           occupiedKeyHooks={parkedCars.map(t => t.keyHook).filter(Boolean).map(String)}
           onClose={() => setDraftToEdit(null)}
           venueId={venueId}

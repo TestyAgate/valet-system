@@ -55,7 +55,9 @@ export default function LegalModal({ type, onClose }) {
 
               <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>4. Payments & Security</h4>
               <p style={{ margin: '0 0 10px 0', color: 'var(--text-muted)' }}>
-                Payment receipts record only masked last-4 card digits, payment method, and transaction totals. Vehicle release is protected by a one-time 4-digit Anti-Theft Handover PIN.
+                {BRAND_CONFIG.enableInAppPayments
+                  ? 'Payment receipts record only masked last-4 card digits, payment method, and transaction totals. Vehicle release is protected by a one-time 4-digit Anti-Theft Handover PIN.'
+                  : `Optional add-on services requested in the app are settled directly at the partner venue; ${BRAND_CONFIG.appName} does not collect or store payment card details inside the app. Vehicle release is protected by a one-time 4-digit Anti-Theft Handover PIN.`}
               </p>
 
               <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>5. Account & Data Deletion</h4>
@@ -75,14 +77,18 @@ export default function LegalModal({ type, onClose }) {
                 You agree to provide accurate license plate and contact details. Keep your one-time 4-digit Handover PIN confidential and share it only with uniformed valet personnel when collecting your keys.
               </p>
 
-              <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>3. Add-On Services & Gratuities</h4>
+              <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>3. Add-On Services</h4>
               <p style={{ margin: '0 0 10px 0', color: 'var(--text-muted)' }}>
-                Car Wash and EV Charging services are offered subject to bay availability at Tier 2 partner venues. Service prices are displayed clearly prior to checkout. Digital gratuities are settled through the venue manager.
+                {BRAND_CONFIG.enableInAppPayments
+                  ? 'Car Wash and EV Charging services are offered subject to bay availability at Tier 2 partner venues. Service prices are displayed clearly prior to checkout. Digital gratuities are settled through the venue manager.'
+                  : 'Car Wash and EV Charging requests are offered subject to bay availability at Tier 2 partner venues. Estimated service prices are displayed clearly prior to confirmation and settled directly with the partner venue upon pickup.'}
               </p>
 
-              <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>4. {BRAND_CONFIG.vipPlanName} Membership</h4>
+              <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>4. {BRAND_CONFIG.vipPlanName}</h4>
               <p style={{ margin: '0 0 10px 0', color: 'var(--text-muted)' }}>
-                {BRAND_CONFIG.vipPlanName} ($49/month) unlocks #1 Priority Retrieval, Cabin Pre-Conditioning, and 50% off eligible car washes at participating venues. Subscriptions may be canceled prior to the next renewal cycle.
+                {BRAND_CONFIG.enableInAppPayments
+                  ? `${BRAND_CONFIG.vipPlanName} ($49/month) unlocks #1 Priority Retrieval, Cabin Pre-Conditioning, and 50% off eligible car washes at participating venues. Subscriptions may be canceled prior to the next renewal cycle.`
+                  : `Complimentary ${BRAND_CONFIG.vipPlanName} recognition may be granted by participating partner venues to unlock #1 Priority Retrieval and Cabin Pre-Conditioning on-site.`}
               </p>
 
               <h4 style={{ margin: '14px 0 6px 0', fontWeight: 800 }}>5. Account Termination</h4>

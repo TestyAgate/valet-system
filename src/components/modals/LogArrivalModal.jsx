@@ -40,7 +40,9 @@ export default function LogArrivalModal({
   knownPlates,
   editingTicket = null,
   prefillVipData = null,
-  lockDetails = false
+  lockDetails = false,
+  valetName = '',
+  valetPhone = ''
 }) {
   const { t, isRtl } = useLanguage();
   const [newlyCreatedTicket, setNewlyCreatedTicket] = useState(null);
@@ -55,6 +57,12 @@ export default function LogArrivalModal({
   });
   const [damageNotes, setDamageNotes] = useState(editingTicket?.damageNotes || '');
 
+  const arePhotosLocked = Boolean(
+    editingTicket &&
+    editingTicket.id !== 'new' &&
+    (editingTicket.photosLocked || editingTicket.status !== 'draft')
+  );
+
   const damageAngles = [
     { key: 'front', label: t('angleFront') },
     { key: 'back', label: t('angleBack') },
@@ -63,7 +71,7 @@ export default function LogArrivalModal({
   ];
 
   const handlePhotoUpload = async (angleKey, file) => {
-    if (!file) return;
+    if (!file || arePhotosLocked) return;
     try {
       const compressed = await compressImageToDataUrl(file);
       setDamagePhotos(prev => ({ ...prev, [angleKey]: compressed }));
@@ -175,30 +183,43 @@ export default function LogArrivalModal({
     });
     const hasPhotos = Object.keys(cleanedPhotos).length > 0;
 
+    const resolvedValetName = valetName || auth.currentUser?.email || 'Valet Staff';
+    const resolvedValetPhone = (valetPhone || '').trim();
+    const now = Date.now();
+
     if (editingTicket) {
-      if (lockDetails) {
-        await update(ref(db, `tickets/${editingTicket.id}`), {
-          parkingSpot: formData.spot,
-          keyHook: cleanedHook,
-          damagePhotos: hasPhotos ? cleanedPhotos : null,
-          damageNotes: damageNotes.trim() || null
-        });
-      } else {
-        await update(ref(db, `tickets/${editingTicket.id}`), {
-          guestPhone: fullPhone,
-          customerId: formData.customerId || null,
-          vehicle: { make: formData.make, model: formData.model, color: formData.color, licensePlate: normalizedPlate },
-          parkingSpot: formData.spot,
-          keyHook: cleanedHook,
-          damagePhotos: hasPhotos ? cleanedPhotos : null,
-          damageNotes: damageNotes.trim() || null,
-          status: editingTicket.status === 'draft' ? 'parked' : editingTicket.status,
-          'timestamps/parkedAt': editingTicket.status === 'draft' ? Date.now() : (editingTicket.timestamps?.parkedAt || Date.now())
-        });
+      const baseUpdates = lockDetails
+        ? {
+            parkingSpot: formData.spot,
+            keyHook: cleanedHook
+          }
+        : {
+            guestPhone: fullPhone,
+            customerId: formData.customerId || null,
+            vehicle: { make: formData.make, model: formData.model, color: formData.color, licensePlate: normalizedPlate },
+            parkingSpot: formData.spot,
+            keyHook: cleanedHook,
+            status: editingTicket.status === 'draft' ? 'parked' : editingTicket.status,
+            'timestamps/parkedAt': editingTicket.status === 'draft' ? now : (editingTicket.timestamps?.parkedAt || now)
+          };
+
+      if (editingTicket.status === 'draft') {
+        baseUpdates.parkedByUserId = auth.currentUser?.uid || editingTicket.parkedByUserId || null;
+        baseUpdates.parkedByName = resolvedValetName;
+        baseUpdates.parkedByPhone = resolvedValetPhone;
       }
+
+      if (!arePhotosLocked) {
+        baseUpdates.damagePhotos = hasPhotos ? cleanedPhotos : null;
+        baseUpdates.damageNotes = damageNotes.trim() || null;
+        baseUpdates.photosLocked = true;
+        baseUpdates.photosLockedAt = now;
+      }
+
+      await update(ref(db, `tickets/${editingTicket.id}`), baseUpdates);
       onClose();
     } else {
-      const ticketId = "tk_" + Date.now().toString(36) + "_" + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "").slice(0, 12) : Math.random().toString(36).slice(2, 14));
+      const ticketId = "tk_" + now.toString(36) + "_" + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "").slice(0, 12) : Math.random().toString(36).slice(2, 14));
       await set(ref(db, `tickets/${ticketId}`), {
         venueId: venueId,
         guestPhone: fullPhone,
@@ -209,9 +230,13 @@ export default function LogArrivalModal({
         keyHook: cleanedHook,
         damagePhotos: hasPhotos ? cleanedPhotos : null,
         damageNotes: damageNotes.trim() || null,
+        photosLocked: true,
+        photosLockedAt: now,
         status: 'parked',
-        parkedByUserId: auth.currentUser.uid,
-        timestamps: { parkedAt: Date.now(), requestedAt: null, retrievedAt: null }
+        parkedByUserId: auth.currentUser?.uid || null,
+        parkedByName: resolvedValetName,
+        parkedByPhone: resolvedValetPhone,
+        timestamps: { created: now, parkedAt: now, requestedAt: null, retrievedAt: null }
       });
 
       if (formData.customerId || prefillVipData) {
@@ -459,20 +484,71 @@ export default function LogArrivalModal({
               </>
             )}
 
-            <div style={{ background: 'var(--bg-color)', border: '1.5px solid var(--card-border)', borderRadius: '14px', padding: '12px', marginBottom: '16px', textAlign: isRtl ? 'right' : 'left' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+            <div style={{ background: 'var(--bg-color)', border: `1.5px solid ${arePhotosLocked ? 'rgba(245, 158, 11, 0.5)' : 'var(--card-border)'}`, borderRadius: '14px', padding: '12px', marginBottom: '16px', textAlign: isRtl ? 'right' : 'left' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '8px', flexWrap: 'wrap' }}>
                 <span className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.82rem', color: 'var(--text-main)' }}>
                   <ShieldCheck size={15} strokeWidth={2.4} color="var(--accent-green)" />
                   <span>{t('arrivalDamageShield')}</span>
                 </span>
-                <span style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--accent-green)' }}>
-                  {t('photosCount', { count: Object.values(damagePhotos).filter(Boolean).length })}
-                </span>
+                {arePhotosLocked ? (
+                  <span className="inline-icon-row" style={{ fontSize: '0.72rem', fontWeight: 800, color: '#b45309', background: '#fef3c7', padding: '2px 8px', borderRadius: '999px' }}>
+                    <Lock size={11} strokeWidth={2.5} />
+                    <span>{t('photosLockedBadge')}</span>
+                  </span>
+                ) : (
+                  <span style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--accent-green)' }}>
+                    {t('photosCount', { count: Object.values(damagePhotos).filter(Boolean).length })}
+                  </span>
+                )}
               </div>
+
+              {arePhotosLocked && (
+                <p style={{ margin: '0 0 10px 0', fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, lineHeight: 1.4 }}>
+                  {t('photosLockedNote')}
+                </p>
+              )}
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '10px' }}>
                 {damageAngles.map(({ key, label }) => {
                   const preview = damagePhotos[key];
+                  if (arePhotosLocked) {
+                    return (
+                      <div
+                        key={key}
+                        style={{
+                          position: 'relative',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          height: '76px',
+                          borderRadius: '10px',
+                          border: preview ? '1.5px solid var(--accent-green)' : '1.5px solid var(--card-border)',
+                          background: preview ? '#0f172a' : 'var(--card-bg)',
+                          overflow: 'hidden',
+                          opacity: preview ? 1 : 0.65
+                        }}
+                      >
+                        {preview ? (
+                          <>
+                            <img src={preview} alt={label} style={{ width: '100%', height: '100%', objectFit: 'cover', opacity: 0.9 }} />
+                            <span className="inline-icon-row" style={{ position: 'absolute', bottom: '4px', insetInlineStart: '6px', background: 'rgba(15,23,42,0.88)', color: '#fff', fontSize: '0.68rem', fontWeight: 800, padding: '2px 6px', borderRadius: '6px' }}>
+                              <Lock size={10} strokeWidth={2.6} color="#fbbf24" />
+                              <span>{label}</span>
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <Lock size={15} strokeWidth={2.2} color="var(--text-muted)" />
+                            <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', marginTop: '4px' }}>
+                              {label} • {t('photoNotCaptured')}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    );
+                  }
+
                   return (
                     <label
                       key={key}
@@ -520,9 +596,10 @@ export default function LogArrivalModal({
                 type="text"
                 placeholder={t('damageNotesPlaceholder')}
                 className="vibrant-input"
-                style={{ marginBottom: 0, padding: '8px 12px', fontSize: '0.84rem' }}
+                style={{ marginBottom: 0, padding: '8px 12px', fontSize: '0.84rem', opacity: arePhotosLocked ? 0.75 : 1 }}
                 value={damageNotes}
-                onChange={(e) => setDamageNotes(e.target.value)}
+                disabled={arePhotosLocked}
+                onChange={(e) => !arePhotosLocked && setDamageNotes(e.target.value)}
               />
             </div>
 

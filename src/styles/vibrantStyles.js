@@ -1491,4 +1491,184 @@ export const vibrantStyles = `
     -webkit-text-security: disc;
     text-security: disc;
   }
+
+  /* --- VALET COMMAND CENTER LAYOUT --- */
+  @keyframes urgentPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.35), var(--shadow-md); }
+    50% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0), var(--shadow-lg); }
+  }
+  @keyframes liveDotPulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.82); }
+  }
+  .valet-live-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent-green);
+    display: inline-block;
+    animation: liveDotPulse 1.8s ease-in-out infinite;
+    flex-shrink: 0;
+  }
+  .valet-actions-bar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  @media (min-width: 768px) {
+    .valet-actions-bar {
+      display: flex;
+      gap: 12px;
+    }
+    .valet-actions-bar > button {
+      width: auto !important;
+      padding-inline: 22px !important;
+    }
+  }
+  .valet-command-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  @media (min-width: 768px) {
+    .valet-command-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+  }
+  .valet-stat-tile {
+    position: relative;
+    background: var(--card-bg);
+    border: 2px solid var(--card-border);
+    border-radius: 18px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    text-align: start;
+    cursor: pointer;
+    font-family: var(--font-ui);
+    box-shadow: var(--shadow-sm);
+    transition: transform 0.16s ease, border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+  }
+  .valet-stat-tile:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+  }
+  .valet-stat-tile.urgent-pulse {
+    border-color: rgba(239, 68, 68, 0.72);
+    background: linear-gradient(135deg, rgba(239, 68, 68, 0.1) 0%, var(--card-bg) 75%);
+    animation: urgentPulse 2s ease-in-out infinite;
+  }
+  .valet-stat-count {
+    font-size: 1.75rem;
+    font-weight: 900;
+    line-height: 1;
+    letter-spacing: -0.5px;
+    color: var(--text-main);
+  }
+  .valet-stat-label {
+    font-size: 0.76rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+  }
+  .valet-urgent-banner {
+    width: 100%;
+    box-sizing: border-box;
+    margin-bottom: 16px;
+    padding: 13px 16px;
+    border-radius: 16px;
+    border: 1.5px solid rgba(239, 68, 68, 0.45);
+    background: linear-gradient(135deg, #dc2626 0%, #ef4444 100%);
+    color: #ffffff;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    cursor: pointer;
+    font-family: var(--font-ui);
+    font-weight: 800;
+    font-size: 0.9rem;
+    box-shadow: 0 10px 26px rgba(239, 68, 68, 0.3);
+  }
+  .valet-cards-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+    align-items: start;
+  }
+  @media (min-width: 720px) {
+    .valet-cards-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+  }
+  @media (min-width: 1120px) {
+    .valet-cards-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  .valet-empty-state {
+    background: var(--card-bg);
+    border: 1.5px dashed var(--card-border);
+    border-radius: 20px;
+    padding: 42px 20px;
+    text-align: center;
+    color: var(--text-muted);
+    font-weight: 600;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+    .valet-top-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 10px;
+    margin-bottom: 18px;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .valet-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .valet-logout-btn {
+    font-size: 0.84rem;
+    padding: 9px 14px;
+    box-shadow: none;
+    width: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  @media (max-width: 640px) {
+    .valet-header-actions .glass-icon-btn {
+      width: 40px;
+      height: 40px;
+    }
+    .valet-header-actions .lang-pill-light {
+      height: 40px;
+      padding: 0 10px;
+      font-size: 0.78rem;
+    }
+    .valet-logout-btn {
+      width: 40px !important;
+      height: 40px;
+      padding: 0 !important;
+      border-radius: 50% !important;
+    }
+    .valet-logout-label {
+      display: none;
+    }
+  }
 `;

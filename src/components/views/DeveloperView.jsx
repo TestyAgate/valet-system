@@ -2,7 +2,8 @@ import { signOutAndUnbindPush } from '../../utils/fcm';
 import { useState, useEffect } from 'react';
 import {
   Building2, UtensilsCrossed, Star, MapPin, Droplets, Zap, Banknote,
-  Car, Briefcase, Crown, BarChart3, ReceiptText, ArrowRight, Check, X, Plus
+  Car, Briefcase, Crown, BarChart3, ReceiptText, ArrowRight, Check, X, Plus,
+  Camera, ShieldCheck, Lock, Unlock, Phone, Clock, Trash2, Download, FileText, User, Eye
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update, set, remove } from 'firebase/database';
@@ -23,6 +24,17 @@ export default function DeveloperView({ userProfile }) {
   const [newPassword, setNewPassword] = useState('');
   const [newUserRole, setNewUserRole] = useState('valet_runner');
   const [newUserVenue, setNewUserVenue] = useState('');
+  const [newStaffName, setNewStaffName] = useState('');
+  const [newStaffPhone, setNewStaffPhone] = useState('');
+  const [newStaffPhoneLocked, setNewStaffPhoneLocked] = useState(false);
+  const [editingStaff, setEditingStaff] = useState(null);
+
+  // Ticket & Photo Audit tab filters
+  const [ticketVenueCategory, setTicketVenueCategory] = useState('all'); // 'all' | 'hotel' | 'restaurant'
+  const [ticketVenueFilter, setTicketVenueFilter] = useState('all');
+  const [ticketStatusFilter, setTicketStatusFilter] = useState('all'); // 'all' | 'live' | 'draft' | 'parked' | 'requested' | 'transit' | 'retrieved' | 'photos'
+  const [ticketSearch, setTicketSearch] = useState('');
+  const [inspectDevTicket, setInspectDevTicket] = useState(null);
   const [devConfirm, setDevConfirm] = useState({
     isOpen: false,
     title: '',
@@ -174,16 +186,56 @@ export default function DeveloperView({ userProfile }) {
       const userCredential = await createUserWithEmailAndPassword(secondaryAuth, newEmail, newPassword);
       const newUid = userCredential.user.uid;
 
-      await set(ref(db, `users/${newUid}`), { role: newUserRole, venueId: newUserVenue, email: newEmail });
+      await set(ref(db, `users/${newUid}`), {
+        role: newUserRole,
+        venueId: newUserVenue,
+        email: newEmail,
+        name: newStaffName.trim(),
+        phone: newStaffPhone.trim(),
+        phoneLocked: Boolean(newStaffPhoneLocked && newStaffPhone.trim())
+      });
       await secondaryAuth.signOut();
 
       const createdEmail = newEmail;
       setNewEmail('');
       setNewPassword('');
+      setNewStaffName('');
+      setNewStaffPhone('');
+      setNewStaffPhoneLocked(false);
       showNotice('Account Created', `Staff login for ${createdEmail} has been provisioned and linked to ${newUserVenue}.`, false);
     } catch (error) {
       showNotice('Creation Error', error.message, true);
     }
+  };
+
+  const handleSaveStaffEdit = async (e) => {
+    e.preventDefault();
+    if (!editingStaff) return;
+    const cleanPhone = (editingStaff.phone || '').trim();
+    await update(ref(db, `users/${editingStaff.uid}`), {
+      name: (editingStaff.name || '').trim(),
+      phone: cleanPhone,
+      phoneLocked: Boolean(editingStaff.phoneLocked && cleanPhone)
+    });
+    setEditingStaff(null);
+    showNotice('Staff Updated', 'Staff name, phone number, and lock preference saved.', false);
+  };
+
+  const promptDeleteTicket = (ticket) => {
+    setDevConfirm({
+      isOpen: true,
+      singleButton: false,
+      confirmText: 'Delete Ticket',
+      title: 'Delete Ticket Permanently?',
+      message: `Permanently delete ticket ${ticket.id} (${ticket.vehicle?.make || 'Vehicle'} ${ticket.vehicle?.licensePlate || ''}) including all arrival photos and timeline records?`,
+      isDanger: true,
+      onConfirm: async () => {
+        await remove(ref(db, `tickets/${ticket.id}`));
+        setInspectDevTicket((prev) => (prev?.id === ticket.id ? null : prev));
+        setDevConfirm((prev) => ({ ...prev, isOpen: false }));
+      },
+      onCancel: () => setDevConfirm((prev) => ({ ...prev, isOpen: false }))
+    });
   };
 
   const handleResetPassword = async (emailToReset) => {
@@ -403,6 +455,7 @@ export default function DeveloperView({ userProfile }) {
         <div style={{ display: 'flex', gap: '12px', marginBottom: '24px', overflowX: 'auto', paddingBottom: '6px' }}>
           {[
             { id: 'venues', label: `Client Venues (${allVenues.length})` },
+            { id: 'tickets', label: 'Tickets & Photos' },
             { id: 'users', label: 'Staff Creation' },
             { id: 'finance', label: 'Global Revenue' },
             { id: 'customers', label: 'Customers & Support' }
@@ -423,6 +476,7 @@ export default function DeveloperView({ userProfile }) {
         </div>
 
         <div>
+
           {/* ===================== 1. CLIENT VENUES ===================== */}
           {activeTab === 'venues' && (() => {
             const q = venueSearch.trim().toLowerCase();
@@ -454,7 +508,7 @@ export default function DeveloperView({ userProfile }) {
                   <h3 style={{ marginTop: 0, fontWeight: 800, color: 'var(--dev-black)' }}>Add New Client Venue</h3>
                   <form onSubmit={handleCreateVenue} style={{ display: 'flex', gap: '12px', alignItems: 'flex-start', flexWrap: 'wrap' }}>
                     <input placeholder="Venue ID (e.g. venue_002)" required className="vibrant-input dev-focus" value={newVenueId} onChange={(e) => setNewVenueId(e.target.value.toLowerCase().replace(/\s+/g, '_'))} style={{ flex: 1, minWidth: '140px' }} />
-                    <input placeholder="Display Name (e.g. Waldorf Astoria)" required className="vibrant-input dev-focus" value={newVenueName} onChange={(e) => setNewVenueName(e.target.value)} style={{ flex: 2, minWidth: '180px' }} />
+                    <input placeholder="Display Name (e.g. Grand Horizon Hotel)" required className="vibrant-input dev-focus" value={newVenueName} onChange={(e) => setNewVenueName(e.target.value)} style={{ flex: 2, minWidth: '180px' }} />
                     <select className="vibrant-input dev-focus" value={newVenueCategory} onChange={(e) => setNewVenueCategory(e.target.value)} style={{ flex: 1, minWidth: '130px' }}>
                       <option value="hotel">Hotel</option>
                       <option value="restaurant">Restaurant</option>
@@ -510,7 +564,7 @@ export default function DeveloperView({ userProfile }) {
                             <th>Display Name</th>
                             <th>Category</th>
                             <th>Location / GPS</th>
-                            <th>Rates & HQ Splits</th>
+                            <th>HQ Splits</th>
                             <th>SaaS Tier</th>
                             <th>Actions</th>
                           </tr>
@@ -538,17 +592,20 @@ export default function DeveloperView({ userProfile }) {
                                   'Not set'
                                 )}
                               </td>
-                              <td style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--dev-black)' }}>
-                                <div className="inline-icon-row" style={{ flexWrap: 'wrap' }}>
-                                  <Droplets size={13} color="var(--accent-blue)" />
-                                  <span>${v.settings?.carWashPrice ?? 25} ({v.settings?.washFeePercent ?? 5}%)</span>
-                                  <span>•</span>
-                                  <Zap size={13} color="#f59e0b" />
-                                  <span>${v.settings?.evChargingPrice ?? 20} ({v.settings?.evFeePercent ?? 5}%)</span>
-                                </div>
-                                <div className="inline-icon-row" style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: '2px' }}>
-                                  <Banknote size={13} color="var(--accent-green)" />
-                                  <span>Tip Cut: {v.settings?.tipFeePercent ?? 5}%</span>
+                              <td style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--dev-black)', whiteSpace: 'nowrap' }}>
+                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '12px' }}>
+                                  <span className="inline-icon-row" title="Car Wash HQ Cut" style={{ gap: '4px' }}>
+                                    <Droplets size={14} color="var(--accent-blue)" />
+                                    <span>{v.settings?.washFeePercent ?? 5}%</span>
+                                  </span>
+                                  <span className="inline-icon-row" title="EV Charging HQ Cut" style={{ gap: '4px' }}>
+                                    <Zap size={14} color="#f59e0b" />
+                                    <span>{v.settings?.evFeePercent ?? 5}%</span>
+                                  </span>
+                                  <span className="inline-icon-row" title="Valet Tip HQ Cut" style={{ gap: '4px' }}>
+                                    <Banknote size={14} color="var(--accent-green)" />
+                                    <span>{v.settings?.tipFeePercent ?? 5}%</span>
+                                  </span>
                                 </div>
                               </td>
                               <td>
@@ -598,6 +655,297 @@ export default function DeveloperView({ userProfile }) {
                               </td>
                             </tr>
                           ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+          
+          {/* ===================== 1B. TICKETS & PHOTO EVIDENCE AUDIT ===================== */}
+          {activeTab === 'tickets' && (() => {
+            const venueMap = {};
+            allVenues.forEach((v) => { venueMap[v.id] = v; });
+
+            const usersById = {};
+            const customerByPlate = {};
+            allUsers.forEach((u) => {
+              usersById[u.uid] = u;
+              if (u.garage) {
+                Object.values(u.garage).forEach((car) => {
+                  const p = (car.licensePlate || '').trim().toUpperCase();
+                  if (p) customerByPlate[p] = u;
+                });
+              }
+            });
+
+            const enriched = allTickets
+              .map((tk) => {
+                const venue = venueMap[tk.venueId] || {};
+                const venueCat = (venue.category || venue.type || 'hotel').toLowerCase();
+                const plateKey = (tk.vehicle?.licensePlate || '').trim().toUpperCase();
+                const customer = (tk.customerId && usersById[tk.customerId]) || (plateKey && customerByPlate[plateKey]) || null;
+                const parkedStaff = tk.parkedByUserId ? usersById[tk.parkedByUserId] : null;
+                const retrievedStaff = tk.retrievedByUserId ? usersById[tk.retrievedByUserId] : null;
+                const photoList = ['front', 'back', 'left', 'right']
+                  .map((angle) => ({ angle, src: tk.damagePhotos?.[angle] || null }))
+                  .filter((p) => Boolean(p.src));
+                const latestTs =
+                  tk.timestamps?.retrievedAt ||
+                  tk.timestamps?.readyAt ||
+                  tk.timestamps?.incomingAt ||
+                  tk.timestamps?.requestedAt ||
+                  tk.timestamps?.parkedAt ||
+                  tk.timestamps?.created ||
+                  0;
+                return {
+                  ...tk,
+                  _venueName: venue.name || tk.venueId || 'Unknown Venue',
+                  _venueCategory: venueCat,
+                  _customerName: customer?.name || 'Walk-In Guest',
+                  _customerEmail: customer?.email || '-',
+                  _customerPhone: customer?.phone || tk.guestPhone || '-',
+                  _parkedByName: tk.parkedByName || parkedStaff?.name || parkedStaff?.email || '-',
+                  _parkedByPhone: tk.parkedByPhone || parkedStaff?.phone || '',
+                  _retrievedByName: tk.retrievedByName || retrievedStaff?.name || retrievedStaff?.email || '-',
+                  _retrievedByPhone: tk.retrievedByPhone || retrievedStaff?.phone || '',
+                  _photos: photoList,
+                  _latestTs: latestTs
+                };
+              })
+              .sort((a, b) => b._latestTs - a._latestTs);
+
+            const q = ticketSearch.trim().toLowerCase();
+            const filtered = enriched.filter((tk) => {
+              if (ticketVenueCategory !== 'all' && tk._venueCategory !== ticketVenueCategory) return false;
+              if (ticketVenueFilter !== 'all' && tk.venueId !== ticketVenueFilter) return false;
+              if (ticketStatusFilter === 'live' && tk.status === 'retrieved') return false;
+              if (ticketStatusFilter === 'draft' && tk.status !== 'draft') return false;
+              if (ticketStatusFilter === 'parked' && tk.status !== 'parked') return false;
+              if (ticketStatusFilter === 'requested' && tk.status !== 'requested') return false;
+              if (ticketStatusFilter === 'transit' && tk.status !== 'incoming' && tk.status !== 'ready') return false;
+              if (ticketStatusFilter === 'retrieved' && tk.status !== 'retrieved') return false;
+              if (ticketStatusFilter === 'photos' && tk._photos.length === 0) return false;
+              if (!q) return true;
+              return (
+                (tk.id || '').toLowerCase().includes(q) ||
+                (tk._venueName || '').toLowerCase().includes(q) ||
+                (tk.vehicle?.licensePlate || '').toLowerCase().includes(q) ||
+                (tk.vehicle?.make || '').toLowerCase().includes(q) ||
+                (tk.vehicle?.model || '').toLowerCase().includes(q) ||
+                (tk.parkingSpot || '').toLowerCase().includes(q) ||
+                (tk._parkedByName || '').toLowerCase().includes(q) ||
+                (tk._retrievedByName || '').toLowerCase().includes(q) ||
+                (tk._customerName || '').toLowerCase().includes(q) ||
+                (tk._customerEmail || '').toLowerCase().includes(q) ||
+                (tk._customerPhone || '').toLowerCase().includes(q)
+              );
+            });
+
+            const liveCount = enriched.filter((t) => t.status !== 'retrieved').length;
+            const withPhotosCount = enriched.filter((t) => t._photos.length > 0).length;
+            const statusStyle = (st) => {
+              if (st === 'requested') return { bg: '#fef2f2', color: '#dc2626' };
+              if (st === 'incoming') return { bg: '#fffbeb', color: '#d97706' };
+              if (st === 'ready') return { bg: '#ecfdf5', color: '#059669' };
+              if (st === 'parked') return { bg: '#eff6ff', color: '#2563eb' };
+              if (st === 'draft') return { bg: '#f5f3ff', color: '#7c3aed' };
+              return { bg: '#f1f5f9', color: '#475569' };
+            };
+
+            return (
+              <div className="animate-slide-up" style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '20px' }}>
+                <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'left', boxSizing: 'border-box', background: '#ffffff' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px', marginBottom: '16px' }}>
+                    <div>
+                      <h3 style={{ margin: 0, fontWeight: 900, color: 'var(--dev-black)' }}>Ticket Timeline & Photo Evidence Tracker</h3>
+                      <p style={{ margin: '4px 0 0 0', color: 'var(--text-muted)', fontSize: '0.88rem', fontWeight: 500 }}>
+                        Inspect every arrival photo, full stage-by-stage timeline, customer profile, and valet chain of custody per venue.
+                      </p>
+                    </div>
+                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                      <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', padding: '8px 14px', borderRadius: '12px', textAlign: 'center' }}>
+                        <div style={{ fontSize: '0.68rem', fontWeight: 800, color: '#059669', textTransform: 'uppercase' }}>Live Now</div>
+                        <div style={{ fontSize: '1.2rem', fontWeight: 900, color: '#065f46' }}>{liveCount}</div>
+                      </div>
+                      <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', padding: '8px 14px', borderRadius: '12px', textAlign: 'center' }}>
+                        <div style={{ fontSize: '0.68rem', fontWeight: 800, color: '#2563eb', textTransform: 'uppercase' }}>With Photos</div>
+                        <div style={{ fontSize: '1.2rem', fontWeight: 900, color: '#1e3a8a' }}>{withPhotosCount}</div>
+                      </div>
+                      <div style={{ background: '#f8fafc', border: '1px solid var(--card-border)', padding: '8px 14px', borderRadius: '12px', textAlign: 'center' }}>
+                        <div style={{ fontSize: '0.68rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total</div>
+                        <div style={{ fontSize: '1.2rem', fontWeight: 900, color: 'var(--dev-black)' }}>{enriched.length}</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* VENUE CATEGORY + VENUE DROPDOWN */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      <button type="button" style={lightPillStyle(ticketVenueCategory === 'all')} onClick={() => setTicketVenueCategory('all')}>All Categories</button>
+                      <button type="button" style={lightPillStyle(ticketVenueCategory === 'hotel')} onClick={() => setTicketVenueCategory('hotel')}>
+                        <Building2 size={14} /><span>Hotels</span>
+                      </button>
+                      <button type="button" style={lightPillStyle(ticketVenueCategory === 'restaurant')} onClick={() => setTicketVenueCategory('restaurant')}>
+                        <UtensilsCrossed size={14} /><span>Restaurants</span>
+                      </button>
+                    </div>
+                    <select
+                      className="vibrant-input dev-focus"
+                      style={{ width: 'auto', minWidth: '210px', padding: '8px 12px', marginBottom: 0 }}
+                      value={ticketVenueFilter}
+                      onChange={(e) => setTicketVenueFilter(e.target.value)}
+                    >
+                      <option value="all">All Venues ({enriched.length})</option>
+                      {allVenues.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name || v.id} ({enriched.filter((t) => t.venueId === v.id).length})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* STATUS PILLS */}
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
+                    {[
+                      { id: 'all', label: `All (${enriched.length})` },
+                      { id: 'live', label: `Live Active (${liveCount})` },
+                      { id: 'parked', label: `Parked (${enriched.filter((t) => t.status === 'parked').length})` },
+                      { id: 'requested', label: `Requested (${enriched.filter((t) => t.status === 'requested').length})` },
+                      { id: 'transit', label: `On Way / Ready (${enriched.filter((t) => t.status === 'incoming' || t.status === 'ready').length})` },
+                      { id: 'retrieved', label: `Delivered (${enriched.filter((t) => t.status === 'retrieved').length})` },
+                      { id: 'photos', label: `Photos Only (${withPhotosCount})` }
+                    ].map((st) => (
+                      <button key={st.id} type="button" style={lightPillStyle(ticketStatusFilter === st.id)} onClick={() => setTicketStatusFilter(st.id)}>
+                        {st.id === 'photos' && <Camera size={13} />}
+                        <span>{st.label}</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  <input
+                    type="text"
+                    placeholder="Search plate, ticket ID, venue, spot, valet name, customer name, or email..."
+                    className="vibrant-input dev-focus"
+                    value={ticketSearch}
+                    onChange={(e) => setTicketSearch(e.target.value)}
+                    autoComplete="off"
+                  />
+                </div>
+
+                <div style={{ background: '#ffffff', borderRadius: '18px', overflow: 'hidden', boxShadow: 'var(--shadow-lg)' }}>
+                  {filtered.length === 0 ? (
+                    <p style={{ padding: '36px', textAlign: 'center', color: 'var(--text-muted)', margin: 0 }}>No tickets match this filter.</p>
+                  ) : (
+                    <div style={{ overflowX: 'auto' }}>
+                      <table className="luxury-table" style={{ boxShadow: 'none', margin: 0, borderRadius: 0 }}>
+                        <thead>
+                          <tr>
+                            <th>Status & Place</th>
+                            <th>Vehicle</th>
+                            <th>Customer & Email</th>
+                            <th>Valet Custody</th>
+                            <th>Key Timeline</th>
+                            <th>Arrival Photos</th>
+                            <th>Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filtered.map((tk) => {
+                            const st = statusStyle(tk.status);
+                            const parkedDt = formatTxDateTime(tk.timestamps?.parkedAt || tk.timestamps?.created);
+                            const reqDt = formatTxDateTime(tk.timestamps?.requestedAt);
+                            const retDt = formatTxDateTime(tk.timestamps?.retrievedAt);
+                            return (
+                              <tr key={tk.id}>
+                                <td>
+                                  <span style={{ display: 'inline-block', background: st.bg, color: st.color, padding: '4px 10px', borderRadius: '999px', fontWeight: 900, fontSize: '0.72rem', textTransform: 'uppercase', marginBottom: '5px' }}>
+                                    {tk.status}
+                                  </span>
+                                  <div style={{ fontWeight: 800, color: 'var(--dev-black)', fontSize: '0.88rem' }}>{tk._venueName}</div>
+                                  <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                                    Spot {tk.parkingSpot || '-'} {tk.keyHook ? `• Hook #${tk.keyHook}` : ''}
+                                  </div>
+                                </td>
+                                <td>
+                                  <div style={{ fontWeight: 800, color: 'var(--dev-black)' }}>{tk.vehicle?.make || 'Draft'} {tk.vehicle?.model || ''}</div>
+                                  <div style={{ fontFamily: 'monospace', fontWeight: 800, fontSize: '0.82rem', background: '#fef08a', color: '#0f172a', display: 'inline-block', padding: '1px 6px', borderRadius: '4px', marginTop: '2px' }}>
+                                    {tk.vehicle?.licensePlate || 'NO PLATE'}
+                                  </div>
+                                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>{tk.vehicle?.color || '-'}</div>
+                                </td>
+                                <td>
+                                  <div style={{ fontWeight: 800, color: 'var(--dev-black)', fontSize: '0.88rem' }}>{tk._customerName}</div>
+                                  <div style={{ fontSize: '0.8rem', color: 'var(--accent-blue)', fontWeight: 600 }}>{tk._customerEmail}</div>
+                                  <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600 }} dir="ltr">{tk._customerPhone}</div>
+                                </td>
+                                <td style={{ fontSize: '0.8rem' }}>
+                                  <div style={{ fontWeight: 700, color: 'var(--dev-black)' }}>In: {tk._parkedByName}</div>
+                                  {tk._retrievedByName !== '-' && (
+                                    <div style={{ fontWeight: 700, color: '#059669', marginTop: '2px' }}>Out: {tk._retrievedByName}</div>
+                                  )}
+                                </td>
+                                <td style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                                  <div><strong style={{ color: 'var(--dev-black)' }}>{parkedDt.date}</strong></div>
+                                  <div>Arrived: {parkedDt.time}</div>
+                                  {tk.timestamps?.requestedAt && <div>Req: {reqDt.time}</div>}
+                                  {tk.timestamps?.retrievedAt && <div style={{ color: '#059669' }}>Done: {retDt.time}</div>}
+                                </td>
+                                <td>
+                                  {tk._photos.length > 0 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => setInspectDevTicket(tk)}
+                                      style={{ background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left' }}
+                                    >
+                                      <div style={{ display: 'flex', gap: '4px', marginBottom: '4px' }}>
+                                        {tk._photos.slice(0, 3).map((p) => (
+                                          <img key={p.angle} src={p.src} alt={p.angle} style={{ width: '36px', height: '36px', borderRadius: '6px', objectFit: 'cover', border: '1px solid #cbd5e1' }} />
+                                        ))}
+                                      </div>
+                                      <span className="inline-icon-row" style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--accent-blue)' }}>
+                                        <ShieldCheck size={12} /><span>{tk._photos.length}/4 {tk.photosLocked ? 'Locked' : ''}</span>
+                                      </span>
+                                    </button>
+                                  ) : (
+                                    <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>No photos</span>
+                                  )}
+                                </td>
+                                <td>
+                                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => setInspectDevTicket(tk)}
+                                      className="btn-outline"
+                                      style={{ padding: '6px 10px', fontSize: '0.76rem', boxShadow: 'none', width: 'auto', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                    >
+                                      <Eye size={13} /><span>Inspect</span>
+                                    </button>
+                                    {tk.status !== 'retrieved' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => promptForceReleaseTicket(tk)}
+                                        className="btn-outline"
+                                        style={{ padding: '6px 10px', fontSize: '0.76rem', boxShadow: 'none', width: 'auto' }}
+                                      >
+                                        Release
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => promptDeleteTicket(tk)}
+                                      className="btn-action"
+                                      style={{ padding: '6px 10px', fontSize: '0.76rem', boxShadow: 'none', width: 'auto', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                    >
+                                      <Trash2 size={13} /><span>Delete</span>
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -656,6 +1004,13 @@ export default function DeveloperView({ userProfile }) {
                   <form onSubmit={handleProvisionUser} style={{ display: 'flex', gap: '12px', alignItems: 'flex-start', flexWrap: 'wrap' }} autoComplete="off">
                     <input type="email" name="new-staff-email" placeholder="Staff Email" required className="vibrant-input dev-focus" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} style={{ flex: 1, minWidth: '200px' }} autoComplete="off" />
                     <input type="password" name="new-staff-password" placeholder="Strong Password (8+ chars)" required className="vibrant-input dev-focus" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} style={{ flex: 1, minWidth: '200px' }} minLength={8} autoComplete="new-password" />
+                    <input type="text" placeholder="Staff Full Name (Optional)" className="vibrant-input dev-focus" value={newStaffName} onChange={(e) => setNewStaffName(e.target.value)} style={{ flex: 1, minWidth: '180px' }} autoComplete="off" />
+                    <input type="tel" placeholder="Valet / Venue Phone (e.g. +972...)" className="vibrant-input dev-focus" value={newStaffPhone} onChange={(e) => setNewStaffPhone(e.target.value)} style={{ flex: 1, minWidth: '200px' }} autoComplete="off" />
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', fontWeight: 700, color: 'var(--dev-black)', padding: '10px 12px', background: '#f8fafc', borderRadius: '10px', border: '1px solid var(--card-border)', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                      <input type="checkbox" checked={newStaffPhoneLocked} onChange={(e) => setNewStaffPhoneLocked(e.target.checked)} disabled={!newStaffPhone.trim()} />
+                      <Lock size={14} color={newStaffPhoneLocked ? '#d97706' : '#64748b'} />
+                      <span>Lock Phone Number</span>
+                    </label>
 
                     <select className="vibrant-input dev-focus" value={newUserRole} onChange={(e) => setNewUserRole(e.target.value)} style={{ flex: 1, minWidth: '200px' }}>
                       <option value="valet_runner">Valet Runner</option>
@@ -736,21 +1091,45 @@ export default function DeveloperView({ userProfile }) {
                       ) : (
                         <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
                           <table className="luxury-table" style={{ boxShadow: 'none', borderRadius: 0 }}>
-                            <thead><tr><th>Email / UID</th><th>Assigned Role</th><th>Account Actions</th></tr></thead>
+                            <thead><tr><th>Staff / Email</th><th>Assigned Role</th><th>Phone & Active Shift</th><th>Account Actions</th></tr></thead>
                             <tbody>
                               {venueUsers.map((u) => (
                                 <tr key={u.uid}>
                                   <td>
-                                    <div style={{ fontWeight: '800', color: 'var(--dev-black)' }}>{u.email || 'Unknown Email (Legacy)'}</div>
-                                    <div style={{ fontFamily: 'monospace', color: 'var(--text-muted)', fontSize: '0.8rem' }}>{u.uid}</div>
+                                    <div style={{ fontWeight: '800', color: 'var(--dev-black)' }}>{u.name || u.email || 'Unknown Email'}</div>
+                                    {u.name && <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--accent-blue)' }}>{u.email}</div>}
+                                    <div style={{ fontFamily: 'monospace', color: 'var(--text-muted)', fontSize: '0.76rem' }}>{u.uid}</div>
                                   </td>
                                   <td style={{ fontWeight: '700', textTransform: 'capitalize', color: 'var(--dev-black)' }}>
                                     {(u.role || 'none').replace('_', ' ')}
                                   </td>
                                   <td>
-                                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                                      <button onClick={() => handleResetPassword(u.email)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>Reset Pass</button>
-                                      <button onClick={() => promptDeleteStaff(u.uid, u.email)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>Delete</button>
+                                    <div className="inline-icon-row" style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--dev-black)' }}>
+                                      <Phone size={13} color="var(--accent-green)" />
+                                      <span>{u.phone || 'Not set'}</span>
+                                      {u.phoneLocked && (
+                                        <span className="inline-icon-row" style={{ background: '#fef3c7', color: '#b45309', padding: '2px 7px', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 800 }}>
+                                          <Lock size={10} /><span>Locked</span>
+                                        </span>
+                                      )}
+                                    </div>
+                                    {u.activeShift?.name && (
+                                      <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#059669', marginTop: '3px' }}>
+                                        On Shift: {u.activeShift.name} {u.activeShift.phone ? `(${u.activeShift.phone})` : ''}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td>
+                                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                                      <button
+                                        onClick={() => setEditingStaff({ uid: u.uid, email: u.email || '', name: u.name || '', phone: u.phone || '', phoneLocked: Boolean(u.phoneLocked) })}
+                                        className="btn-outline"
+                                        style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto' }}
+                                      >
+                                        Phone & Lock
+                                      </button>
+                                      <button onClick={() => handleResetPassword(u.email)} className="btn-outline" style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto' }}>Reset Pass</button>
+                                      <button onClick={() => promptDeleteStaff(u.uid, u.email)} className="btn-action" style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto' }}>Delete</button>
                                     </div>
                                   </td>
                                 </tr>
@@ -1632,6 +2011,195 @@ export default function DeveloperView({ userProfile }) {
           </div>
         </div>
       )}
+
+      {/* EDIT STAFF PHONE & LOCK MODAL */}
+      {editingStaff && (
+        <div className="modal-overlay" onClick={() => setEditingStaff(null)}>
+          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '430px', textAlign: 'left', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ margin: '0 0 6px 0', fontWeight: 900 }}>Staff Profile & Phone Lock</h3>
+            <p style={{ margin: '0 0 16px 0', fontSize: '0.84rem', color: 'var(--text-muted)', fontWeight: 600 }}>{editingStaff.email}</p>
+            <form onSubmit={handleSaveStaffEdit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <input
+                className="vibrant-input"
+                placeholder="Default Staff Name"
+                value={editingStaff.name}
+                onChange={(e) => setEditingStaff({ ...editingStaff, name: e.target.value })}
+              />
+              <input
+                type="tel"
+                className="vibrant-input"
+                placeholder="Valet / Venue Phone (e.g. +972...)"
+                value={editingStaff.phone}
+                onChange={(e) => setEditingStaff({ ...editingStaff, phone: e.target.value })}
+              />
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', padding: '12px', borderRadius: '12px', background: '#fffbeb', border: '1px solid #fde68a', cursor: 'pointer', fontSize: '0.84rem', fontWeight: 700, color: '#92400e' }}>
+                <input
+                  type="checkbox"
+                  style={{ marginTop: '3px' }}
+                  checked={editingStaff.phoneLocked}
+                  disabled={!editingStaff.phone.trim()}
+                  onChange={(e) => setEditingStaff({ ...editingStaff, phoneLocked: e.target.checked })}
+                />
+                <span>Lock this venue phone number so valets on shift cannot edit or replace it.</span>
+              </label>
+              <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
+                <button type="submit" className="btn-green" style={{ flex: 2 }}>Save</button>
+                <button type="button" onClick={() => setEditingStaff(null)} className="btn-outline" style={{ flex: 1 }}>Cancel</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* FULL TICKET TIMELINE & PHOTO EVIDENCE INSPECTOR */}
+      {inspectDevTicket && (() => {
+        const tk = inspectDevTicket;
+        const timelineSteps = [
+          { label: 'Ticket Created (Arrival)', ts: tk.timestamps?.created || tk.timestamps?.parkedAt },
+          { label: 'Vehicle Parked', ts: tk.timestamps?.parkedAt },
+          ...(tk.wantsWash ? [{ label: `Car Wash (${tk.washStatus || 'queued'})`, ts: tk.timestamps?.washRequestedAt }] : []),
+          ...(tk.wantsEvCharge ? [{ label: `EV Charging (${tk.evStatus || 'queued'})`, ts: tk.timestamps?.evRequestedAt }] : []),
+          ...(tk.timestamps?.billSyncAt ? [{ label: `Bill-Sync Pre-Stage (${tk.tableNumber || 'Table'})`, ts: tk.timestamps?.billSyncAt }] : []),
+          { label: `Retrieval Requested (${tk.returnLocation || 'Main Entrance'})`, ts: tk.timestamps?.requestedAt },
+          { label: 'Valet On The Way', ts: tk.timestamps?.incomingAt },
+          { label: 'Car Ready at Door', ts: tk.timestamps?.readyAt },
+          { label: 'Vehicle Delivered / Retrieved', ts: tk.timestamps?.retrievedAt }
+        ];
+
+        return (
+          <div className="modal-overlay" onClick={() => setInspectDevTicket(null)}>
+            <div className="vibrant-card animate-scale-in" style={{ maxWidth: '680px', maxHeight: '88vh', overflowY: 'auto', textAlign: 'left', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', marginBottom: '16px' }}>
+                <div>
+                  <span className="inline-icon-row" style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--accent-green)', textTransform: 'uppercase', letterSpacing: '0.8px' }}>
+                    <MapPin size={13} /><span>{tk._venueName} • Spot {tk.parkingSpot || '-'} {tk.keyHook ? `• Hook #${tk.keyHook}` : ''}</span>
+                  </span>
+                  <h3 style={{ margin: '4px 0 2px 0', fontWeight: 900, fontSize: '1.35rem' }}>
+                    {tk.vehicle?.make || 'Draft'} {tk.vehicle?.model || ''} ({tk.vehicle?.licensePlate || 'No Plate'})
+                  </h3>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontFamily: 'monospace' }}>
+                    ID: {tk.id} • Status: <strong style={{ textTransform: 'uppercase', color: 'var(--text-main)' }}>{tk.status}</strong>
+                  </div>
+                </div>
+                <button type="button" onClick={() => setInspectDevTicket(null)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                  <X size={20} strokeWidth={2.4} />
+                </button>
+              </div>
+
+              {/* CUSTOMER & VALET CARDS */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', marginBottom: '18px' }}>
+                <div style={{ background: 'var(--bg-color)', border: '1px solid var(--card-border)', borderRadius: '12px', padding: '12px 14px' }}>
+                  <div className="inline-icon-row" style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '6px' }}>
+                    <User size={13} /><span>Customer Details</span>
+                  </div>
+                  <div style={{ fontWeight: 800, fontSize: '0.94rem' }}>{tk._customerName}</div>
+                  <div style={{ fontSize: '0.82rem', color: 'var(--accent-blue)', fontWeight: 600 }}>{tk._customerEmail}</div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }} dir="ltr">{tk._customerPhone}</div>
+                </div>
+
+                <div style={{ background: 'var(--bg-color)', border: '1px solid var(--card-border)', borderRadius: '12px', padding: '12px 14px' }}>
+                  <div className="inline-icon-row" style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '6px' }}>
+                    <Car size={13} /><span>Valet Chain of Custody</span>
+                  </div>
+                  <div style={{ fontSize: '0.84rem', fontWeight: 700 }}>
+                    Parked By: <span style={{ color: 'var(--text-main)' }}>{tk._parkedByName}</span>
+                    {tk._parkedByPhone && <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}> ({tk._parkedByPhone})</span>}
+                  </div>
+                  <div style={{ fontSize: '0.84rem', fontWeight: 700, marginTop: '4px' }}>
+                    Delivered By: <span style={{ color: '#059669' }}>{tk._retrievedByName}</span>
+                    {tk._retrievedByPhone && <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}> ({tk._retrievedByPhone})</span>}
+                  </div>
+                </div>
+              </div>
+
+              {/* TIMELINE */}
+              <div style={{ background: 'var(--bg-color)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '14px 16px', marginBottom: '18px' }}>
+                <div className="inline-icon-row" style={{ fontSize: '0.76rem', fontWeight: 900, color: 'var(--text-main)', textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: '10px' }}>
+                  <Clock size={14} color="var(--accent-green)" /><span>Full Ticket Timeline</span>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {timelineSteps.map((step, idx) => {
+                    const dt = formatTxDateTime(step.ts);
+                    const done = Boolean(step.ts);
+                    return (
+                      <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', fontSize: '0.84rem', opacity: done ? 1 : 0.45 }}>
+                        <span className="inline-icon-row" style={{ fontWeight: done ? 700 : 500 }}>
+                          <span style={{ width: '9px', height: '9px', borderRadius: '999px', background: done ? '#10b981' : '#94a3b8', display: 'inline-block' }} />
+                          <span>{step.label}</span>
+                        </span>
+                        <span style={{ fontFamily: 'monospace', fontWeight: 700, fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
+                          {done ? `${dt.date} • ${dt.time}` : 'Pending'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* ARRIVAL INSPECTION PHOTOS */}
+              <div style={{ marginBottom: '18px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
+                  <span className="inline-icon-row" style={{ fontSize: '0.78rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.7px' }}>
+                    <ShieldCheck size={15} color="var(--accent-green)" />
+                    <span>Arrival Photos ({tk._photos.length}/4)</span>
+                  </span>
+                  {tk.photosLocked && (
+                    <span className="inline-icon-row" style={{ background: '#fef3c7', color: '#b45309', padding: '3px 9px', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 800 }}>
+                      <Lock size={11} />
+                      <span>Locked {tk.photosLockedAt ? `• ${formatTxDateTime(tk.photosLockedAt).time}` : ''}</span>
+                    </span>
+                  )}
+                </div>
+
+                {tk.damageNotes && (
+                  <div className="inline-icon-row" style={{ width: '100%', boxSizing: 'border-box', background: '#fef3c7', color: '#92400e', padding: '10px 12px', borderRadius: '10px', fontSize: '0.84rem', fontWeight: 700, marginBottom: '12px' }}>
+                    <FileText size={14} /><span>Note: {tk.damageNotes}</span>
+                  </div>
+                )}
+
+                {tk._photos.length === 0 ? (
+                  <p style={{ margin: 0, padding: '18px', textAlign: 'center', background: 'var(--bg-color)', borderRadius: '12px', color: 'var(--text-muted)', fontSize: '0.84rem' }}>
+                    No arrival photos attached to this ticket.
+                  </p>
+                ) : (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                    {tk._photos.map(({ angle, src }) => {
+                      const safePlate = (tk.vehicle?.licensePlate || 'vehicle').replace(/[^a-zA-Z0-9_-]/g, '');
+                      return (
+                        <div key={angle} style={{ borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--card-border)', background: '#0f172a' }}>
+                          <a href={src} target="_blank" rel="noreferrer">
+                            <img src={src} alt={angle} style={{ width: '100%', height: '150px', objectFit: 'cover', display: 'block' }} />
+                          </a>
+                          <div style={{ padding: '6px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <span style={{ color: '#fff', fontSize: '0.74rem', fontWeight: 800, textTransform: 'uppercase' }}>{angle}</span>
+                            <a href={src} download={`${safePlate}_${angle}_arrival.jpg`} className="inline-icon-row" style={{ color: '#34d399', fontSize: '0.74rem', fontWeight: 800, textDecoration: 'none' }}>
+                              <Download size={13} /><span>Save</span>
+                            </a>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                {tk.status !== 'retrieved' && (
+                  <button type="button" onClick={() => promptForceReleaseTicket(tk)} className="btn-green" style={{ flex: 1 }}>
+                    Force Release
+                  </button>
+                )}
+                <button type="button" onClick={() => promptDeleteTicket(tk)} className="btn-action" style={{ flex: 1 }}>
+                  <Trash2 size={15} /><span>Delete Ticket</span>
+                </button>
+                <button type="button" onClick={() => setInspectDevTicket(null)} className="btn-outline" style={{ flex: 1 }}>
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <CustomConfirmWidget
         isOpen={devConfirm.isOpen}

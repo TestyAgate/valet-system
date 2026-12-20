@@ -6,7 +6,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { DEFAULT_PARKING_MAP } from './config/valetConfig';
 import { vibrantStyles } from './styles/vibrantStyles';
 import { LiveNotificationToast, consumePendingNotificationAction } from './utils/notifications';
-import { initNativePushListeners } from './utils/fcm';
+import { initNativePushListeners, removeUserPushToken } from './utils/fcm';
 import { detectAppMode } from './utils/platform';
 import AppIntroSplash from './components/common/AppIntroSplash';
 import LandingPageView from './components/views/LandingPageView';
@@ -57,7 +57,7 @@ function App() {
             const userData = snapshot.val();
             setUserProfile(userData);
             setUserRole(userData.role || "customer");
-            setUserVenueId(userData.venueId || "venue_001");
+            setUserVenueId(userData.venueId || null);
           } else {
             setUserProfile(null);
             setUserRole("customer");
@@ -119,11 +119,20 @@ function App() {
   useEffect(() => {
     initNativePushListeners();
   }, []);
+  
+  useEffect(() => {
+    window.__tapbringActiveRole = userRole;
+    window.__tapbringActiveUid = currentUid;
+    if (userRole === 'developer' && currentUid) {
+      removeUserPushToken(currentUid);
+    }
+  }, [userRole, currentUid]);
 
   useEffect(() => {
     if (authLoading) return;
 
     const applyAction = (action) => {
+      if (!action || userRole === 'developer') return;
       if (!action) return;
       if (action.ticketId) {
         const isStaff =
@@ -244,8 +253,10 @@ function App() {
         />
       )}
       <NetworkStatusBanner />
-      <LiveNotificationToast />
-      <PushPermissionBanner uid={currentUid} ticketId={activeTicketOverlay} introDone={!showIntro} />
+      <LiveNotificationToast isAppMode={isAppMode} />
+      {!authLoading && userRole !== 'developer' && (
+        <PushPermissionBanner uid={currentUid} ticketId={activeTicketOverlay} introDone={!showIntro} />
+      )}
       {activeScreen}
     </>
   );
