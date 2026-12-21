@@ -65,6 +65,7 @@ export default function LegalModal({ type, onClose }) {
               <strong>3. Data Sharing &amp; Retention</strong>
               <p style={{ margin: '4px 0 0 0', color: 'var(--text-muted)' }}>
                 We never sell your personal data or use ad trackers. Data is shared only with the participating location where you park and with Google Firebase &amp; Vercel to run the service. Arrival inspection photos are automatically deleted 14 days after vehicle delivery.
+                We also use automated app-integrity checks (Google Fraud Defense / reCAPTCHA Enterprise on web, Apple App Attest on iOS, and Google Play Integrity on Android) to block bots and unauthorized access.
               </p>
             </div>
             <div>

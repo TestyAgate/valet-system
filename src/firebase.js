@@ -1,6 +1,11 @@
 import { Capacitor } from "@capacitor/core";
+import { FirebaseAppCheck } from "@capacitor-firebase/app-check";
 import { initializeApp } from "firebase/app";
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
+import {
+  initializeAppCheck,
+  ReCaptchaEnterpriseProvider,
+  CustomProvider
+} from "firebase/app-check";
 import { getDatabase } from "firebase/database";
 import {
   initializeAuth,
@@ -29,14 +34,57 @@ export const app = initializeApp(firebaseConfig);
 
 const isNative = Capacitor.isNativePlatform();
 
-// Web uses reCAPTCHA Enterprise; native iOS/Android require native App Check (App Attest / Play Integrity)
+let nativeAppCheckInitPromise = null;
+
+function ensureNativeAppCheckInitialized() {
+  if (!nativeAppCheckInitPromise) {
+    nativeAppCheckInitPromise = FirebaseAppCheck.initialize({
+      debug: false,
+      isTokenAutoRefreshEnabled: true
+    }).catch((err) => {
+      nativeAppCheckInitPromise = null;
+      throw err;
+    });
+  }
+  return nativeAppCheckInitPromise;
+}
+
+function parseJwtExpiryMs(token) {
+  try {
+    const payload = token.split(".")[1];
+    if (!payload) return null;
+    const json = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
+    if (typeof json.exp === "number") return json.exp * 1000;
+  } catch {}
+  return null;
+}
+
+// Web uses Fraud Defense (reCAPTCHA Enterprise); Native iOS/Android use App Attest / Play Integrity
 export const appCheck =
-  typeof window !== "undefined" && !isNative
+  typeof window === "undefined"
+    ? null
+    : isNative
     ? initializeAppCheck(app, {
-        provider: new ReCaptchaEnterpriseProvider(RECAPTCHA_ENTERPRISE_SITE_KEY),
+        provider: new CustomProvider({
+          getToken: async () => {
+            await ensureNativeAppCheckInitialized();
+            const res = await FirebaseAppCheck.getToken({ forceRefresh: false });
+            const expireTimeMillis =
+              typeof res?.expireTimeMillis === "number"
+                ? res.expireTimeMillis
+                : parseJwtExpiryMs(res?.token) || Date.now() + 55 * 60 * 1000;
+            return {
+              token: res.token,
+              expireTimeMillis
+            };
+          }
+        }),
         isTokenAutoRefreshEnabled: true
       })
-    : null;
+    : initializeAppCheck(app, {
+        provider: new ReCaptchaEnterpriseProvider(RECAPTCHA_ENTERPRISE_SITE_KEY),
+        isTokenAutoRefreshEnabled: true
+      });
 
 export const db = getDatabase(app);
 
