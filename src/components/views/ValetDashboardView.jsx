@@ -4,7 +4,7 @@ import {
   ScanLine, Zap, Crown, KeyRound, Droplets, Sparkles, BatteryCharging,
   Plug, Snowflake, Flame, MapPin, ShieldCheck, Pencil, ReceiptText,
   Check, FileText, X, AlertTriangle, Car, ArrowRight, ArrowLeft, User,
-  Phone, Lock, Bell, Clock, Search, LayoutGrid, LogOut
+  Phone, Lock, Bell, Clock, Search, LayoutGrid, LogOut, Sun, Moon
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update, set, query, orderByChild, equalTo } from 'firebase/database';
@@ -21,9 +21,11 @@ import LanguageSwitcher from '../common/LanguageSwitcher';
 import CustomPromptWidget from '../common/CustomPromptWidget';
 import LogArrivalModal from '../modals/LogArrivalModal';
 import { useFocusedTicket } from '../../hooks/useFocusedTicket';
+import { useTheme } from '../../context/ThemeContext';
 
 export default function ValetDashboardView({ parkingMap, venueId, venueName, userProfile }) {
   const { t, isRtl } = useLanguage();
+  const { isDark, setTheme } = useTheme();
   const focusedTicketId = useFocusedTicket();
   const currentUid = auth.currentUser?.uid || null;
 
@@ -102,26 +104,38 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
     const cleanName = shiftNameInput.trim();
     if (!cleanName) return;
     const cleanPhone = isPhoneLockedByDev ? userProfile.phone : shiftPhoneInput.trim();
-    const shiftRecord = { name: cleanName, phone: cleanPhone, startedAt: Date.now() };
+    const sessionId =
+      activeShift?.sessionId ||
+      `sh_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    const shiftRecord = { sessionId, name: cleanName, phone: cleanPhone, startedAt: Date.now() };
     setActiveShift(shiftRecord);
     try {
       sessionStorage.setItem(shiftStorageKey, JSON.stringify(shiftRecord));
     } catch {}
     if (auth.currentUser?.uid) {
       await update(ref(db, `users/${auth.currentUser.uid}`), {
-        activeShift: shiftRecord
+        activeShift: shiftRecord,
+        [`activeShifts/${sessionId}`]: shiftRecord
       }).catch(() => {});
     }
   };
 
   const handleValetLogout = async () => {
+    const mySessionId = activeShift?.sessionId;
     try {
       sessionStorage.removeItem(shiftStorageKey);
     } catch {}
     if (auth.currentUser?.uid) {
-      await update(ref(db, `users/${auth.currentUser.uid}`), {
-        activeShift: null
-      }).catch(() => {});
+      const updates = {};
+      if (mySessionId) {
+        updates[`activeShifts/${mySessionId}`] = null;
+      }
+      if (!mySessionId || userProfile?.activeShift?.sessionId === mySessionId) {
+        updates.activeShift = null;
+      }
+      if (Object.keys(updates).length > 0) {
+        await update(ref(db, `users/${auth.currentUser.uid}`), updates).catch(() => {});
+      }
     }
     await signOutAndUnbindPush();
   };
@@ -454,9 +468,17 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
   const allParked = tickets
     .filter(tk => tk.status === 'parked')
     .sort((a, b) => {
-      const rank = (x) => (x.billSyncStatus === 'prestage_requested' ? 2 : x.billSyncStatus === 'prestaged' ? 1 : 0);
+      const rank = (x) =>
+        x.billSyncStatus === 'prestage_requested'
+          ? 3
+          : x.wantsEvCharge && x.evStatus === 'queued'
+          ? 2
+          : x.billSyncStatus === 'prestaged'
+          ? 1
+          : 0;
       return rank(b) - rank(a);
     });
+  const evQueuedCount = allParked.filter(tk => tk.wantsEvCharge && tk.evStatus === 'queued').length;
 
   const drafts = allDrafts.filter(matchesSearch);
   const requested = allRequested.filter(matchesSearch);
@@ -695,7 +717,18 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
       key={tk.id}
       data-ticket-id={tk.id}
       className="ticket-card"
-      style={{ borderInlineStart: `6px solid ${tk.billSyncStatus === 'prestage_requested' ? '#f59e0b' : tk.billSyncStatus === 'prestaged' ? 'var(--accent-green)' : 'var(--accent-blue)'}`, marginBottom: 0, animationDelay: `${i * 0.04}s`, ...getFocusStyle(tk.id) }}
+      style={{
+        borderInlineStart: `6px solid ${
+          tk.billSyncStatus === 'prestage_requested' || (tk.wantsEvCharge && tk.evStatus === 'queued')
+            ? '#f59e0b'
+            : tk.billSyncStatus === 'prestaged'
+            ? 'var(--accent-green)'
+            : 'var(--accent-blue)'
+        }`,
+        marginBottom: 0,
+        animationDelay: `${i * 0.04}s`,
+        ...getFocusStyle(tk.id)
+      }}
     >
       <button className="edit-icon-btn" onClick={() => setDraftToEdit(tk)} aria-label={t('editBtn')}>
         <Pencil size={15} strokeWidth={2.2} />
@@ -877,24 +910,34 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
             <button
               type="button"
               className="glass-icon-btn"
-              style={{ width: '40px', height: '40px' }}
+              style={{ width: '38px', height: '38px' }}
               aria-label={t('notifications')}
               title={t('notifications')}
               onClick={() => { setShowNotifModal(true); markNotificationInboxRead(currentUid); }}
             >
-              <Bell size={19} strokeWidth={2.1} />
+              <Bell size={18} strokeWidth={2.1} />
               {unreadNotifs > 0 && <span className="glass-notif-dot" />}
+            </button>
+            <button
+              type="button"
+              className="glass-icon-btn"
+              style={{ width: '38px', height: '38px' }}
+              aria-label={isDark ? t('lightMode') : t('darkMode')}
+              title={isDark ? t('lightMode') : t('darkMode')}
+              onClick={() => setTheme(isDark ? 'light' : 'dark')}
+            >
+              {isDark ? <Sun size={18} strokeWidth={2.2} color="#f59e0b" /> : <Moon size={18} strokeWidth={2.2} />}
             </button>
             <LanguageSwitcher />
             <button
               type="button"
               onClick={handleValetLogout}
               className="glass-icon-btn"
-              style={{ width: '40px', height: '40px', color: 'var(--danger-red)' }}
+              style={{ width: '38px', height: '38px', color: 'var(--danger-red)' }}
               aria-label={t('logout')}
               title={t('logout')}
             >
-              <LogOut size={18} strokeWidth={2.3} />
+              <LogOut size={17} strokeWidth={2.3} />
             </button>
           </div>
         </div>
@@ -953,9 +996,28 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
                     <Icon size={16} strokeWidth={2.4} />
                   </span>
                 </div>
-                <span className="valet-stat-label" style={{ color: isSelected ? color : 'var(--text-muted)' }}>
-                  {label}
-                </span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', width: '100%' }}>
+                  <span className="valet-stat-label" style={{ color: isSelected ? color : 'var(--text-muted)' }}>
+                    {label}
+                  </span>
+                  {id === 'parked' && evQueuedCount > 0 && (
+                    <span
+                      className="inline-icon-row"
+                      style={{
+                        background: 'rgba(245, 158, 11, 0.2)',
+                        border: '1px solid rgba(245, 158, 11, 0.55)',
+                        color: '#f59e0b',
+                        padding: '2px 7px',
+                        borderRadius: '999px',
+                        fontSize: '0.68rem',
+                        fontWeight: 900
+                      }}
+                    >
+                      <Zap size={11} strokeWidth={2.6} />
+                      <span>{evQueuedCount}</span>
+                    </span>
+                  )}
+                </div>
               </button>
             );
           })}
@@ -971,6 +1033,26 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
             <span className="inline-icon-row">
               <Bell size={18} strokeWidth={2.5} />
               <span>{t('urgentRequestsAlert', { count: allRequested.length })}</span>
+            </span>
+            <SelectArrow size={18} strokeWidth={2.6} />
+          </button>
+        )}
+        
+        {activeQueue !== 'parked' && activeQueue !== 'all' && evQueuedCount > 0 && (
+          <button
+            type="button"
+            className="valet-urgent-banner animate-scale-in"
+            style={{
+              background: 'linear-gradient(135deg, #d97706 0%, #f59e0b 100%)',
+              borderColor: 'rgba(245, 158, 11, 0.6)',
+              color: '#0f172a',
+              boxShadow: '0 10px 26px rgba(245, 158, 11, 0.3)'
+            }}
+            onClick={() => setActiveQueue('parked')}
+          >
+            <span className="inline-icon-row">
+              <Zap size={18} strokeWidth={2.6} />
+              <span>{t('evRequestsWaitingAlert', { count: evQueuedCount })}</span>
             </span>
             <SelectArrow size={18} strokeWidth={2.6} />
           </button>

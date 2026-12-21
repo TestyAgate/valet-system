@@ -1,0 +1,179 @@
+{
+  "rules": {
+    "venues": {
+      ".read": true,
+      "$venueId": {
+        ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() == 'developer'",
+        "parkingMap": {
+          ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'developer' || (root.child('users').child(auth.uid).child('venueId').val() == $venueId && (root.child('users').child(auth.uid).child('role').val() == 'master_admin' || !data.exists())))"
+        },
+        "settings": {
+          ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'developer' || (!data.exists() && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && root.child('users').child(auth.uid).child('venueId').val() == $venueId))",
+          "carWashEnabled": {
+            ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && root.child('users').child(auth.uid).child('venueId').val() == $venueId"
+          },
+          "evChargingEnabled": {
+            ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && root.child('users').child(auth.uid).child('venueId').val() == $venueId"
+          },
+          "returnLocations": {
+            ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && root.child('users').child(auth.uid).child('venueId').val() == $venueId"
+          }
+        }
+      }
+    },
+
+    "venueStats": {
+      ".read": true,
+      ".write": false
+    },
+
+    "venueSecrets": {
+      "$venueId": {
+        ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'developer' || (root.child('users').child(auth.uid).child('role').val() == 'master_admin' && root.child('users').child(auth.uid).child('venueId').val() == $venueId))",
+        ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'developer' || (root.child('users').child(auth.uid).child('role').val() == 'master_admin' && root.child('users').child(auth.uid).child('venueId').val() == $venueId))",
+        "managerPin": {
+          ".validate": "newData.isString() && newData.val().matches(/^[0-9]{6}$/)"
+        }
+      }
+    },
+
+    "users": {
+      ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'developer' || root.child('users').child(auth.uid).child('role').val() == 'master_admin' || root.child('users').child(auth.uid).child('role').val() == 'valet_runner')",
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && (auth.uid == $uid || root.child('users').child(auth.uid).child('role').val() == 'developer')",
+        ".validate": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'developer' || ((data.child('phoneLocked').val() != true || (newData.child('phoneLocked').val() == true && newData.child('phone').val() == data.child('phone').val())) && (newData.child('isVipMember').val() == data.child('isVipMember').val() || !newData.child('isVipMember').exists() || newData.child('isVipMember').val() == false)))",
+        "role": {
+          ".validate": "root.child('users').child(auth.uid).child('role').val() == 'developer' || (!data.exists() && newData.val() == 'customer') || (data.exists() && newData.val() == data.val())"
+        },
+        "venueId": {
+          ".validate": "root.child('users').child(auth.uid).child('role').val() == 'developer' || (data.exists() && newData.val() == data.val())"
+        },
+        "phoneLocked": {
+          ".validate": "root.child('users').child(auth.uid).child('role').val() == 'developer' || (data.exists() && newData.val() == data.val())"
+        },
+        "activeShift": {
+          ".validate": "newData.hasChildren(['name', 'startedAt']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 80 && newData.child('startedAt').isNumber()"
+        },
+        "activeShifts": {
+          "$sessionId": {
+            ".validate": "newData.hasChildren(['name', 'startedAt']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 80 && newData.child('startedAt').isNumber()"
+          }
+        },
+        "fcmTokens": {
+          "$tokenKey": {
+            ".validate": "newData.hasChildren(['token', 'updatedAt']) && newData.child('token').isString() && newData.child('token').val().length >= 20 && newData.child('token').val().length <= 400 && newData.child('updatedAt').isNumber()"
+          }
+        }
+      }
+    },
+
+    "tickets": {
+      ".indexOn": ["venueId", "customerId", "status"],
+      ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'developer' || (query.orderByChild == 'customerId' && query.equalTo == auth.uid) || (query.orderByChild == 'venueId' && query.equalTo == root.child('users').child(auth.uid).child('venueId').val() && (root.child('users').child(auth.uid).child('role').val() == 'master_admin' || root.child('users').child(auth.uid).child('role').val() == 'valet_runner' || root.child('users').child(auth.uid).child('role').val() == 'wash_team' || root.child('users').child(auth.uid).child('role').val() == 'hostess')))",
+      "$ticketId": {
+        ".read": true,
+        ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'developer' || (root.child('users').child(auth.uid).child('role').val() == 'master_admin' && ((data.exists() && data.child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()) || (!data.exists() && newData.child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()))) || (root.child('users').child(auth.uid).child('role').val() == 'valet_runner' && newData.exists() && ((data.exists() && data.child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()) || (!data.exists() && newData.child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()))))",
+        ".validate": "(auth != null && root.child('users').child(auth.uid).child('role').val() == 'developer') || data.child('photosLocked').val() != true || (newData.child('photosLocked').val() == true && newData.child('damageNotes').val() == data.child('damageNotes').val() && ((auth != null && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && data.child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val() && data.child('status').val() == 'retrieved' && !newData.child('damagePhotos').exists()) || (newData.child('damagePhotos/front').val() == data.child('damagePhotos/front').val() && newData.child('damagePhotos/back').val() == data.child('damagePhotos/back').val() && newData.child('damagePhotos/left').val() == data.child('damagePhotos/left').val() && newData.child('damagePhotos/right').val() == data.child('damagePhotos/right').val())))",
+        "venueId": {
+          ".validate": "!data.exists() || newData.val() == data.val() || (auth != null && root.child('users').child(auth.uid).child('role').val() == 'developer')"
+        },
+        "damagePhotos": {
+          "$angle": {
+            ".validate": "($angle == 'front' || $angle == 'back' || $angle == 'left' || $angle == 'right') && newData.isString() && newData.val().length <= 500000"
+          }
+        },
+        "damageNotes": {
+          ".validate": "newData.isString() && newData.val().length <= 500"
+        },
+        "status": {
+          ".write": "data.exists() && data.val() == 'parked' && newData.val() == 'requested'",
+          ".validate": "newData.isString() && (newData.val() == 'draft' || newData.val() == 'parked' || newData.val() == 'requested' || newData.val() == 'incoming' || newData.val() == 'ready' || newData.val() == 'retrieved')"
+        },
+        "returnLocation": {
+          ".write": "data.parent().exists() && data.parent().child('status').val() == 'parked'",
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 100"
+        },
+        "cabinClimate": {
+          ".write": "data.parent().exists() && data.parent().child('status').val() == 'parked' && (!newData.exists() || (data.parent().child('isVipMember').val() == true && (newData.val() == 'cool' || newData.val() == 'warm')))"
+        },
+        "handoverPin": {
+          ".write": "data.parent().exists() && (!data.exists() || newData.val() == data.val())",
+          ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}$/)"
+        },
+        "requestedBy": {
+          ".write": "auth != null && data.parent().exists() && root.child('users').child(auth.uid).child('role').val() == 'hostess' && data.parent().child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()",
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        },
+        "tableNumber": {
+          ".write": "auth != null && data.parent().exists() && root.child('users').child(auth.uid).child('role').val() == 'hostess' && data.parent().child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()",
+          ".validate": "newData.isString() && newData.val().length <= 30"
+        },
+        "billSyncStatus": {
+          ".write": "auth != null && data.parent().exists() && root.child('users').child(auth.uid).child('role').val() == 'hostess' && data.parent().child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val() && (!newData.exists() || newData.val() == 'prestage_requested')",
+          ".validate": "newData.isString() && (newData.val() == 'prestage_requested' || newData.val() == 'prestaged')"
+        },
+        "wantsWash": {
+          ".write": "data.parent().exists() && data.parent().child('status').val() == 'parked' && !data.exists() && newData.val() == true"
+        },
+        "washPaid": {
+          ".write": "data.parent().exists() && data.parent().child('status').val() == 'parked' && !data.exists() && newData.val() == true"
+        },
+        "washStatus": {
+          ".write": "data.parent().exists() && ((data.parent().child('status').val() == 'parked' && !data.exists() && newData.val() == 'queued') || (auth != null && root.child('users').child(auth.uid).child('role').val() == 'wash_team' && data.parent().child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val() && (newData.val() == 'washing' || newData.val() == 'completed')))",
+          ".validate": "newData.isString() && (newData.val() == 'queued' || newData.val() == 'washing' || newData.val() == 'completed')"
+        },
+        "washTransaction": {
+          ".write": "data.parent().exists() && data.parent().child('status').val() == 'parked' && !data.exists()"
+        },
+        "wantsEvCharge": {
+          ".write": "data.parent().exists() && data.parent().child('status').val() == 'parked' && !data.exists() && newData.val() == true"
+        },
+        "evPaid": {
+          ".write": "data.parent().exists() && data.parent().child('status').val() == 'parked' && !data.exists() && newData.val() == true"
+        },
+        "evStatus": {
+          ".write": "data.parent().exists() && data.parent().child('status').val() == 'parked' && !data.exists() && newData.val() == 'queued'",
+          ".validate": "newData.isString() && (newData.val() == 'queued' || newData.val() == 'charging' || newData.val() == 'completed')"
+        },
+        "evTransaction": {
+          ".write": "data.parent().exists() && data.parent().child('status').val() == 'parked' && !data.exists()"
+        },
+        "tippedAmount": {
+          ".write": "data.parent().exists() && data.parent().child('status').val() == 'retrieved' && !data.exists()",
+          ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 1000"
+        },
+        "tipTransaction": {
+          ".write": "data.parent().exists() && data.parent().child('status').val() == 'retrieved' && !data.exists()"
+        },
+        "tipSkipped": {
+          ".write": "data.parent().exists() && data.parent().child('status').val() == 'retrieved' && newData.val() == true"
+        },
+        "guestFcmTokens": {
+          "$tokenKey": {
+            ".write": "data.parent().parent().exists()",
+            ".validate": "newData.hasChildren(['token', 'updatedAt']) && newData.child('token').isString() && newData.child('token').val().length >= 20 && newData.child('token').val().length <= 400 && newData.child('updatedAt').isNumber()"
+          }
+        },
+        "timestamps": {
+          "requestedAt": {
+            ".write": "data.parent().parent().exists() && data.parent().parent().child('status').val() == 'parked' && !data.exists()",
+            ".validate": "newData.isNumber()"
+          },
+          "washRequestedAt": {
+            ".write": "data.parent().parent().exists() && data.parent().parent().child('status').val() == 'parked' && !data.exists()",
+            ".validate": "newData.isNumber()"
+          },
+          "evRequestedAt": {
+            ".write": "data.parent().parent().exists() && data.parent().parent().child('status').val() == 'parked' && !data.exists()",
+            ".validate": "newData.isNumber()"
+          },
+          "billSyncAt": {
+            ".write": "auth != null && data.parent().parent().exists() && root.child('users').child(auth.uid).child('role').val() == 'hostess' && data.parent().parent().child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()",
+            ".validate": "newData.isNumber()"
+          }
+        }
+      }
+    }
+  }
+}

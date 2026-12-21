@@ -113,6 +113,7 @@ export const NEW_FEATURE_TRANSLATIONS = {
     helpSupport: 'Help & Support',
     helpSupportDesc: 'FAQs & direct support at support@tapbring.com',
     openFullPage: 'Open full page on tapbring.com',
+    evRequestsWaitingAlert: '{count} EV charge request(s) waiting — Tap to plug in',
     climateWarm: 'Warm'
   },
   ar: {
@@ -229,6 +230,7 @@ export const NEW_FEATURE_TRANSLATIONS = {
     helpSupport: 'المساعدة والدعم',
     helpSupportDesc: 'الأسئلة الشائعة والدعم عبر support@tapbring.com',
     openFullPage: 'فتح الصفحة الكاملة على tapbring.com',
+    evRequestsWaitingAlert: 'يوجد {count} طلب شحن كهربائي بانتظار التوصيل — اضغط للعرض',
     climateWarm: 'تدفئة'
   },
   he: {
@@ -345,6 +347,7 @@ export const NEW_FEATURE_TRANSLATIONS = {
     helpSupport: 'עזרה ותמיכה',
     helpSupportDesc: 'שאלות נפוצות ותמיכה ב-support@tapbring.com',
     openFullPage: 'פתח עמוד מלא ב-tapbring.com',
+    evRequestsWaitingAlert: '{count} בקשות טעינת EV ממתינות לחיבור — לחץ לצפייה',
     climateWarm: 'חימום'
   },
   ru: {
@@ -461,6 +464,7 @@ export const NEW_FEATURE_TRANSLATIONS = {
     helpSupport: 'Помощь и поддержка',
     helpSupportDesc: 'Частые вопросы и support@tapbring.com',
     openFullPage: 'Открыть полную страницу на tapbring.com',
+    evRequestsWaitingAlert: 'Ожидают зарядки EV: {count} — Нажмите для подключения',
     climateWarm: 'Обогрев'
   },
   fr: {
@@ -577,6 +581,7 @@ export const NEW_FEATURE_TRANSLATIONS = {
     helpSupport: 'Aide et support',
     helpSupportDesc: 'FAQ et support direct à support@tapbring.com',
     openFullPage: 'Ouvrir la page complète sur tapbring.com',
+    evRequestsWaitingAlert: '{count} demande(s) de recharge VE en attente — Appuyez',
     climateWarm: 'Chaud'
   },
   zh: {
@@ -693,6 +698,7 @@ export const NEW_FEATURE_TRANSLATIONS = {
     helpSupport: '帮助与支持',
     helpSupportDesc: '常见问题及 support@tapbring.com 支持',
     openFullPage: '在 tapbring.com 打开完整页面',
+    evRequestsWaitingAlert: '有 {count} 辆车等待插枪充电 — 点击查看',
     climateWarm: '制暖'
   },
   hi: {
@@ -809,6 +815,7 @@ export const NEW_FEATURE_TRANSLATIONS = {
     helpSupport: 'सहायता और सपोर्ट',
     helpSupportDesc: 'FAQ और support@tapbring.com पर सीधी मदद',
     openFullPage: 'tapbring.com पर पूरा पेज खोलें',
+    evRequestsWaitingAlert: '{count} EV चार्ज अनुरोध प्रतीक्षा में — देखने के लिए टैप करें',
     climateWarm: 'गर्म'
   },
   ur: {
@@ -925,6 +932,7 @@ export const NEW_FEATURE_TRANSLATIONS = {
     helpSupport: 'مدد اور سپورٹ',
     helpSupportDesc: 'عمومی سوالات اور support@tapbring.com پر رابطہ',
     openFullPage: 'tapbring.com پر مکمل صفحہ کھولیں',
+    evRequestsWaitingAlert: '{count} ای وی چارجنگ درخواست(یں) منتظر ہیں — دیکھنے کے لیے ٹیپ کریں',
     climateWarm: 'گرم'
   },
   es: {
@@ -1041,6 +1049,7 @@ export const NEW_FEATURE_TRANSLATIONS = {
     helpSupport: 'Ayuda y soporte',
     helpSupportDesc: 'Preguntas frecuentes y support@tapbring.com',
     openFullPage: 'Abrir página completa en tapbring.com',
+    evRequestsWaitingAlert: '{count} solicitud(es) de carga EV esperando — Toca para conectar',
     climateWarm: 'Calor'
   },
   de: {
@@ -1157,6 +1166,7 @@ export const NEW_FEATURE_TRANSLATIONS = {
     helpSupport: 'Hilfe & Support',
     helpSupportDesc: 'FAQ & direkter Support unter support@tapbring.com',
     openFullPage: 'Vollständige Seite auf tapbring.com öffnen',
+    evRequestsWaitingAlert: '{count} EV-Ladeanfrage(n) warten — Zum Anschließen tippen',
     climateWarm: 'Wärmen'
   },
   it: {
@@ -1273,6 +1283,7 @@ export const NEW_FEATURE_TRANSLATIONS = {
     helpSupport: 'Aiuto e supporto',
     helpSupportDesc: 'FAQ e supporto diretto a support@tapbring.com',
     openFullPage: 'Apri pagina completa su tapbring.com',
+    evRequestsWaitingAlert: '{count} richiesta/e di ricarica EV in attesa — Tocca',
     climateWarm: 'Caldo'
   },
   tr: {
@@ -1389,6 +1400,7 @@ export const NEW_FEATURE_TRANSLATIONS = {
     helpSupport: 'Yardım ve Destek',
     helpSupportDesc: 'SSS ve support@tapbring.com üzerinden destek',
     openFullPage: 'tapbring.com’da tam sayfayı aç',
+    evRequestsWaitingAlert: '{count} EV şarj talebi bekliyor — Bağlamak için dokunun',
     climateWarm: 'Sıcak'
   }
 };

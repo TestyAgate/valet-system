@@ -1671,4 +1671,130 @@ export const vibrantStyles = `
       display: none;
     }
   }
+
+  /* --- LUXURY CONCIERGE GARAGE HERO & FLEET CARDS --- */
+  .garage-hero-wallet {
+    position: relative;
+    overflow: hidden;
+    border-radius: 24px;
+    padding: 22px;
+    margin-bottom: 22px;
+    background: linear-gradient(145deg, #0b1220 0%, #111c33 55%, #071917 100%);
+    border: 1px solid rgba(52, 211, 153, 0.28);
+    color: #ffffff;
+    box-shadow: 0 20px 44px rgba(2, 6, 23, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    text-align: start;
+  }
+  .garage-hero-wallet.vip-wallet {
+    background: linear-gradient(145deg, #0f172a 0%, #1c1917 55%, #1e1b12 100%);
+    border-color: rgba(245, 158, 11, 0.5);
+    box-shadow: 0 22px 48px rgba(2, 6, 23, 0.42), inset 0 1px 0 rgba(251, 191, 36, 0.28);
+  }
+  .garage-hero-glow {
+    position: absolute;
+    top: -65px;
+    inset-inline-end: -55px;
+    width: 220px;
+    height: 220px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(16, 185, 129, 0.28) 0%, rgba(16, 185, 129, 0) 70%);
+    pointer-events: none;
+  }
+  .garage-hero-wallet.vip-wallet .garage-hero-glow {
+    background: radial-gradient(circle, rgba(245, 158, 11, 0.28) 0%, rgba(245, 158, 11, 0) 70%);
+  }
+  .garage-wallet-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin: 16px 0 18px 0;
+  }
+  .garage-wallet-stat {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 14px;
+    padding: 10px 12px;
+    backdrop-filter: blur(8px);
+  }
+  .garage-wallet-stat-val {
+    font-size: 1.35rem;
+    font-weight: 900;
+    line-height: 1.1;
+    color: #ffffff;
+  }
+  .garage-wallet-stat-lbl {
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: #94a3b8;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    margin-top: 3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .garage-wallet-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .garage-car-card-pro {
+    position: relative;
+    overflow: hidden;
+    border-radius: 22px;
+    padding: 22px;
+    background: linear-gradient(150deg, #0f172a 0%, #17253d 60%, #0d1b2a 100%);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    color: #ffffff;
+    box-shadow: 0 16px 36px rgba(2, 6, 23, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 215px;
+    text-align: start;
+    transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+  }
+  .garage-car-card-pro:hover {
+    transform: translateY(-3px);
+    border-color: rgba(52, 211, 153, 0.42);
+    box-shadow: 0 22px 44px rgba(2, 6, 23, 0.36);
+  }
+  .garage-car-watermark {
+    position: absolute;
+    bottom: 52px;
+    inset-inline-end: -14px;
+    opacity: 0.06;
+    color: #ffffff;
+    pointer-events: none;
+  }
+  .plate-pill-pro {
+    display: inline-flex;
+    align-items: stretch;
+    background: #fef08a;
+    color: #0f172a;
+    border: 2px solid #0f172a;
+    border-radius: 9px;
+    overflow: hidden;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+    font-family: monospace;
+    font-weight: 900;
+    font-size: 0.98rem;
+    letter-spacing: 1.5px;
+  }
+  .plate-pill-stripe {
+    width: 11px;
+    background: #1d4ed8;
+    flex-shrink: 0;
+  }
+  .plate-pill-text {
+    padding: 5px 12px;
+  }
+  .car-color-dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255, 255, 255, 0.55);
+    display: inline-block;
+    flex-shrink: 0;
+  }
 `;

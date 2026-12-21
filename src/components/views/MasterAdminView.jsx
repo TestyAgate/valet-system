@@ -131,7 +131,8 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
             phone: u.phone || '',
             role: u.role || '',
             venueId: u.venueId || '',
-            activeShift: u.activeShift || null
+            activeShift: u.activeShift || null,
+            activeShifts: u.activeShifts || null
           };
           if (u.garage) {
             Object.values(u.garage).forEach(car => {
@@ -350,9 +351,24 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
         <div>
           {/* ===================== TAB 1: LIVE OPERATIONS (MAIN PAGE) ===================== */}
           {activeTab === 'operations' && (() => {
-            const onShiftStaff = Object.values(staffDirectory).filter(
-              (s) => s.venueId === venueId && s.activeShift?.name
-            );
+            const onShiftStaff = Object.entries(staffDirectory).flatMap(([staffUid, s]) => {
+              if (s.venueId !== venueId) return [];
+              const multi =
+                s.activeShifts && typeof s.activeShifts === 'object'
+                  ? Object.entries(s.activeShifts)
+                      .filter(([, sh]) => sh && sh.name)
+                      .map(([sid, sh]) => ({
+                        ...s,
+                        shiftKey: `${staffUid}_${sid}`,
+                        activeShift: sh
+                      }))
+                  : [];
+              if (multi.length > 0) return multi;
+              if (s.activeShift?.name) {
+                return [{ ...s, shiftKey: `${staffUid}_single` }];
+              }
+              return [];
+            });
             return (
             <div>
               {onShiftStaff.length > 0 && (
@@ -363,7 +379,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                   </span>
                   {onShiftStaff.map((s) => (
                     <span
-                      key={s.uid}
+                      key={s.shiftKey}
                       className="inline-icon-row"
                       style={{ background: 'var(--bg-color)', border: '1px solid var(--card-border)', padding: '5px 11px', borderRadius: '999px', fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-main)' }}
                     >

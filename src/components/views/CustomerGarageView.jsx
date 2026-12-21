@@ -3,7 +3,7 @@ import { useState, useEffect, useRef } from 'react';
 import {
   Car, Zap, ShieldCheck, FileText, Trash2, AlertTriangle, MapPin, Crown, Bell, QrCode, Droplets, KeyRound, X,
   Building2, UtensilsCrossed, Navigation, ReceiptText, Calendar,
-  Banknote, Globe, Moon, LifeBuoy, Sun, Smartphone, Ticket, Map, ArrowLeft, ArrowRight, Radio, User
+  Banknote, Globe, Moon, LifeBuoy, Sun, Smartphone, Ticket, Map, ArrowLeft, ArrowRight, Radio, User, Plus, Sparkles
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update, set, remove, query, orderByChild, equalTo } from 'firebase/database';
@@ -160,7 +160,24 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
   };
 
   const [newCar, setNewCar] = useState({ make: '', model: '', color: '', plate: '' });
-
+  
+  const getCarColorHex = (colorName = '') => {
+    const c = String(colorName).toLowerCase();
+    if (c.includes('white') || c.includes('pearl')) return '#f8fafc';
+    if (c.includes('black') || c.includes('obsidian')) return '#1e293b';
+    if (c.includes('silver')) return '#cbd5e1';
+    if (c.includes('gray') || c.includes('grey') || c.includes('graphite')) return '#64748b';
+    if (c.includes('red') || c.includes('burgundy') || c.includes('maroon')) return '#ef4444';
+    if (c.includes('blue') || c.includes('navy')) return '#3b82f6';
+    if (c.includes('green') || c.includes('emerald')) return '#10b981';
+    if (c.includes('gold') || c.includes('bronze') || c.includes('beige')) return '#eab308';
+    if (c.includes('yellow')) return '#facc15';
+    if (c.includes('orange')) return '#f97316';
+    if (c.includes('brown')) return '#92400e';
+    if (c.includes('purple') || c.includes('violet')) return '#8b5cf6';
+    return '#34d399';
+  };
+  
   const garageCars = userProfile?.garage ? Object.values(userProfile.garage) : [];
   const myPlates = garageCars.map(c => (c.licensePlate || '').toUpperCase()).filter(Boolean);
 
@@ -305,9 +322,17 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
   };
 
   const activeParkedTickets = myTickets.filter(tk => tk.status !== 'retrieved');
-  const activeVenueName = activeParkedTickets.length > 0
-    ? (allVenues[activeParkedTickets[0].venueId]?.name || activeParkedTickets[0].venueId)
-    : null;
+  const activeVenueNames = [...new Set(
+    activeParkedTickets
+      .map((tk) => allVenues[tk.venueId]?.name || tk.venueId)
+      .filter(Boolean)
+  )];
+  const activeVenueName =
+    activeVenueNames.length === 0
+      ? null
+      : activeVenueNames.length === 1
+      ? activeVenueNames[0]
+      : `${activeVenueNames[0]} +${activeVenueNames.length - 1}`;
   const awaitingTipTickets = paymentsEnabled
     ? myTickets.filter(tk => tk.status === 'retrieved' && !tk.tippedAmount && !tk.tipSkipped)
     : [];
@@ -644,7 +669,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
               {activeParkedTickets.length > 0 ? <Radio size={15} strokeWidth={2.5} /> : <KeyRound size={15} strokeWidth={2.5} />}
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {activeParkedTickets.length > 0
-                  ? `${activeParkedTickets[0].vehicle?.make || ''} ${activeParkedTickets[0].vehicle?.model || ''} • ${activeParkedTickets[0].status.toUpperCase()}`
+                  ? `${activeParkedTickets[0].vehicle?.make || ''} ${activeParkedTickets[0].vehicle?.model || ''} • ${activeParkedTickets[0].status.toUpperCase()}${activeParkedTickets.length > 1 ? ` (+${activeParkedTickets.length - 1})` : ''}`
                   : t('leaveTip')}
               </span>
             </span>
@@ -683,30 +708,181 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
               </div>
             )}
 
-            <div className="garage-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: '20px' }}>
-              {garageCars.map(car => (
-                <div key={car.id} className="garage-car-card">
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px' }}>
-                      <span className="plate-pill">{car.licensePlate}</span>
-                      <button onClick={() => setCarToDelete(car)} style={{ background: 'rgba(255,255,255,0.1)', border: 'none', color: '#cbd5e1', borderRadius: '8px', padding: '6px 10px', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700 }}>
-                        {t('remove')}
-                      </button>
-                    </div>
-                    <h3 style={{ fontSize: '1.6rem', fontWeight: 900, margin: '0 0 4px 0' }}>{car.make} {car.model}</h3>
-                    <p style={{ margin: 0, color: '#94a3b8', fontWeight: 600 }}>
-                      {t('exterior')}: {car.color} • {t('pass')}: <span style={{ color: isSubscribed ? '#f59e0b' : '#34d399', fontFamily: 'monospace', fontWeight: 800 }}>{getPassDisplay(car.vipCode)}</span>
-                    </p>
-                  </div>
+            {/* CONCIERGE DIGITAL WALLET HERO */}
+            <div className={`garage-hero-wallet animate-scale-in ${isSubscribed ? 'vip-wallet' : ''}`}>
+              <div className="garage-hero-glow" />
+              <div style={{ position: 'relative', zIndex: 1 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <span
+                    className="inline-icon-row"
+                    style={{
+                      background: isSubscribed ? 'rgba(245, 158, 11, 0.18)' : 'rgba(16, 185, 129, 0.18)',
+                      border: `1px solid ${isSubscribed ? 'rgba(245, 158, 11, 0.5)' : 'rgba(52, 211, 153, 0.45)'}`,
+                      color: isSubscribed ? '#fbbf24' : '#34d399',
+                      padding: '5px 12px',
+                      borderRadius: '999px',
+                      fontSize: '0.72rem',
+                      fontWeight: 900,
+                      letterSpacing: '0.9px',
+                      textTransform: 'uppercase'
+                    }}
+                  >
+                    {isSubscribed ? <Crown size={13} strokeWidth={2.5} /> : <Sparkles size={13} strokeWidth={2.5} />}
+                    <span>{isSubscribed ? t('activeBlackCard') : t('expressPass')}</span>
+                  </span>
+                </div>
 
-                  <div style={{ marginTop: '22px', paddingTop: '16px', borderTop: '1px solid rgba(255,255,255,0.12)', display: 'flex', gap: '10px' }}>
-                    <button onClick={() => setSelectedPassCar(car)} className="btn-green" style={{ padding: '12px', fontSize: '0.95rem' }}>
-                      <QrCode size={18} strokeWidth={2.2} />
-                      <span>{t('showQrPass')}</span>
-                    </button>
+                <div className="garage-wallet-stats">
+                  <div className="garage-wallet-stat">
+                    <div className="garage-wallet-stat-val">{garageCars.length}</div>
+                    <div className="garage-wallet-stat-lbl">{t('fleet')}</div>
+                  </div>
+                  <div className="garage-wallet-stat">
+                    <div className="garage-wallet-stat-val" style={{ color: activeParkedTickets.length > 0 ? '#34d399' : '#ffffff' }}>
+                      {activeParkedTickets.length}
+                    </div>
+                    <div className="garage-wallet-stat-lbl">{t('navLive')}</div>
+                  </div>
+                  <div
+                    className="garage-wallet-stat"
+                    onClick={() => setActiveTab('history')}
+                    style={{ cursor: 'pointer' }}
+                  >
+                    <div className="garage-wallet-stat-val">{pastTickets.length}</div>
+                    <div className="garage-wallet-stat-lbl">{t('navHistory')}</div>
                   </div>
                 </div>
-              ))}
+
+                <div className="garage-wallet-actions">
+                  {garageCars.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPassCar(garageCars[0])}
+                      className="btn-green"
+                      style={{ flex: '2 1 180px', padding: '12px 16px', fontSize: '0.92rem' }}
+                    >
+                      <QrCode size={18} strokeWidth={2.3} />
+                      <span>{t('showQrPass')}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowAddCarModal(true)}
+                    style={{
+                      flex: '1 1 130px',
+                      padding: '12px 14px',
+                      borderRadius: '10px',
+                      border: '1.5px solid rgba(255, 255, 255, 0.2)',
+                      background: 'rgba(255, 255, 255, 0.08)',
+                      color: '#ffffff',
+                      fontWeight: 800,
+                      fontSize: '0.9rem',
+                      cursor: 'pointer',
+                      fontFamily: 'var(--font-ui)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px'
+                    }}
+                  >
+                    <Plus size={17} strokeWidth={2.5} />
+                    <span>{t('addVehicleTitle')}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* UPGRADED LUXURY FLEET CARDS */}
+            <div className="garage-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: '18px' }}>
+              {garageCars.map(car => {
+                const isThisCarParked = activeParkedTickets.some(
+                  tk => (tk.vehicle?.licensePlate || '').toUpperCase() === (car.licensePlate || '').toUpperCase()
+                );
+                return (
+                  <div key={car.id} className="garage-car-card-pro">
+                    <Car size={118} strokeWidth={1.2} className="garage-car-watermark" />
+                    <div style={{ position: 'relative', zIndex: 1 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '18px' }}>
+                        <span className="plate-pill-pro" dir="ltr">
+                          <span className="plate-pill-stripe" />
+                          <span className="plate-pill-text">{car.licensePlate}</span>
+                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          {isThisCarParked && (
+                            <span
+                              className="inline-icon-row"
+                              style={{
+                                background: 'rgba(16, 185, 129, 0.2)',
+                                border: '1px solid rgba(52, 211, 153, 0.45)',
+                                color: '#34d399',
+                                padding: '4px 9px',
+                                borderRadius: '999px',
+                                fontSize: '0.68rem',
+                                fontWeight: 900,
+                                textTransform: 'uppercase'
+                              }}
+                            >
+                              <Radio size={11} strokeWidth={2.6} />
+                              <span>{t('navLive')}</span>
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setCarToDelete(car)}
+                            aria-label={t('remove')}
+                            title={t('remove')}
+                            style={{
+                              background: 'rgba(255, 255, 255, 0.08)',
+                              border: '1px solid rgba(255, 255, 255, 0.12)',
+                              color: '#cbd5e1',
+                              borderRadius: '10px',
+                              width: '34px',
+                              height: '34px',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            <Trash2 size={15} strokeWidth={2.2} />
+                          </button>
+                        </div>
+                      </div>
+
+                      <h3 style={{ fontSize: '1.55rem', fontWeight: 900, margin: '0 0 8px 0', letterSpacing: '-0.3px' }}>
+                        {car.make} {car.model}
+                      </h3>
+
+                      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px', fontSize: '0.84rem', color: '#94a3b8', fontWeight: 600 }}>
+                        <span className="inline-icon-row">
+                          <span className="car-color-dot" style={{ background: getCarColorHex(car.color) }} />
+                          <span>{car.color}</span>
+                        </span>
+                        <span style={{ opacity: 0.4 }}>•</span>
+                        <span
+                          style={{
+                            color: isSubscribed ? '#fbbf24' : '#34d399',
+                            fontFamily: 'monospace',
+                            fontWeight: 800,
+                            background: 'rgba(255, 255, 255, 0.07)',
+                            padding: '2px 8px',
+                            borderRadius: '6px'
+                          }}
+                        >
+                          {getPassDisplay(car.vipCode)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div style={{ position: 'relative', zIndex: 1, marginTop: '20px', paddingTop: '14px', borderTop: '1px solid rgba(255, 255, 255, 0.1)', display: 'flex', gap: '10px' }}>
+                      <button onClick={() => setSelectedPassCar(car)} className="btn-green" style={{ padding: '12px', fontSize: '0.94rem' }}>
+                        <QrCode size={18} strokeWidth={2.3} />
+                        <span>{t('showQrPass')}</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
 
               {garageCars.length === 0 && (
                 <div className="editor-card" style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '44px 20px' }}>
