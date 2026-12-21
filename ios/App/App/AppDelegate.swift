@@ -13,6 +13,13 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
+        let appCheckSel = NSSelectorFromString("installProviderFactory")
+        if let appCheckClass = NSClassFromString("FirebaseAppCheckPlugin"),
+           let appCheckMethod = class_getClassMethod(appCheckClass, appCheckSel) {
+            typealias InstallFunc = @convention(c) (AnyClass, Selector) -> Void
+            let install = unsafeBitCast(method_getImplementation(appCheckMethod), to: InstallFunc.self)
+            install(appCheckClass, appCheckSel)
+        }
         FirebaseApp.configure()
         UNUserNotificationCenter.current().delegate = self
         return true
