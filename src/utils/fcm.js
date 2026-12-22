@@ -30,15 +30,19 @@ function makeTokenKey(token) {
   return `tok_${Math.abs(hash).toString(36)}_${safeTail}`;
 }
 
-function isDeveloperSession() {
-  return typeof window !== "undefined" && window.__tapbringActiveRole === "developer";
-}
-
 function shouldAcceptPushForCurrentRole(data = {}) {
   const activeRole = typeof window !== "undefined" ? window.__tapbringActiveRole : null;
-  if (activeRole === "developer") return false;
-
   const targetRole = data?.targetRole || null;
+
+  // Developer HQ only receives inbound partner lead alerts (no customer/valet chatter)
+  if (activeRole === "developer") {
+    return targetRole === "developer";
+  }
+
+  if (targetRole === "developer") {
+    return false;
+  }
+
   if (!targetRole) return true;
 
   if (targetRole === "customer") {
@@ -142,7 +146,6 @@ export async function getPushPermissionState() {
 }
 
 export async function enablePushNotifications({ uid, ticketId } = {}) {
-  if (isDeveloperSession()) return { status: "muted" };
   if (isNative()) {
     try {
       const { receive } = await FirebaseMessaging.requestPermissions();
@@ -186,7 +189,6 @@ export async function enablePushNotifications({ uid, ticketId } = {}) {
 }
 
 export async function syncExistingPushToken({ uid, ticketId }) {
-  if (isDeveloperSession()) return;
   const perm = await getPushPermissionState();
   if (perm !== "granted") return;
 
@@ -242,7 +244,6 @@ export async function initNativePushListeners() {
   });
 
   await FirebaseMessaging.addListener("notificationActionPerformed", (event) => {
-    if (isDeveloperSession()) return;
     const data = event?.notification?.data || event?.data || {};
     dispatchNotificationAction(data);
   });

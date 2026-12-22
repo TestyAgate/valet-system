@@ -6,7 +6,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { DEFAULT_PARKING_MAP } from './config/valetConfig';
 import { vibrantStyles } from './styles/vibrantStyles';
 import { LiveNotificationToast, consumePendingNotificationAction } from './utils/notifications';
-import { initNativePushListeners, removeUserPushToken } from './utils/fcm';
+import { initNativePushListeners } from './utils/fcm';
 import { detectAppMode } from './utils/platform';
 import AppIntroSplash from './components/common/AppIntroSplash';
 import LandingPageView from './components/views/LandingPageView';
@@ -119,21 +119,33 @@ function App() {
   useEffect(() => {
     initNativePushListeners();
   }, []);
-  
+
   useEffect(() => {
     window.__tapbringActiveRole = userRole;
     window.__tapbringActiveUid = currentUid;
-    if (userRole === 'developer' && currentUid) {
-      removeUserPushToken(currentUid);
-    }
   }, [userRole, currentUid]);
 
   useEffect(() => {
     if (authLoading) return;
 
     const applyAction = (action) => {
-      if (!action || userRole === 'developer') return;
       if (!action) return;
+
+      if (userRole === 'developer') {
+        if (
+          action.targetRole === 'developer' ||
+          action.tab === 'applications' ||
+          String(action.link || '').includes('tab=applications')
+        ) {
+          setActiveTicketOverlay(null);
+          window.__tapbringFocusDevTab = 'applications';
+          window.dispatchEvent(
+            new CustomEvent('tapbring-navigate-tab', { detail: { tab: 'applications' } })
+          );
+        }
+        return;
+      }
+
       if (action.ticketId) {
         const isStaff =
           userRole &&
@@ -150,6 +162,7 @@ function App() {
         }
         return;
       }
+
       if (action.tab) {
         setActiveTicketOverlay(null);
         window.dispatchEvent(
@@ -157,6 +170,7 @@ function App() {
         );
         return;
       }
+
       if (action.type === 'news' || action.type === 'patch_notes' || action.type === 'announcement') {
         setActiveTicketOverlay(null);
         window.dispatchEvent(
@@ -254,7 +268,7 @@ function App() {
       )}
       <NetworkStatusBanner />
       <LiveNotificationToast isAppMode={isAppMode} />
-      {!authLoading && userRole !== 'developer' && (
+      {!authLoading && (
         <PushPermissionBanner uid={currentUid} ticketId={activeTicketOverlay} introDone={!showIntro} />
       )}
       {activeScreen}

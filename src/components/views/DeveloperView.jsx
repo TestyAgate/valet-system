@@ -152,6 +152,20 @@ export default function DeveloperView({ userProfile }) {
     };
   }, []);
 
+  useEffect(() => {
+    if (window.__tapbringFocusDevTab === 'applications') {
+      setActiveTab('applications');
+      window.__tapbringFocusDevTab = null;
+    }
+    const handleNavTab = (e) => {
+      if (e.detail?.tab === 'applications') {
+        setActiveTab('applications');
+      }
+    };
+    window.addEventListener('tapbring-navigate-tab', handleNavTab);
+    return () => window.removeEventListener('tapbring-navigate-tab', handleNavTab);
+  }, []);
+
   const showNotice = (title, message, isDanger = false) => {
     setDevConfirm({
       isOpen: true,
