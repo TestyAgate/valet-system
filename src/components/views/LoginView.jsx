@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react';
 import { ArrowLeft, ArrowRight, Car } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
 import { db, auth } from '../../firebase';
 import { ref, set, get } from 'firebase/database';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
@@ -8,7 +9,6 @@ import { CAR_DATABASE, COUNTRY_CODES } from '../../config/valetConfig';
 import { useLanguage } from '../../context/LanguageContext';
 import Autocomplete from '../common/Autocomplete';
 import LanguageSwitcher from '../common/LanguageSwitcher';
-import LegalModal from '../modals/LegalModal';
 import PasswordStrengthMeter, { evaluatePasswordStrength } from '../common/PasswordStrengthMeter';
 import {
   isNativeAutofillSupported,
@@ -18,6 +18,7 @@ import {
 
 export default function LoginView({ initialMode = 'customer_login', onBackToLanding }) {
   const { t, isRtl } = useLanguage();
+  const isNative = Capacitor.isNativePlatform();
   const [mode, setMode] = useState(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -30,28 +31,26 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
   const [firstCarPlate, setFirstCarPlate] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [legalModalType, setLegalModalType] = useState(null);
   const autofillPromptedRef = useRef(false);
 
-const triggerNativeAutofill = async () => {
-  const creds = await readSavedCredentials();
-  if (creds) {
-    setEmail(creds.username);
-    setPassword(creds.password);
-    document.activeElement?.blur?.();
-  }
-};
+  const triggerNativeAutofill = async () => {
+    const creds = await readSavedCredentials();
+    if (creds) {
+      setEmail(creds.username);
+      setPassword(creds.password);
+      document.activeElement?.blur?.();
+    }
+  };
 
-const handleEmailFocus = async () => {
-  if (!isNativeAutofillSupported() || mode === 'customer_register') return;
-  if (autofillPromptedRef.current || email || password) return;
-  autofillPromptedRef.current = true;
-  await triggerNativeAutofill();
-};
+  const handleEmailFocus = async () => {
+    if (!isNativeAutofillSupported() || mode === 'customer_register') return;
+    if (autofillPromptedRef.current || email || password) return;
+    autofillPromptedRef.current = true;
+    await triggerNativeAutofill();
+  };
 
   const availableMakes = Object.keys(CAR_DATABASE);
   const availableModels = CAR_DATABASE[firstCarMake] || [];
-
 
   const handleAuth = async (e) => {
     e.preventDefault();
@@ -72,7 +71,6 @@ const handleEmailFocus = async () => {
     setSubmitting(true);
 
     try {
-
       if (mode === 'customer_register') {
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
         const uid = cred.user.uid;
@@ -102,7 +100,6 @@ const handleEmailFocus = async () => {
           createdAt: Date.now()
         });
         await promptSaveCredentials(email, password);
-
       } else {
         const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
         const snap = await get(ref(db, `users/${cred.user.uid}`));
@@ -263,33 +260,31 @@ const handleEmailFocus = async () => {
           >
             {submitting ? t('pleaseWait') : mode === 'customer_register' ? t('register') : t('login')}
           </button>
+
           {mode === 'customer_register' && (
             <p style={{ margin: '14px 0 0 0', fontSize: '0.78rem', color: 'var(--text-muted)', textAlign: 'center', lineHeight: 1.5 }}>
               {t('agreeTermsPrefix')}{' '}
-              {isApp ? (
-                <button type="button" onClick={() => setLegalModalType('terms')} style={{ background: 'none', border: 'none', color: 'var(--accent-green)', fontWeight: 700, cursor: 'pointer', padding: 0, textDecoration: 'underline', fontFamily: 'var(--font-ui)' }}>
-                  {t('termsOfService')}
-                </button>
-              ) : (
-                <a href="/terms" target="_blank" rel="noreferrer" style={{ color: 'var(--accent-green)', fontWeight: 700, textDecoration: 'underline', fontFamily: 'var(--font-ui)' }}>
-                  {t('termsOfService')}
-                </a>
-              )}
+              <a
+                href={isNative ? 'https://tapbring.com/terms' : '/terms'}
+                target="_blank"
+                rel="noreferrer"
+                style={{ color: 'var(--accent-green)', fontWeight: 700, textDecoration: 'underline', fontFamily: 'var(--font-ui)' }}
+              >
+                {t('termsOfService')}
+              </a>
               {' & '}
-              {isApp ? (
-                <button type="button" onClick={() => setLegalModalType('privacy')} style={{ background: 'none', border: 'none', color: 'var(--accent-green)', fontWeight: 700, cursor: 'pointer', padding: 0, textDecoration: 'underline', fontFamily: 'var(--font-ui)' }}>
-                  {t('privacyPolicy')}
-                </button>
-              ) : (
-                <a href="/privacy" target="_blank" rel="noreferrer" style={{ color: 'var(--accent-green)', fontWeight: 700, textDecoration: 'underline', fontFamily: 'var(--font-ui)' }}>
-                  {t('privacyPolicy')}
-                </a>
-              )}
+              <a
+                href={isNative ? 'https://tapbring.com/privacy' : '/privacy'}
+                target="_blank"
+                rel="noreferrer"
+                style={{ color: 'var(--accent-green)', fontWeight: 700, textDecoration: 'underline', fontFamily: 'var(--font-ui)' }}
+              >
+                {t('privacyPolicy')}
+              </a>
             </p>
           )}
         </form>
       </div>
-      <LegalModal type={legalModalType} onClose={() => setLegalModalType(null)} />
     </div>
   );
 }
