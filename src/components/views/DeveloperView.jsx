@@ -3,7 +3,8 @@ import { useState, useEffect } from 'react';
 import {
   Building2, UtensilsCrossed, Star, MapPin, Droplets, Zap, Banknote,
   Car, Briefcase, Crown, BarChart3, ReceiptText, ArrowRight, Check, X, Plus,
-  Camera, ShieldCheck, Lock, Unlock, Phone, Clock, Trash2, Download, FileText, User, Eye
+  Camera, ShieldCheck, Lock, Phone, Clock, Trash2, Download, FileText, User, Eye,
+  Inbox, Mail, MessageCircle, Bell, Globe, Save
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update, set, remove } from 'firebase/database';
@@ -12,12 +13,50 @@ import { initializeApp, getApps } from 'firebase/app';
 import CustomConfirmWidget from '../common/CustomConfirmWidget';
 import PasswordStrengthMeter, { evaluatePasswordStrength } from '../common/PasswordStrengthMeter';
 import { BRAND_CONFIG } from '../../config/brandConfig';
+import { STARTUP_PLANS, getPlanById, isPlanAtLeast } from '../../config/planConfig';
+
+const APP_STATUS_META = {
+  new: { label: 'New Lead', bg: '#ecfdf5', color: '#059669', border: '#a7f3d0' },
+  contacted: { label: 'Contacted', bg: '#eff6ff', color: '#2563eb', border: '#bfdbfe' },
+  demo_scheduled: { label: 'Demo Scheduled', bg: '#fffbeb', color: '#d97706', border: '#fde68a' },
+  approved: { label: 'Approved', bg: '#f5f3ff', color: '#7c3aed', border: '#ddd6fe' },
+  archived: { label: 'Archived', bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' }
+};
+
+const PLAN_BADGE_STYLES = {
+  essential: { bg: '#e2e8f0', color: '#334155' },
+  boutique: { bg: '#dbeafe', color: '#1d4ed8' },
+  signature: { bg: '#d1fae5', color: '#047857' },
+  elite: { bg: '#fef3c7', color: '#b45309' },
+  enterprise: { bg: '#ede9fe', color: '#6d28d9' }
+};
+
+const resolveVenuePlanId = (venue) => {
+  if (venue?.settings?.planId) return venue.settings.planId;
+  return (venue?.settings?.tier || 1) === 2 ? 'signature' : 'essential';
+};
 
 export default function DeveloperView({ userProfile }) {
-  const [activeTab, setActiveTab] = useState('venues');
+  const [activeTab, setActiveTab] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const tab = new URLSearchParams(window.location.search).get('tab');
+      if (['venues', 'applications', 'tickets', 'users', 'finance', 'customers'].includes(tab)) {
+        return tab;
+      }
+    }
+    return 'venues';
+  });
+
   const [allVenues, setAllVenues] = useState([]);
   const [allUsers, setAllUsers] = useState([]);
   const [allTickets, setAllTickets] = useState([]);
+  const [allApplications, setAllApplications] = useState([]);
+
+  // Applications tab state
+  const [appStatusFilter, setAppStatusFilter] = useState('all');
+  const [appSearch, setAppSearch] = useState('');
+  const [noteDrafts, setNoteDrafts] = useState({});
+  const [savingNoteId, setSavingNoteId] = useState(null);
 
   // Staff creation form
   const [newEmail, setNewEmail] = useState('');
@@ -30,9 +69,9 @@ export default function DeveloperView({ userProfile }) {
   const [editingStaff, setEditingStaff] = useState(null);
 
   // Ticket & Photo Audit tab filters
-  const [ticketVenueCategory, setTicketVenueCategory] = useState('all'); // 'all' | 'hotel' | 'restaurant'
+  const [ticketVenueCategory, setTicketVenueCategory] = useState('all');
   const [ticketVenueFilter, setTicketVenueFilter] = useState('all');
-  const [ticketStatusFilter, setTicketStatusFilter] = useState('all'); // 'all' | 'live' | 'draft' | 'parked' | 'requested' | 'transit' | 'retrieved' | 'photos'
+  const [ticketStatusFilter, setTicketStatusFilter] = useState('all');
   const [ticketSearch, setTicketSearch] = useState('');
   const [inspectDevTicket, setInspectDevTicket] = useState(null);
   const [devConfirm, setDevConfirm] = useState({
@@ -45,10 +84,10 @@ export default function DeveloperView({ userProfile }) {
     confirmText: 'Confirm'
   });
 
-  // Venue creation & editing
+  // Venue creation & editing (5 Startup Plans — Developer-Only)
   const [newVenueId, setNewVenueId] = useState('');
   const [newVenueName, setNewVenueName] = useState('');
-  const [newVenueTier, setNewVenueTier] = useState(1);
+  const [newVenuePlanId, setNewVenuePlanId] = useState('signature');
   const [newVenueCategory, setNewVenueCategory] = useState('hotel');
   const [newVenueLocation, setNewVenueLocation] = useState('');
   const [editingVenue, setEditingVenue] = useState(null);
@@ -61,7 +100,7 @@ export default function DeveloperView({ userProfile }) {
   const [staffRoleFilter, setStaffRoleFilter] = useState('all');
   const [staffSearch, setStaffSearch] = useState('');
 
-  const [financeCategory, setFinanceCategory] = useState('overview'); // 'overview' | 'transactions' | 'vip'
+  const [financeCategory, setFinanceCategory] = useState('overview');
   const [financeOverviewFilter, setFinanceOverviewFilter] = useState('all');
   const [financeOverviewSearch, setFinanceOverviewSearch] = useState('');
   const [financeTxTypeFilter, setFinanceTxTypeFilter] = useState('all');
@@ -95,10 +134,21 @@ export default function DeveloperView({ userProfile }) {
       if (snap.exists()) setAllTickets(Object.keys(snap.val()).map((k) => ({ id: k, ...snap.val()[k] })));
       else setAllTickets([]);
     });
+    const unsubApps = onValue(ref(db, 'partnerApplications'), (snap) => {
+      if (snap.exists()) {
+        const list = Object.keys(snap.val())
+          .map((k) => ({ id: k, ...snap.val()[k] }))
+          .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        setAllApplications(list);
+      } else {
+        setAllApplications([]);
+      }
+    });
     return () => {
       unsubVenues();
       unsubUsers();
       unsubTickets();
+      unsubApps();
     };
   }, []);
 
@@ -119,6 +169,9 @@ export default function DeveloperView({ userProfile }) {
     e.preventDefault();
     const cleanId = newVenueId.trim();
     const coords = parseCoords(newVenueLocation);
+    const hasWashEv = isPlanAtLeast(newVenuePlanId, 'signature');
+    const selectedPlan = getPlanById(newVenuePlanId);
+
     await set(ref(db, `venues/${cleanId}`), {
       name: newVenueName,
       category: newVenueCategory,
@@ -127,10 +180,11 @@ export default function DeveloperView({ userProfile }) {
       ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
       isActive: true,
       settings: {
-        tier: newVenueTier,
-        carWashEnabled: newVenueTier === 2,
+        planId: selectedPlan.id,
+        tier: hasWashEv ? 2 : 1,
+        carWashEnabled: hasWashEv,
         carWashPrice: 25,
-        evChargingEnabled: newVenueTier === 2,
+        evChargingEnabled: hasWashEv,
         evChargingPrice: 20,
         washFeePercent: 5,
         evFeePercent: 5,
@@ -141,13 +195,16 @@ export default function DeveloperView({ userProfile }) {
     setNewVenueId('');
     setNewVenueName('');
     setNewVenueLocation('');
-    showNotice('Venue Created', `${newVenueName} (${cleanId}) is now live in Nearby (${newVenueCategory}).`, false);
+    showNotice('Venue Created', `${newVenueName} (${cleanId}) is now live on the ${selectedPlan.name} plan.`, false);
   };
 
   const handleSaveVenueEdit = async (e) => {
     e.preventDefault();
     if (!editingVenue) return;
     const coords = parseCoords(editingVenue.location);
+    const planId = editingVenue.planId || 'essential';
+    const legacyTier = isPlanAtLeast(planId, 'signature') ? 2 : 1;
+
     await update(ref(db, `venues/${editingVenue.id}`), {
       name: editingVenue.name,
       category: editingVenue.category,
@@ -155,6 +212,8 @@ export default function DeveloperView({ userProfile }) {
       location: (editingVenue.location || '').trim(),
       lat: coords ? coords.lat : null,
       lng: coords ? coords.lng : null,
+      'settings/planId': planId,
+      'settings/tier': legacyTier,
       'settings/carWashPrice': Math.max(0, Number(editingVenue.carWashPrice) || 0),
       'settings/evChargingPrice': Math.max(0, Number(editingVenue.evChargingPrice) || 0),
       'settings/washFeePercent': Math.min(100, Math.max(0, Number(editingVenue.washFeePercent) || 0)),
@@ -162,7 +221,84 @@ export default function DeveloperView({ userProfile }) {
       'settings/tipFeePercent': Math.min(100, Math.max(0, Number(editingVenue.tipFeePercent) || 0))
     });
     setEditingVenue(null);
-    showNotice('Venue Updated', 'Location, service rates, and platform splits saved.', false);
+    showNotice('Venue Updated', 'Plan tier, location, service rates, and HQ splits saved.', false);
+  };
+
+  const handleQuickPlanChange = (venue, nextPlanId) => {
+    const currentPlanId = resolveVenuePlanId(venue);
+    if (currentPlanId === nextPlanId) return;
+    const targetPlan = getPlanById(nextPlanId);
+    const legacyTier = isPlanAtLeast(nextPlanId, 'signature') ? 2 : 1;
+
+    setDevConfirm({
+      isOpen: true,
+      singleButton: false,
+      confirmText: `Set ${targetPlan.name}`,
+      title: 'Change Property Plan',
+      message: `Switch ${venue.name || venue.id} to the ${targetPlan.name} (${targetPlan.price}${targetPlan.period}) plan? Feature access updates immediately.`,
+      isDanger: false,
+      onConfirm: async () => {
+        await update(ref(db, `venues/${venue.id}/settings`), {
+          planId: targetPlan.id,
+          tier: legacyTier
+        });
+        setDevConfirm((prev) => ({ ...prev, isOpen: false }));
+      },
+      onCancel: () => setDevConfirm((prev) => ({ ...prev, isOpen: false }))
+    });
+  };
+
+  // Application actions
+  const handleUpdateApplicationStatus = async (appId, nextStatus) => {
+    await update(ref(db, `partnerApplications/${appId}`), { status: nextStatus });
+  };
+
+  const handleSaveApplicationNotes = async (appId, currentSavedNote = '') => {
+    const nextNote = (noteDrafts[appId] ?? currentSavedNote).trim();
+    setSavingNoteId(appId);
+    try {
+      await update(ref(db, `partnerApplications/${appId}`), { devNotes: nextNote });
+      setNoteDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[appId];
+        return copy;
+      });
+    } finally {
+      setSavingNoteId(null);
+    }
+  };
+
+  const promptDeleteApplication = (app) => {
+    setDevConfirm({
+      isOpen: true,
+      singleButton: false,
+      confirmText: 'Delete Lead',
+      title: 'Delete Partner Application?',
+      message: `Permanently delete the application from ${app.venueName} (${app.contactName})?`,
+      isDanger: true,
+      onConfirm: async () => {
+        await remove(ref(db, `partnerApplications/${app.id}`));
+        setDevConfirm((prev) => ({ ...prev, isOpen: false }));
+      },
+      onCancel: () => setDevConfirm((prev) => ({ ...prev, isOpen: false }))
+    });
+  };
+
+  const handleCreateVenueFromLead = (app) => {
+    const slug = (app.venueName || 'property')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 28);
+    const isRest = /restaurant|dining|club|lounge/i.test(app.venueType || '');
+
+    setNewVenueId(slug || `venue_${Date.now().toString().slice(-4)}`);
+    setNewVenueName(app.venueName || '');
+    setNewVenueCategory(isRest ? 'restaurant' : 'hotel');
+    setNewVenuePlanId(app.planId || 'signature');
+    setNewVenueLocation(app.cityCountry || '');
+    setActiveTab('venues');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleProvisionUser = async (e) => {
@@ -252,22 +388,6 @@ export default function DeveloperView({ userProfile }) {
     } catch (err) {
       showNotice('Reset Failed', err.message, true);
     }
-  };
-
-  const promptToggleTier = (venueId, currentTier) => {
-    setDevConfirm({
-      isOpen: true,
-      singleButton: false,
-      confirmText: 'Confirm Change',
-      title: 'Change SaaS Tier',
-      message: `Are you sure you want to ${currentTier === 1 ? 'UPGRADE this venue to Premium (Tier 2)?' : 'DOWNGRADE this venue to Standard (Tier 1)?'}`,
-      isDanger: currentTier === 2,
-      onConfirm: async () => {
-        await update(ref(db, `venues/${venueId}/settings`), { tier: currentTier === 1 ? 2 : 1 });
-        setDevConfirm((prev) => ({ ...prev, isOpen: false }));
-      },
-      onCancel: () => setDevConfirm((prev) => ({ ...prev, isOpen: false }))
-    });
   };
 
   const promptDeleteVenue = (venueId) => {
@@ -430,6 +550,10 @@ export default function DeveloperView({ userProfile }) {
   });
 
   const staffPwStrength = evaluatePasswordStrength(newPassword);
+  const newAppsCount = allApplications.filter((a) => (a.status || 'new') === 'new').length;
+  const devPushTokenCount = allUsers
+    .filter((u) => u.role === 'developer' && u.fcmTokens)
+    .reduce((sum, u) => sum + Object.keys(u.fcmTokens || {}).length, 0);
 
   return (
     <div className="app-container dev-portal-scope" style={{ backgroundColor: '#0f172a' }}>
@@ -442,19 +566,44 @@ export default function DeveloperView({ userProfile }) {
             </span>
             <h1 className="heading-dashboard" style={{ color: 'white' }}>SaaS Control Room</h1>
           </div>
-          <button
-            onClick={() => signOutAndUnbindPush()}
-            className="btn-outline"
-            style={{ fontSize: '0.85rem', padding: '8px 16px', background: 'transparent', color: 'white', borderColor: 'rgba(255,255,255,0.2)', boxShadow: 'none', width: 'auto' }}
-          >
-            Logout
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <span
+              title="Devices registered to receive instant push alerts for new hotel applications"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '7px 12px',
+                borderRadius: '999px',
+                fontSize: '0.78rem',
+                fontWeight: 800,
+                background: devPushTokenCount > 0 ? 'rgba(16, 185, 129, 0.16)' : 'rgba(245, 158, 11, 0.16)',
+                color: devPushTokenCount > 0 ? '#34d399' : '#fbbf24',
+                border: `1px solid ${devPushTokenCount > 0 ? 'rgba(52, 211, 153, 0.35)' : 'rgba(251, 191, 36, 0.35)'}`
+              }}
+            >
+              <Bell size={13} />
+              <span>
+                {devPushTokenCount > 0
+                  ? `Lead Push Armed (${devPushTokenCount} ${devPushTokenCount === 1 ? 'device' : 'devices'})`
+                  : 'Sign in on iPhone to Arm Push'}
+              </span>
+            </span>
+            <button
+              onClick={() => signOutAndUnbindPush()}
+              className="btn-outline"
+              style={{ fontSize: '0.85rem', padding: '8px 16px', background: 'transparent', color: 'white', borderColor: 'rgba(255,255,255,0.2)', boxShadow: 'none', width: 'auto' }}
+            >
+              Logout
+            </button>
+          </div>
         </div>
 
         {/* PRIMARY NAVIGATION TABS */}
         <div style={{ display: 'flex', gap: '12px', marginBottom: '24px', overflowX: 'auto', paddingBottom: '6px' }}>
           {[
             { id: 'venues', label: `Client Venues (${allVenues.length})` },
+            { id: 'applications', label: `Applications (${allApplications.length})`, badge: newAppsCount },
             { id: 'tickets', label: 'Tickets & Photos' },
             { id: 'users', label: 'Staff Creation' },
             { id: 'finance', label: 'Global Revenue' },
@@ -463,42 +612,59 @@ export default function DeveloperView({ userProfile }) {
             <button
               key={tab.id}
               className={activeTab === tab.id ? 'btn-dev' : 'btn-outline'}
-              style={
-                activeTab !== tab.id
+              style={{
+                ...(activeTab !== tab.id
                   ? { background: 'transparent', color: 'white', borderColor: 'rgba(255,255,255,0.2)', width: 'auto', boxShadow: 'none' }
-                  : { background: 'white', color: 'var(--dev-black)', width: 'auto' }
-              }
+                  : { background: 'white', color: 'var(--dev-black)', width: 'auto' }),
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                whiteSpace: 'nowrap'
+              }}
               onClick={() => setActiveTab(tab.id)}
             >
-              {tab.label}
+              <span>{tab.label}</span>
+              {tab.badge > 0 && (
+                <span
+                  style={{
+                    background: '#10b981',
+                    color: '#052e16',
+                    fontSize: '0.7rem',
+                    fontWeight: 900,
+                    padding: '2px 7px',
+                    borderRadius: '999px',
+                    lineHeight: 1.2
+                  }}
+                >
+                  {tab.badge} NEW
+                </span>
+              )}
             </button>
           ))}
         </div>
 
         <div>
 
-          {/* ===================== 1. CLIENT VENUES ===================== */}
+          {/* ===================== 1. CLIENT VENUES (5-PLAN CONTROL) ===================== */}
           {activeTab === 'venues' && (() => {
             const q = venueSearch.trim().toLowerCase();
             const hotelsCount = allVenues.filter((v) => (v.category || v.type || 'hotel') === 'hotel').length;
             const restCount = allVenues.filter((v) => (v.category || v.type || 'hotel') === 'restaurant').length;
-            const tier2Count = allVenues.filter((v) => (v.settings?.tier || 1) === 2).length;
-            const tier1Count = allVenues.filter((v) => (v.settings?.tier || 1) === 1).length;
 
             const filteredVenues = allVenues.filter((v) => {
               const cat = (v.category || v.type || 'hotel').toLowerCase();
-              const tier = v.settings?.tier || 1;
+              const planId = resolveVenuePlanId(v);
+              const planObj = getPlanById(planId);
               if (venueCategoryFilter === 'hotel' && cat !== 'hotel') return false;
               if (venueCategoryFilter === 'restaurant' && cat !== 'restaurant') return false;
-              if (venueCategoryFilter === 'tier2' && tier !== 2) return false;
-              if (venueCategoryFilter === 'tier1' && tier !== 1) return false;
+              if (STARTUP_PLANS.some((p) => p.id === venueCategoryFilter) && planId !== venueCategoryFilter) return false;
               if (!q) return true;
               return (
                 (v.id || '').toLowerCase().includes(q) ||
                 (v.name || '').toLowerCase().includes(q) ||
                 (v.location || '').toLowerCase().includes(q) ||
                 cat.includes(q) ||
-                `tier ${tier}`.includes(q)
+                planObj.name.toLowerCase().includes(q)
               );
             });
 
@@ -514,9 +680,12 @@ export default function DeveloperView({ userProfile }) {
                       <option value="restaurant">Restaurant</option>
                     </select>
                     <input placeholder="Google Maps Link or Lat, Lng" className="vibrant-input dev-focus" value={newVenueLocation} onChange={(e) => setNewVenueLocation(e.target.value)} style={{ flex: 2, minWidth: '210px' }} />
-                    <select className="vibrant-input dev-focus" value={newVenueTier} onChange={(e) => setNewVenueTier(Number(e.target.value))} style={{ flex: 1, minWidth: '140px' }}>
-                      <option value={1}>Tier 1 (Standard)</option>
-                      <option value={2}>Tier 2 (Premium Wash)</option>
+                    <select className="vibrant-input dev-focus" value={newVenuePlanId} onChange={(e) => setNewVenuePlanId(e.target.value)} style={{ flex: 1, minWidth: '175px' }}>
+                      {STARTUP_PLANS.map((plan) => (
+                        <option key={plan.id} value={plan.id}>
+                          {plan.name} ({plan.price}{plan.period})
+                        </option>
+                      ))}
                     </select>
                     <button type="submit" className="btn-dev" style={{ width: 'auto', whiteSpace: 'nowrap' }}>Create Venue</button>
                   </form>
@@ -534,10 +703,15 @@ export default function DeveloperView({ userProfile }) {
                         <button type="button" style={lightPillStyle(venueCategoryFilter === 'restaurant')} onClick={() => setVenueCategoryFilter('restaurant')}>
                           <UtensilsCrossed size={14} strokeWidth={2.2} /><span>Restaurants ({restCount})</span>
                         </button>
-                        <button type="button" style={lightPillStyle(venueCategoryFilter === 'tier2')} onClick={() => setVenueCategoryFilter('tier2')}>
-                          <Star size={14} strokeWidth={2.2} /><span>Tier 2 ({tier2Count})</span>
-                        </button>
-                        <button type="button" style={lightPillStyle(venueCategoryFilter === 'tier1')} onClick={() => setVenueCategoryFilter('tier1')}>Tier 1 ({tier1Count})</button>
+                        {STARTUP_PLANS.map((plan) => {
+                          const cnt = allVenues.filter((v) => resolveVenuePlanId(v) === plan.id).length;
+                          return (
+                            <button key={plan.id} type="button" style={lightPillStyle(venueCategoryFilter === plan.id)} onClick={() => setVenueCategoryFilter(plan.id)}>
+                              {plan.id === 'signature' || plan.id === 'elite' || plan.id === 'enterprise' ? <Star size={13} strokeWidth={2.2} /> : null}
+                              <span>{plan.name} ({cnt})</span>
+                            </button>
+                          );
+                        })}
                       </div>
                       <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-muted)' }}>
                         Showing {filteredVenues.length} of {allVenues.length} venues
@@ -545,7 +719,7 @@ export default function DeveloperView({ userProfile }) {
                     </div>
                     <input
                       type="text"
-                      placeholder="Search venues by name, ID, location, or tier..."
+                      placeholder="Search venues by name, ID, location, or plan..."
                       className="vibrant-input dev-focus"
                       value={venueSearch}
                       onChange={(e) => setVenueSearch(e.target.value)}
@@ -565,96 +739,105 @@ export default function DeveloperView({ userProfile }) {
                             <th>Category</th>
                             <th>Location / GPS</th>
                             <th>HQ Splits</th>
-                            <th>SaaS Tier</th>
+                            <th>SaaS Plan (Dev-Only)</th>
                             <th>Actions</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {filteredVenues.map((v) => (
-                            <tr key={v.id}>
-                              <td style={{ fontWeight: '800', color: 'var(--dev-black)' }}>{v.id}</td>
-                              <td style={{ fontWeight: '700', color: 'var(--dev-black)' }}>{v.name || 'Unnamed Venue'}</td>
-                              <td style={{ fontWeight: '700', textTransform: 'capitalize', color: 'var(--dev-black)' }}>
-                                <span className="inline-icon-row">
-                                  {(v.category || v.type || 'hotel') === 'restaurant' ? (
-                                    <><UtensilsCrossed size={14} strokeWidth={2.2} /><span>Restaurant</span></>
+                          {filteredVenues.map((v) => {
+                            const planId = resolveVenuePlanId(v);
+                            const planBadge = PLAN_BADGE_STYLES[planId] || PLAN_BADGE_STYLES.essential;
+                            return (
+                              <tr key={v.id}>
+                                <td style={{ fontWeight: '800', color: 'var(--dev-black)' }}>{v.id}</td>
+                                <td style={{ fontWeight: '700', color: 'var(--dev-black)' }}>{v.name || 'Unnamed Venue'}</td>
+                                <td style={{ fontWeight: '700', textTransform: 'capitalize', color: 'var(--dev-black)' }}>
+                                  <span className="inline-icon-row">
+                                    {(v.category || v.type || 'hotel') === 'restaurant' ? (
+                                      <><UtensilsCrossed size={14} strokeWidth={2.2} /><span>Restaurant</span></>
+                                    ) : (
+                                      <><Building2 size={14} strokeWidth={2.2} /><span>Hotel</span></>
+                                    )}
+                                  </span>
+                                </td>
+                                <td style={{ fontSize: '0.82rem', color: v.lat ? 'var(--accent-green)' : 'var(--text-muted)', fontWeight: 600 }}>
+                                  {v.lat && v.lng ? (
+                                    <span className="inline-icon-row"><MapPin size={13} strokeWidth={2.4} /><span>GPS Linked</span></span>
+                                  ) : v.location ? (
+                                    <span className="inline-icon-row"><MapPin size={13} strokeWidth={2.4} /><span>Address Set</span></span>
                                   ) : (
-                                    <><Building2 size={14} strokeWidth={2.2} /><span>Hotel</span></>
+                                    'Not set'
                                   )}
-                                </span>
-                              </td>
-                              <td style={{ fontSize: '0.82rem', color: v.lat ? 'var(--accent-green)' : 'var(--text-muted)', fontWeight: 600 }}>
-                                {v.lat && v.lng ? (
-                                  <span className="inline-icon-row"><MapPin size={13} strokeWidth={2.4} /><span>GPS Linked</span></span>
-                                ) : v.location ? (
-                                  <span className="inline-icon-row"><MapPin size={13} strokeWidth={2.4} /><span>Address Set</span></span>
-                                ) : (
-                                  'Not set'
-                                )}
-                              </td>
-                              <td style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--dev-black)', whiteSpace: 'nowrap' }}>
-                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '12px' }}>
-                                  <span className="inline-icon-row" title="Car Wash HQ Cut" style={{ gap: '4px' }}>
-                                    <Droplets size={14} color="var(--accent-blue)" />
-                                    <span>{v.settings?.washFeePercent ?? 5}%</span>
-                                  </span>
-                                  <span className="inline-icon-row" title="EV Charging HQ Cut" style={{ gap: '4px' }}>
-                                    <Zap size={14} color="#f59e0b" />
-                                    <span>{v.settings?.evFeePercent ?? 5}%</span>
-                                  </span>
-                                  <span className="inline-icon-row" title="Valet Tip HQ Cut" style={{ gap: '4px' }}>
-                                    <Banknote size={14} color="var(--accent-green)" />
-                                    <span>{v.settings?.tipFeePercent ?? 5}%</span>
-                                  </span>
-                                </div>
-                              </td>
-                              <td>
-                                <span
-                                  style={{
-                                    display: 'inline-block',
-                                    whiteSpace: 'nowrap',
-                                    background: v.settings?.tier === 1 ? '#cbd5e1' : 'var(--warning-yellow)',
-                                    color: v.settings?.tier === 1 ? '#475569' : '#fff',
-                                    padding: '4px 12px',
-                                    borderRadius: '6px',
-                                    fontWeight: 800,
-                                    fontSize: '0.8rem'
-                                  }}
-                                >
-                                  Tier {v.settings?.tier || 1}
-                                </span>
-                              </td>
-                              <td>
-                                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                                  <button
-                                    onClick={() =>
-                                      setEditingVenue({
-                                        id: v.id,
-                                        name: v.name || '',
-                                        category: v.category || v.type || 'hotel',
-                                        location: v.location || (v.lat && v.lng ? `${v.lat}, ${v.lng}` : ''),
-                                        carWashPrice: v.settings?.carWashPrice ?? 25,
-                                        evChargingPrice: v.settings?.evChargingPrice ?? 20,
-                                        washFeePercent: v.settings?.washFeePercent ?? 5,
-                                        evFeePercent: v.settings?.evFeePercent ?? 5,
-                                        tipFeePercent: v.settings?.tipFeePercent ?? 5
-                                      })
-                                    }
-                                    className="btn-outline"
-                                    style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}
+                                </td>
+                                <td style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--dev-black)', whiteSpace: 'nowrap' }}>
+                                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '12px' }}>
+                                    <span className="inline-icon-row" title="Car Wash HQ Cut" style={{ gap: '4px' }}>
+                                      <Droplets size={14} color="var(--accent-blue)" />
+                                      <span>{v.settings?.washFeePercent ?? 5}%</span>
+                                    </span>
+                                    <span className="inline-icon-row" title="EV Charging HQ Cut" style={{ gap: '4px' }}>
+                                      <Zap size={14} color="#f59e0b" />
+                                      <span>{v.settings?.evFeePercent ?? 5}%</span>
+                                    </span>
+                                    <span className="inline-icon-row" title="Valet Tip HQ Cut" style={{ gap: '4px' }}>
+                                      <Banknote size={14} color="var(--accent-green)" />
+                                      <span>{v.settings?.tipFeePercent ?? 5}%</span>
+                                    </span>
+                                  </div>
+                                </td>
+                                <td>
+                                  <select
+                                    value={planId}
+                                    onChange={(e) => handleQuickPlanChange(v, e.target.value)}
+                                    style={{
+                                      background: planBadge.bg,
+                                      color: planBadge.color,
+                                      border: '1px solid rgba(15,23,42,0.12)',
+                                      borderRadius: '8px',
+                                      padding: '5px 10px',
+                                      fontWeight: 800,
+                                      fontSize: '0.8rem',
+                                      cursor: 'pointer',
+                                      fontFamily: 'var(--font-ui)'
+                                    }}
                                   >
-                                    Edit & Pricing
-                                  </button>
-                                  <button onClick={() => promptToggleTier(v.id, v.settings?.tier || 1)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>
-                                    Change Tier
-                                  </button>
-                                  <button onClick={() => promptDeleteVenue(v.id)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>
-                                    Delete
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
+                                    {STARTUP_PLANS.map((p) => (
+                                      <option key={p.id} value={p.id}>
+                                        {p.name} ({p.price}{p.period})
+                                      </option>
+                                    ))}
+                                  </select>
+                                </td>
+                                <td>
+                                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                                    <button
+                                      onClick={() =>
+                                        setEditingVenue({
+                                          id: v.id,
+                                          name: v.name || '',
+                                          category: v.category || v.type || 'hotel',
+                                          location: v.location || (v.lat && v.lng ? `${v.lat}, ${v.lng}` : ''),
+                                          planId,
+                                          carWashPrice: v.settings?.carWashPrice ?? 25,
+                                          evChargingPrice: v.settings?.evChargingPrice ?? 20,
+                                          washFeePercent: v.settings?.washFeePercent ?? 5,
+                                          evFeePercent: v.settings?.evFeePercent ?? 5,
+                                          tipFeePercent: v.settings?.tipFeePercent ?? 5
+                                        })
+                                      }
+                                      className="btn-outline"
+                                      style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}
+                                    >
+                                      Edit & Pricing
+                                    </button>
+                                    <button onClick={() => promptDeleteVenue(v.id)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>
+                                      Delete
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
@@ -663,7 +846,285 @@ export default function DeveloperView({ userProfile }) {
               </div>
             );
           })()}
-          
+
+          {/* ===================== 1A. PARTNER APPLICATIONS & LEAD PIPELINE ===================== */}
+          {activeTab === 'applications' && (() => {
+            const q = appSearch.trim().toLowerCase();
+            const counts = {
+              all: allApplications.length,
+              new: allApplications.filter((a) => (a.status || 'new') === 'new').length,
+              contacted: allApplications.filter((a) => a.status === 'contacted').length,
+              demo_scheduled: allApplications.filter((a) => a.status === 'demo_scheduled').length,
+              approved: allApplications.filter((a) => a.status === 'approved').length,
+              archived: allApplications.filter((a) => a.status === 'archived').length
+            };
+
+            const filteredApps = allApplications.filter((a) => {
+              const st = a.status || 'new';
+              if (appStatusFilter !== 'all' && st !== appStatusFilter) return false;
+              if (!q) return true;
+              return (
+                (a.venueName || '').toLowerCase().includes(q) ||
+                (a.venueType || '').toLowerCase().includes(q) ||
+                (a.contactName || '').toLowerCase().includes(q) ||
+                (a.email || '').toLowerCase().includes(q) ||
+                (a.phone || '').toLowerCase().includes(q) ||
+                (a.cityCountry || '').toLowerCase().includes(q) ||
+                (a.planName || a.planId || '').toLowerCase().includes(q) ||
+                (a.notes || '').toLowerCase().includes(q) ||
+                (a.devNotes || '').toLowerCase().includes(q)
+              );
+            });
+
+            return (
+              <div className="animate-slide-up" style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '20px' }}>
+                {/* HEADER & FILTERS */}
+                <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'left', boxSizing: 'border-box', background: '#ffffff' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px', marginBottom: '16px' }}>
+                    <div>
+                      <span className="inline-icon-row" style={{ fontSize: '0.74rem', fontWeight: 800, color: '#059669', textTransform: 'uppercase', letterSpacing: '1px' }}>
+                        <Inbox size={14} /><span>Hospitality Inbound Pipeline</span>
+                      </span>
+                      <h3 style={{ margin: '4px 0 0 0', fontWeight: 900, color: 'var(--dev-black)' }}>Hotel & Property Applications</h3>
+                      <p style={{ margin: '4px 0 0 0', color: 'var(--text-muted)', fontSize: '0.88rem', fontWeight: 500 }}>
+                        Every inquiry from tapbring.com lands here in real time with instant phone push and email alerts.
+                      </p>
+                    </div>
+                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                      <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', padding: '8px 14px', borderRadius: '12px', textAlign: 'center' }}>
+                        <div style={{ fontSize: '0.68rem', fontWeight: 800, color: '#059669', textTransform: 'uppercase' }}>New Leads</div>
+                        <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#065f46' }}>{counts.new}</div>
+                      </div>
+                      <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: '8px 14px', borderRadius: '12px', textAlign: 'center' }}>
+                        <div style={{ fontSize: '0.68rem', fontWeight: 800, color: '#d97706', textTransform: 'uppercase' }}>Demos</div>
+                        <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#92400e' }}>{counts.demo_scheduled}</div>
+                      </div>
+                      <div style={{ background: '#f5f3ff', border: '1px solid #ddd6fe', padding: '8px 14px', borderRadius: '12px', textAlign: 'center' }}>
+                        <div style={{ fontSize: '0.68rem', fontWeight: 800, color: '#7c3aed', textTransform: 'uppercase' }}>Approved</div>
+                        <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#5b21b6' }}>{counts.approved}</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
+                    <button type="button" style={lightPillStyle(appStatusFilter === 'all')} onClick={() => setAppStatusFilter('all')}>All ({counts.all})</button>
+                    {Object.entries(APP_STATUS_META).map(([statusKey, meta]) => (
+                      <button
+                        key={statusKey}
+                        type="button"
+                        style={lightPillStyle(appStatusFilter === statusKey)}
+                        onClick={() => setAppStatusFilter(statusKey)}
+                      >
+                        <span>{meta.label} ({counts[statusKey] || 0})</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  <input
+                    type="text"
+                    placeholder="Search property name, contact, email, phone, city, plan, or notes..."
+                    className="vibrant-input dev-focus"
+                    value={appSearch}
+                    onChange={(e) => setAppSearch(e.target.value)}
+                    autoComplete="off"
+                  />
+                </div>
+
+                {/* LEAD CARDS */}
+                {filteredApps.length === 0 ? (
+                  <div className="vibrant-card" style={{ maxWidth: '100%', background: '#ffffff', textAlign: 'center', padding: '44px 24px' }}>
+                    <Inbox size={34} color="#94a3b8" style={{ marginBottom: '10px' }} />
+                    <h4 style={{ margin: '0 0 6px 0', color: 'var(--dev-black)', fontWeight: 800 }}>No Partner Applications Found</h4>
+                    <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+                      Submit a test inquiry from tapbring.com or switch the status filter above.
+                    </p>
+                  </div>
+                ) : (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '16px' }}>
+                    {filteredApps.map((app) => {
+                      const statusKey = app.status || 'new';
+                      const statusMeta = APP_STATUS_META[statusKey] || APP_STATUS_META.new;
+                      const plan = getPlanById(app.planId);
+                      const planBadge = PLAN_BADGE_STYLES[plan.id] || PLAN_BADGE_STYLES.essential;
+                      const dt = formatTxDateTime(app.createdAt);
+                      const cleanWhatsApp = String(app.phone || '').replace(/[^\d]/g, '');
+                      const draftValue = noteDrafts[app.id] !== undefined ? noteDrafts[app.id] : (app.devNotes || '');
+                      const isNoteDirty = noteDrafts[app.id] !== undefined && noteDrafts[app.id].trim() !== (app.devNotes || '').trim();
+
+                      return (
+                        <div
+                          key={app.id}
+                          style={{
+                            background: '#ffffff',
+                            borderRadius: '18px',
+                            padding: '22px',
+                            boxShadow: 'var(--shadow-lg)',
+                            borderLeft: `5px solid ${statusMeta.color}`,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '16px'
+                          }}
+                        >
+                          {/* CARD TOP ROW */}
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '14px' }}>
+                            <div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                                <span
+                                  style={{
+                                    background: statusMeta.bg,
+                                    color: statusMeta.color,
+                                    border: `1px solid ${statusMeta.border}`,
+                                    padding: '3px 10px',
+                                    borderRadius: '999px',
+                                    fontSize: '0.72rem',
+                                    fontWeight: 900,
+                                    textTransform: 'uppercase'
+                                  }}
+                                >
+                                  {statusMeta.label}
+                                </span>
+                                <span
+                                  style={{
+                                    background: planBadge.bg,
+                                    color: planBadge.color,
+                                    padding: '3px 10px',
+                                    borderRadius: '999px',
+                                    fontSize: '0.72rem',
+                                    fontWeight: 800
+                                  }}
+                                >
+                                  {plan.name} ({plan.price}{plan.period})
+                                </span>
+                                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 700 }}>
+                                  {app.venueType}
+                                </span>
+                              </div>
+                              <h3 style={{ margin: '0 0 4px 0', fontSize: '1.3rem', fontWeight: 900, color: 'var(--dev-black)' }}>
+                                {app.venueName}
+                              </h3>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', fontSize: '0.84rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                                <span className="inline-icon-row"><Clock size={13} /><span>{dt.date} • {dt.time}</span></span>
+                                {app.cityCountry && <span className="inline-icon-row"><Globe size={13} /><span>{app.cityCountry}</span></span>}
+                                {app.dailyVolume && <span className="inline-icon-row"><Car size={13} /><span>{app.dailyVolume}</span></span>}
+                              </div>
+                            </div>
+
+                            {/* STATUS SELECTOR */}
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                              <select
+                                value={statusKey}
+                                onChange={(e) => handleUpdateApplicationStatus(app.id, e.target.value)}
+                                className="vibrant-input dev-focus"
+                                style={{ width: 'auto', minWidth: '165px', padding: '8px 12px', fontWeight: 800, marginBottom: 0 }}
+                              >
+                                {Object.entries(APP_STATUS_META).map(([k, m]) => (
+                                  <option key={k} value={k}>{m.label}</option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => handleCreateVenueFromLead(app)}
+                                className="btn-green"
+                                style={{ width: 'auto', padding: '9px 14px', fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                              >
+                                <Plus size={15} /><span>Create Venue</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => promptDeleteApplication(app)}
+                                className="btn-action"
+                                style={{ width: 'auto', padding: '9px 12px', fontSize: '0.82rem', boxShadow: 'none' }}
+                                title="Delete Application"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* CONTACT DETAILS & QUICK OUTREACH */}
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', background: '#f8fafc', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '14px 16px' }}>
+                            <div>
+                              <div style={{ fontSize: '0.7rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '4px' }}>Contact Person</div>
+                              <div style={{ fontWeight: 800, color: 'var(--dev-black)', fontSize: '0.95rem' }}>{app.contactName}</div>
+                              <div style={{ fontSize: '0.84rem', color: 'var(--accent-blue)', fontWeight: 700, marginTop: '2px' }}>{app.email}</div>
+                              <div style={{ fontSize: '0.84rem', color: 'var(--dev-black)', fontWeight: 700, marginTop: '2px' }} dir="ltr">{app.phone}</div>
+                            </div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
+                              {cleanWhatsApp && (
+                                <a
+                                  href={`https://wa.me/${cleanWhatsApp}?text=${encodeURIComponent(`Hi ${app.contactName}, thank you for applying to bring Tapbring to ${app.venueName}! When works best for a quick private walkthrough?`)}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="btn-green"
+                                  style={{ width: 'auto', padding: '8px 14px', fontSize: '0.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                >
+                                  <MessageCircle size={14} /><span>WhatsApp</span>
+                                </a>
+                              )}
+                              <a
+                                href={`tel:${app.phone}`}
+                                className="btn-outline"
+                                style={{ width: 'auto', padding: '8px 14px', fontSize: '0.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: 'none' }}
+                              >
+                                <Phone size={14} /><span>Call</span>
+                              </a>
+                              <a
+                                href={`mailto:${app.email}?subject=${encodeURIComponent(`Tapbring Private Demo — ${app.venueName}`)}`}
+                                className="btn-outline"
+                                style={{ width: 'auto', padding: '8px 14px', fontSize: '0.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: 'none' }}
+                              >
+                                <Mail size={14} /><span>Email</span>
+                              </a>
+                            </div>
+                          </div>
+
+                          {/* CLIENT NOTES */}
+                          {app.notes && (
+                            <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '12px', padding: '10px 14px', fontSize: '0.86rem', color: '#92400e', fontWeight: 600 }}>
+                              <strong>Property Note:</strong> {app.notes}
+                            </div>
+                          )}
+
+                          {/* PRIVATE DEVELOPER NOTES */}
+                          <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', flexWrap: 'wrap' }}>
+                            <input
+                              type="text"
+                              className="vibrant-input dev-focus"
+                              placeholder="Private HQ notes (demo date, pricing quoted, follow-up reminder)..."
+                              value={draftValue}
+                              onChange={(e) => setNoteDrafts((prev) => ({ ...prev, [app.id]: e.target.value }))}
+                              maxLength={1000}
+                              style={{ flex: 1, minWidth: '240px', marginBottom: 0 }}
+                            />
+                            <button
+                              type="button"
+                              disabled={!isNoteDirty || savingNoteId === app.id}
+                              onClick={() => handleSaveApplicationNotes(app.id, app.devNotes || '')}
+                              className="btn-dev"
+                              style={{
+                                width: 'auto',
+                                padding: '10px 16px',
+                                fontSize: '0.82rem',
+                                opacity: !isNoteDirty ? 0.45 : 1,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px'
+                              }}
+                            >
+                              <Save size={14} />
+                              <span>{savingNoteId === app.id ? 'Saving...' : 'Save Note'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {/* ===================== 1B. TICKETS & PHOTO EVIDENCE AUDIT ===================== */}
           {activeTab === 'tickets' && (() => {
             const venueMap = {};
@@ -1292,7 +1753,6 @@ export default function DeveloperView({ userProfile }) {
               .filter((u) => u.vipSubscription || u.isVipMember)
               .sort((a, b) => (b.vipSubscription?.date || 0) - (a.vipSubscription?.date || 0));
 
-            // Filtered views per finance sub-category
             const overviewQ = financeOverviewSearch.trim().toLowerCase();
             const filteredVenueSummaries = venueSummaries.filter((item) => {
               if (financeOverviewFilter !== 'all' && item.category !== financeOverviewFilter) return false;
@@ -1336,7 +1796,6 @@ export default function DeveloperView({ userProfile }) {
 
             return (
               <div className="animate-slide-up" style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '20px' }}>
-                {/* TOP HQ EARNINGS KPI BAR */}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '14px' }}>
                   <div style={{ background: 'linear-gradient(135deg, #065f46 0%, #10b981 100%)', color: '#fff', borderRadius: '18px', padding: '18px 20px', boxShadow: 'var(--shadow-lg)' }}>
                     <div style={{ fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '1px', opacity: 0.9 }}>Total HQ Revenue</div>
@@ -1372,7 +1831,6 @@ export default function DeveloperView({ userProfile }) {
                   </div>
                 </div>
 
-                {/* REVENUE SUB-CATEGORIES SWITCHER */}
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                   <button type="button" style={darkSubTabStyle(financeCategory === 'overview')} onClick={() => setFinanceCategory('overview')}>
                     <BarChart3 size={16} strokeWidth={2.2} />
@@ -1388,7 +1846,6 @@ export default function DeveloperView({ userProfile }) {
                   </button>
                 </div>
 
-                {/* SUB-CATEGORY 1: VENUE REVENUE SUMMARY */}
                 {financeCategory === 'overview' && (
                   <div style={{ background: '#ffffff', borderRadius: '18px', overflow: 'hidden', boxShadow: 'var(--shadow-lg)' }}>
                     <div style={{ padding: '18px 22px', borderBottom: '1px solid var(--card-border)', display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -1483,7 +1940,6 @@ export default function DeveloperView({ userProfile }) {
                   </div>
                 )}
 
-                {/* SUB-CATEGORY 2: SERVICE & TIP LEDGERS */}
                 {financeCategory === 'transactions' && (
                   <div style={{ background: '#ffffff', borderRadius: '18px', overflow: 'hidden', boxShadow: 'var(--shadow-lg)' }}>
                     <div style={{ padding: '18px 22px', borderBottom: '1px solid var(--card-border)', display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -1577,7 +2033,6 @@ export default function DeveloperView({ userProfile }) {
                   </div>
                 )}
 
-                {/* SUB-CATEGORY 3: VIP SUBSCRIPTIONS */}
                 {financeCategory === 'vip' && (
                   <div style={{ background: '#ffffff', borderRadius: '18px', overflow: 'hidden', boxShadow: 'var(--shadow-lg)' }}>
                     <div style={{ padding: '18px 22px', borderBottom: '1px solid var(--card-border)', display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -1963,17 +2418,26 @@ export default function DeveloperView({ userProfile }) {
         );
       })()}
 
-      {/* EDIT VENUE & PRICING MODAL */}
+      {/* EDIT VENUE, PLAN & PRICING MODAL */}
       {editingVenue && (
         <div className="modal-overlay" onClick={() => setEditingVenue(null)}>
-          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '440px', textAlign: 'left' }} onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0, fontWeight: 800 }}>Edit Venue & Service Pricing</h3>
+          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '460px', textAlign: 'left' }} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0, fontWeight: 800 }}>Edit Venue, Plan & Pricing</h3>
             <form onSubmit={handleSaveVenueEdit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <input className="vibrant-input" placeholder="Display Name" required value={editingVenue.name} onChange={(e) => setEditingVenue({ ...editingVenue, name: e.target.value })} />
-              <select className="vibrant-input" value={editingVenue.category} onChange={(e) => setEditingVenue({ ...editingVenue, category: e.target.value })}>
-                <option value="hotel">Hotel</option>
-                <option value="restaurant">Restaurant</option>
-              </select>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <select className="vibrant-input" value={editingVenue.category} onChange={(e) => setEditingVenue({ ...editingVenue, category: e.target.value })}>
+                  <option value="hotel">Hotel</option>
+                  <option value="restaurant">Restaurant</option>
+                </select>
+                <select className="vibrant-input" value={editingVenue.planId || 'essential'} onChange={(e) => setEditingVenue({ ...editingVenue, planId: e.target.value })}>
+                  {STARTUP_PLANS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.price}{p.period})
+                    </option>
+                  ))}
+                </select>
+              </div>
               <input className="vibrant-input" placeholder="Paste Google Maps Link or Lat, Lng" value={editingVenue.location} onChange={(e) => setEditingVenue({ ...editingVenue, location: e.target.value })} />
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                 <div>
@@ -2086,7 +2550,6 @@ export default function DeveloperView({ userProfile }) {
                 </button>
               </div>
 
-              {/* CUSTOMER & VALET CARDS */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', marginBottom: '18px' }}>
                 <div style={{ background: 'var(--bg-color)', border: '1px solid var(--card-border)', borderRadius: '12px', padding: '12px 14px' }}>
                   <div className="inline-icon-row" style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '6px' }}>
@@ -2112,7 +2575,6 @@ export default function DeveloperView({ userProfile }) {
                 </div>
               </div>
 
-              {/* TIMELINE */}
               <div style={{ background: 'var(--bg-color)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '14px 16px', marginBottom: '18px' }}>
                 <div className="inline-icon-row" style={{ fontSize: '0.76rem', fontWeight: 900, color: 'var(--text-main)', textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: '10px' }}>
                   <Clock size={14} color="var(--accent-green)" /><span>Full Ticket Timeline</span>
@@ -2136,7 +2598,6 @@ export default function DeveloperView({ userProfile }) {
                 </div>
               </div>
 
-              {/* ARRIVAL INSPECTION PHOTOS */}
               <div style={{ marginBottom: '18px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
                   <span className="inline-icon-row" style={{ fontSize: '0.78rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.7px' }}>

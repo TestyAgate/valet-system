@@ -1,5 +1,11 @@
-const { onValueWritten } = require("firebase-functions/v2/database");
+const { onValueWritten, onValueCreated } = require("firebase-functions/v2/database");
+const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
+
+const resendApiKey = defineSecret("RESEND_API_KEY");
+const LEAD_ALERT_EMAIL = "tarek11225@hotmail.com";
+// Upgrade to "Tapbring Leads <alerts@tapbring.com>" once tapbring.com is verified in Resend
+const LEAD_FROM_EMAIL = "Tapbring Leads <onboarding@resend.dev>";
 
 admin.initializeApp();
 const db = admin.database();
@@ -364,5 +370,132 @@ exports.onUserTokenSaved = onValueWritten(
     if (removals.length > 0) {
       await Promise.all(removals);
     }
+  }
+);
+
+function escapeHtml(str = "") {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function getDeveloperTargets(usersObj) {
+  const targets = [];
+  Object.entries(usersObj || {}).forEach(([uid, u]) => {
+    if (u && u.role === "developer") {
+      targets.push(...extractTokensFromMap(u.fcmTokens, `users/${uid}/fcmTokens`));
+    }
+  });
+  return targets;
+}
+
+async function sendLeadAlertEmail(app) {
+  const apiKey = resendApiKey.value();
+  if (!apiKey) {
+    console.warn("RESEND_API_KEY is not configured; skipping email alert.");
+    return;
+  }
+
+  const venueName = escapeHtml(app.venueName || "New Property");
+  const venueType = escapeHtml(app.venueType || "-");
+  const contactName = escapeHtml(app.contactName || "-");
+  const email = escapeHtml(app.email || "-");
+  const phone = escapeHtml(app.phone || "-");
+  const cityCountry = escapeHtml(app.cityCountry || "Not specified");
+  const dailyVolume = escapeHtml(app.dailyVolume || "Not specified");
+  const planLabel = escapeHtml(app.planName || app.planId || "Signature");
+  const notes = escapeHtml(app.notes || "None");
+  const cleanWa = String(app.phone || "").replace(/[^\d]/g, "");
+  const hqUrl = `${APP_BASE_URL}/?mode=app&tab=applications`;
+
+  const html = `
+    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;background:#0f172a;color:#f8fafc;border-radius:16px;overflow:hidden;border:1px solid #1e293b;">
+      <div style="background:linear-gradient(135deg,#065f46 0%,#10b981 100%);padding:24px 28px;">
+        <div style="font-size:12px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;color:#d1fae5;">Tapbring Inbound Lead</div>
+        <h1 style="margin:6px 0 0 0;font-size:22px;font-weight:900;color:#ffffff;">${venueName}</h1>
+        <div style="margin-top:6px;font-size:14px;color:#ecfdf5;font-weight:600;">${venueType} &bull; Preferred Plan: <strong>${planLabel}</strong></div>
+      </div>
+
+      <div style="padding:24px 28px;">
+        <table style="width:100%;border-collapse:collapse;font-size:14px;">
+          <tr><td style="padding:8px 0;color:#94a3b8;width:140px;">Contact</td><td style="padding:8px 0;color:#f8fafc;font-weight:700;">${contactName}</td></tr>
+          <tr><td style="padding:8px 0;color:#94a3b8;">Work Email</td><td style="padding:8px 0;"><a href="mailto:${email}" style="color:#38bdf8;font-weight:700;text-decoration:none;">${email}</a></td></tr>
+          <tr><td style="padding:8px 0;color:#94a3b8;">Phone / WhatsApp</td><td style="padding:8px 0;color:#f8fafc;font-weight:700;">${phone}</td></tr>
+          <tr><td style="padding:8px 0;color:#94a3b8;">Location</td><td style="padding:8px 0;color:#f8fafc;">${cityCountry}</td></tr>
+          <tr><td style="padding:8px 0;color:#94a3b8;">Daily Volume</td><td style="padding:8px 0;color:#f8fafc;">${dailyVolume}</td></tr>
+          <tr><td style="padding:8px 0;color:#94a3b8;vertical-align:top;">Notes</td><td style="padding:8px 0;color:#cbd5e1;">${notes}</td></tr>
+        </table>
+
+        <div style="margin-top:24px;display:flex;gap:10px;flex-wrap:wrap;">
+          <a href="${hqUrl}" style="display:inline-block;background:#10b981;color:#052e16;font-weight:800;text-decoration:none;padding:12px 18px;border-radius:10px;font-size:14px;">Open in Developer HQ</a>
+          ${cleanWa ? `<a href="https://wa.me/${cleanWa}" style="display:inline-block;background:#1e293b;color:#34d399;border:1px solid #334155;font-weight:800;text-decoration:none;padding:12px 18px;border-radius:10px;font-size:14px;">Message on WhatsApp</a>` : ""}
+          <a href="mailto:${email}?subject=${encodeURIComponent(`Tapbring Private Demo — ${app.venueName || "Your Property"}`)}" style="display:inline-block;background:#1e293b;color:#f8fafc;border:1px solid #334155;font-weight:800;text-decoration:none;padding:12px 18px;border-radius:10px;font-size:14px;">Reply by Email</a>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const resp = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${apiKey}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      from: LEAD_FROM_EMAIL,
+      to: [LEAD_ALERT_EMAIL],
+      reply_to: app.email || undefined,
+      subject: `New Tapbring Lead: ${app.venueName || "Property"} (${app.planName || app.planId || "Signature"})`,
+      html
+    })
+  });
+
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => "");
+    console.error("Resend lead email failed:", resp.status, errText);
+  }
+}
+
+exports.onPartnerApplicationCreated = onValueCreated(
+  {
+    ref: "/partnerApplications/{appId}",
+    instance: "valet-system-ef398-default-rtdb",
+    region: "europe-west1",
+    secrets: [resendApiKey]
+  },
+  async (event) => {
+    const app = event.data.val();
+    const appId = event.params.appId;
+    if (!app) return;
+
+    const tasks = [];
+
+    // 1. Always-On Phone Push to all Developer HQ devices
+    tasks.push(
+      (async () => {
+        const usersSnap = await db.ref("users").once("value");
+        const devTargets = getDeveloperTargets(usersSnap.val() || {});
+        if (devTargets.length === 0) return;
+
+        await sendToTargets(devTargets, {
+          title: `New Lead: ${app.venueName || "Property"}`,
+          body: `${app.contactName || "Contact"} • ${app.planName || app.planId || "Signature"}${app.cityCountry ? ` • ${app.cityCountry}` : ""}`,
+          link: `${APP_BASE_URL}/?mode=app&tab=applications`,
+          tag: `lead-${appId}`,
+          ticketId: "",
+          targetRole: "developer"
+        });
+      })().catch((err) => console.error("Developer push alert error:", err))
+    );
+
+    // 2. Instant HTML Email Alert to tarek11225@hotmail.com
+    tasks.push(
+      sendLeadAlertEmail(app).catch((err) => console.error("Lead email alert error:", err))
+    );
+
+    await Promise.all(tasks);
   }
 );
