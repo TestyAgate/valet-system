@@ -26,7 +26,6 @@ import LanguageSwitcher, { LanguagePickerModal } from '../common/LanguageSwitche
 import CustomConfirmWidget from '../common/CustomConfirmWidget';
 import { useTheme } from '../../context/ThemeContext';
 import { BRAND_CONFIG } from '../../config/brandConfig';
-import LegalModal from '../modals/LegalModal';
 import { TapbringWordmark } from '../common/TapbringMark';
 
 
@@ -64,7 +63,6 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
   const [notifHistory, setNotifHistory] = useState(() => getNotificationInbox(uid));
   const unreadNotifs = notifHistory.filter((n) => !n.read).length;
   const [manualTicketCode, setManualTicketCode] = useState('');
-  const [legalModalType, setLegalModalType] = useState(null); // 'privacy' | 'terms' | null
   const [showDeleteAccountModal, setShowDeleteAccountModal] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteError, setDeleteError] = useState('');
@@ -160,7 +158,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
   };
 
   const [newCar, setNewCar] = useState({ make: '', model: '', color: '', plate: '' });
-  
+
   const getCarColorHex = (colorName = '') => {
     const c = String(colorName).toLowerCase();
     if (c.includes('white') || c.includes('pearl')) return '#f8fafc';
@@ -177,7 +175,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
     if (c.includes('purple') || c.includes('violet')) return '#8b5cf6';
     return '#34d399';
   };
-  
+
   const garageCars = userProfile?.garage ? Object.values(userProfile.garage) : [];
   const myPlates = garageCars.map(c => (c.licensePlate || '').toUpperCase()).filter(Boolean);
 
@@ -331,8 +329,8 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
     activeVenueNames.length === 0
       ? null
       : activeVenueNames.length === 1
-      ? activeVenueNames[0]
-      : `${activeVenueNames[0]} +${activeVenueNames.length - 1}`;
+        ? activeVenueNames[0]
+        : `${activeVenueNames[0]} +${activeVenueNames.length - 1}`;
   const awaitingTipTickets = paymentsEnabled
     ? myTickets.filter(tk => tk.status === 'retrieved' && !tk.tippedAmount && !tk.tipSkipped)
     : [];
@@ -1311,7 +1309,13 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                 </>
               ) : (
                 <>
-                  <a href="/privacy" target="_blank" rel="noreferrer" className="account-menu-row" style={{ textDecoration: 'none' }}>
+                  <a
+                    href={isAppMode ? 'https://tapbring.com/privacy' : '/privacy'}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="account-menu-row"
+                    style={{ textDecoration: 'none' }}
+                  >
                     <div>
                       <div className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.96rem' }}>
                         <ShieldCheck size={17} strokeWidth={2.2} color="var(--accent-green)" />
@@ -1322,7 +1326,13 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                     <ArrowIcon size={15} color="var(--text-muted)" />
                   </a>
 
-                  <a href="/terms" target="_blank" rel="noreferrer" className="account-menu-row" style={{ textDecoration: 'none' }}>
+                  <a
+                    href={isAppMode ? 'https://tapbring.com/terms' : '/terms'}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="account-menu-row"
+                    style={{ textDecoration: 'none' }}
+                  >
                     <div>
                       <div className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.96rem' }}>
                         <FileText size={17} strokeWidth={2.2} color="var(--accent-blue)" />
@@ -1858,8 +1868,6 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
           </div>
         </div>
       )}
-
-      <LegalModal type={legalModalType} onClose={() => setLegalModalType(null)} />
 
       {showDeleteAccountModal && (
         <div className="modal-overlay" style={{ zIndex: 10000 }} onClick={() => !deletingAccount && setShowDeleteAccountModal(false)}>

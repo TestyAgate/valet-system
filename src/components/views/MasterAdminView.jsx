@@ -6,7 +6,7 @@ import {
   BarChart3, Map, Settings, User, Phone
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
-import { ref, onValue, update, set, query, orderByChild, equalTo } from 'firebase/database';
+import { ref, onValue, update, set, remove, query, orderByChild, equalTo } from 'firebase/database';
 import { DEFAULT_VENUE_SETTINGS, getZonePrefix } from '../../config/valetConfig';
 import CustomConfirmWidget from '../common/CustomConfirmWidget';
 import LogArrivalModal from '../modals/LogArrivalModal';
@@ -296,6 +296,15 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
     setPinUpdateMsg({ type: 'success', text: '6-digit Manager PIN updated and secured.' });
   };
 
+  const handleClearStaffShift = async (staffUid, sessionId) => {
+    if (!staffUid) return;
+    if (sessionId && sessionId !== 'single') {
+      await remove(ref(db, `users/${staffUid}/activeShifts/${sessionId}`)).catch(() => {});
+    } else {
+      await remove(ref(db, `users/${staffUid}/activeShift`)).catch(() => {});
+    }
+  };
+
   return (
     <div className="app-container">
       <div className="dashboard-wrapper">
@@ -351,21 +360,25 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
         <div>
           {/* ===================== TAB 1: LIVE OPERATIONS (MAIN PAGE) ===================== */}
           {activeTab === 'operations' && (() => {
+            const SHIFT_TTL_MS = 12 * 60 * 60 * 1000;
+            const nowMs = Date.now();
             const onShiftStaff = Object.entries(staffDirectory).flatMap(([staffUid, s]) => {
               if (s.venueId !== venueId) return [];
               const multi =
                 s.activeShifts && typeof s.activeShifts === 'object'
                   ? Object.entries(s.activeShifts)
-                      .filter(([, sh]) => sh && sh.name)
+                      .filter(([, sh]) => sh && sh.name && (!sh.startedAt || nowMs - sh.startedAt < SHIFT_TTL_MS))
                       .map(([sid, sh]) => ({
                         ...s,
+                        staffUid,
+                        sessionId: sid,
                         shiftKey: `${staffUid}_${sid}`,
                         activeShift: sh
                       }))
                   : [];
               if (multi.length > 0) return multi;
-              if (s.activeShift?.name) {
-                return [{ ...s, shiftKey: `${staffUid}_single` }];
+              if (s.activeShift?.name && (!s.activeShift.startedAt || nowMs - s.activeShift.startedAt < SHIFT_TTL_MS)) {
+                return [{ ...s, staffUid, sessionId: 'single', shiftKey: `${staffUid}_single` }];
               }
               return [];
             });
@@ -387,6 +400,26 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                       {s.activeShift.phone && (
                         <span style={{ color: 'var(--text-muted)', fontSize: '0.76rem' }} dir="ltr">• {s.activeShift.phone}</span>
                       )}
+
+                      <button
+                        type="button"
+                        onClick={() => handleClearStaffShift(s.staffUid, s.sessionId)}
+                        title="Remove from shift"
+                        aria-label="Remove from shift"
+                        style={{
+                          background: 'transparent',
+                          border: 'none',
+                          color: 'var(--text-muted)',
+                          padding: 0,
+                          marginInlineStart: '2px',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center'
+                        }}
+                      >
+                        <X size={13} strokeWidth={2.5} />
+                      </button>
+                      
                     </span>
                   ))}
                 </div>

@@ -53,10 +53,12 @@
           ".validate": "root.child('users').child(auth.uid).child('role').val() == 'developer' || (data.exists() && newData.val() == data.val())"
         },
         "activeShift": {
+          ".write": "auth != null && !newData.exists() && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && data.parent().child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()",
           ".validate": "newData.hasChildren(['name', 'startedAt']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 80 && newData.child('startedAt').isNumber()"
         },
         "activeShifts": {
           "$sessionId": {
+            ".write": "auth != null && !newData.exists() && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && data.parent().parent().child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()",
             ".validate": "newData.hasChildren(['name', 'startedAt']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 80 && newData.child('startedAt').isNumber()"
           }
         },

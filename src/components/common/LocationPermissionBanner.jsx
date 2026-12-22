@@ -2,13 +2,26 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { MapPin, X } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
+import { Geolocation } from '@capacitor/geolocation';
 import { SettingsLauncher } from '@capawesome/capacitor-settings-launcher';
 import { useLanguage } from '../../context/LanguageContext';
 
 const INITIAL_LOC_ASKED_KEY = 'tapbring_initial_location_asked';
 const DISMISS_LOC_KEY = 'tapbring_location_prompt_dismissed';
 
-async function getLocationPermissionState() {
+async function getLocationPermissionState(isNative) {
+  if (isNative) {
+    try {
+      const status = await Geolocation.checkPermissions();
+      const loc = status?.location || status?.coarseLocation;
+      if (loc === 'granted') return 'granted';
+      if (loc === 'denied') return 'denied';
+      return 'prompt';
+    } catch {
+      return 'prompt';
+    }
+  }
+
   if (typeof navigator === 'undefined' || !navigator.geolocation) {
     return 'unsupported';
   }
@@ -20,7 +33,7 @@ async function getLocationPermissionState() {
       }
     }
   } catch {
-    // Fallback on WebViews without Permissions API support
+    // Fallback on browsers without Permissions API support
   }
   return 'prompt';
 }
@@ -33,7 +46,39 @@ export default function LocationPermissionBanner({ active = false, onCoords }) {
   const [busy, setBusy] = useState(false);
   const initialPromptRanRef = useRef(false);
 
-  const requestCoords = useCallback(() => {
+  const requestCoords = useCallback(async () => {
+    if (isNative) {
+      try {
+        let status = await Geolocation.checkPermissions();
+        let loc = status?.location || status?.coarseLocation;
+        if (loc !== 'granted') {
+          status = await Geolocation.requestPermissions();
+          loc = status?.location || status?.coarseLocation;
+        }
+        if (loc !== 'granted') {
+          const next = loc === 'denied' ? 'denied' : 'prompt';
+          setPermState(next);
+          return next;
+        }
+        const pos = await Geolocation.getCurrentPosition({
+          enableHighAccuracy: false,
+          timeout: 10000,
+          maximumAge: 60000
+        });
+        onCoords?.({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setPermState('granted');
+        setVisible(false);
+        return 'granted';
+      } catch (err) {
+        const msg = String(err?.message || '').toLowerCase();
+        if (msg.includes('denied') || msg.includes('permission')) {
+          setPermState('denied');
+          return 'denied';
+        }
+        return 'prompt';
+      }
+    }
+
     return new Promise((resolve) => {
       if (typeof navigator === 'undefined' || !navigator.geolocation) {
         resolve('unsupported');
@@ -57,13 +102,13 @@ export default function LocationPermissionBanner({ active = false, onCoords }) {
         { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
       );
     });
-  }, [onCoords]);
+  }, [isNative, onCoords]);
 
   const checkPermission = useCallback(
     async ({ allowAutoPrompt = false } = {}) => {
       if (!active) return;
 
-      const perm = await getLocationPermissionState();
+      const perm = await getLocationPermissionState(isNative);
       setPermState(perm);
 
       if (perm === 'unsupported') {
@@ -99,10 +144,9 @@ export default function LocationPermissionBanner({ active = false, onCoords }) {
 
       setVisible(!dismissed);
     },
-    [active, requestCoords]
+    [active, isNative, requestCoords]
   );
 
-  // Trigger first-time OS prompt when the user taps the Nearby tab
   useEffect(() => {
     if (!active) {
       setVisible(false);
@@ -111,7 +155,6 @@ export default function LocationPermissionBanner({ active = false, onCoords }) {
     checkPermission({ allowAutoPrompt: true });
   }, [active, checkPermission]);
 
-  // Re-check immediately when returning from iOS/Android Settings
   useEffect(() => {
     if (!active) return;
     let listenerHandle = null;
@@ -144,7 +187,7 @@ export default function LocationPermissionBanner({ active = false, onCoords }) {
   const handleEnable = async () => {
     setBusy(true);
     try {
-      const currentPerm = await getLocationPermissionState();
+      const currentPerm = await getLocationPermissionState(isNative);
       if (currentPerm === 'granted') {
         await requestCoords();
         return;

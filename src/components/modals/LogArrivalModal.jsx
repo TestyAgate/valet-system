@@ -247,24 +247,6 @@ export default function LogArrivalModal({
     }
   };
 
-  const handlePlateBlur = (e) => {
-    if (editingTicket && editingTicket.id !== 'new') return;
-    const plate = e.target.value.toUpperCase();
-    if (knownPlates && knownPlates[plate]) {
-      const past = knownPlates[plate];
-      const phoneParts = (past.guestPhone || '').split(' ');
-      setFormData({
-        ...formData,
-        plate: plate,
-        make: past.vehicle?.make || '',
-        model: past.vehicle?.model || '',
-        color: past.vehicle?.color || '',
-        countryCode: phoneParts[0] || '',
-        phone: phoneParts.slice(1).join(' ') || '',
-        customerId: past.customerId || null
-      });
-    }
-  };
 
   const isWidePicker = isMapOpen || isHookPickerOpen;
 
@@ -430,7 +412,14 @@ export default function LogArrivalModal({
               </>
             ) : (
               <>
-                <input placeholder={t('plateAutoFillPlaceholder')} className="vibrant-input" style={{ marginBottom: '12px', textTransform: 'uppercase', borderColor: 'var(--warning-yellow)', fontWeight: 700 }} value={formData.plate} onChange={e => setFormData({ ...formData, plate: e.target.value })} onBlur={handlePlateBlur} autoComplete="off" />
+                <input
+                  placeholder={t('licensePlate')}
+                  className="vibrant-input"
+                  style={{ marginBottom: '12px', textTransform: 'uppercase', borderColor: 'var(--warning-yellow)', fontWeight: 700 }}
+                  value={formData.plate}
+                  onChange={e => setFormData({ ...formData, plate: e.target.value })}
+                  autoComplete="off"
+                />
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                   <Autocomplete options={availableMakes} value={formData.make} onChange={(val) => setFormData({ ...formData, make: val, model: '' })} placeholder={t('makeShort')} isObject={false} />

@@ -7,7 +7,7 @@ import {
   Phone, Lock, Bell, Clock, Search, LayoutGrid, LogOut, Sun, Moon
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
-import { ref, onValue, update, set, query, orderByChild, equalTo } from 'firebase/database';
+import { ref, onValue, update, set, remove, onDisconnect, query, orderByChild, equalTo } from 'firebase/database';
 import {
   triggerPushNotification,
   dispatchNotificationAction,
@@ -114,7 +114,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
     } catch {}
     if (auth.currentUser?.uid) {
       await update(ref(db, `users/${auth.currentUser.uid}`), {
-        activeShift: shiftRecord,
+        activeShift: null,
         [`activeShifts/${sessionId}`]: shiftRecord
       }).catch(() => {});
     }
@@ -139,6 +139,32 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
     }
     await signOutAndUnbindPush();
   };
+
+  useEffect(() => {
+    const uid = auth.currentUser?.uid;
+    const sessionId = activeShift?.sessionId;
+    if (!uid || !sessionId) return;
+
+    const shiftRef = ref(db, `users/${uid}/activeShifts/${sessionId}`);
+    const connectedRef = ref(db, '.info/connected');
+
+    const unsubConn = onValue(connectedRef, (snap) => {
+      if (snap.val() === true) {
+        onDisconnect(shiftRef).remove().catch(() => {});
+        set(shiftRef, activeShift).catch(() => {});
+      }
+    });
+
+    const handlePageExit = () => {
+      remove(shiftRef).catch(() => {});
+    };
+    window.addEventListener('pagehide', handlePageExit);
+
+    return () => {
+      unsubConn();
+      window.removeEventListener('pagehide', handlePageExit);
+    };
+  }, [activeShift, currentUid]);
 
   const getFocusStyle = (id) =>
     focusedTicketId === id

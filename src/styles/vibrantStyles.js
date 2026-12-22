@@ -83,7 +83,9 @@ export const vibrantStyles = `
   .parking-map { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 12px; margin-top: 16px; max-height: 50vh; overflow-y: auto; padding-right: 8px; }
   .spot-box { padding: 16px 4px; border-radius: 10px; text-align: center; font-size: 0.85rem; font-weight: 700; border: 2px solid var(--card-border); transition: all 0.2s; box-sizing: border-box; box-shadow: var(--shadow-sm); }
   .spot-empty { background: #ecfdf5; color: var(--accent-green); border-color: #a7f3d0; cursor: pointer; }
-  .spot-empty:hover { background: var(--accent-green); color: #fff; transform: scale(1.05); border-color: var(--accent-green); box-shadow: var(--shadow-md); }
+  @media (hover: hover) and (pointer: fine) {
+    .spot-empty:hover { background: var(--accent-green); color: #fff; transform: scale(1.05); border-color: var(--accent-green); box-shadow: var(--shadow-md); }
+  }
   .spot-occupied { background: #fef2f2; color: var(--danger-red); border-color: #fecaca; cursor: not-allowed; opacity: 0.7; }
   .zone-title { width: 100%; grid-column: 1 / -1; margin: 16px 0 8px 0; color: var(--text-main); font-weight: 800; font-size: 1.25rem; padding-bottom: 8px; border-bottom: 2px solid var(--card-border);}
 
@@ -1399,9 +1401,11 @@ export const vibrantStyles = `
     border-color: #334155;
     color: #f8fafc;
   }
-  [data-theme="dark"] .spot-box.spot-empty:hover {
-    border-color: var(--accent-green);
-    background: rgba(16, 185, 129, 0.14);
+  @media (hover: hover) and (pointer: fine) {
+    [data-theme="dark"] .spot-box.spot-empty:hover {
+      border-color: var(--accent-green);
+      background: rgba(16, 185, 129, 0.14);
+    }
   }
   [data-theme="dark"] .spot-box.spot-occupied {
     background: #1e293b;
