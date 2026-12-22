@@ -298,10 +298,19 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
 
   const handleClearStaffShift = async (staffUid, sessionId) => {
     if (!staffUid) return;
-    if (sessionId && sessionId !== 'single') {
-      await remove(ref(db, `users/${staffUid}/activeShifts/${sessionId}`)).catch(() => {});
-    } else {
-      await remove(ref(db, `users/${staffUid}/activeShift`)).catch(() => {});
+    try {
+      const staffRec = staffDirectory[staffUid];
+      if (sessionId && sessionId !== 'single') {
+        await remove(ref(db, `users/${staffUid}/activeShifts/${sessionId}`));
+        const remainingCount = Object.keys(staffRec?.activeShifts || {}).filter((k) => k !== sessionId).length;
+        if (staffRec?.activeShift && (staffRec.activeShift.sessionId === sessionId || remainingCount === 0)) {
+          await remove(ref(db, `users/${staffUid}/activeShift`));
+        }
+      } else {
+        await remove(ref(db, `users/${staffUid}/activeShift`));
+      }
+    } catch (err) {
+      console.error('Failed to clear shift:', err);
     }
   };
 
@@ -419,7 +428,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                       >
                         <X size={13} strokeWidth={2.5} />
                       </button>
-                      
+
                     </span>
                   ))}
                 </div>
