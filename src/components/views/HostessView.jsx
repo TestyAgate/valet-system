@@ -2,7 +2,7 @@ import { signOutAndUnbindPush } from '../../utils/fcm';
 import { useState, useEffect, useRef } from 'react';
 import {
   UtensilsCrossed, Crown, QrCode, Car, ShieldCheck, Sparkles, ReceiptText,
-  Bell, Sun, Moon, LogOut, X
+  Bell, Sun, Moon, LogOut, X, Lock
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update, query, orderByChild, equalTo } from 'firebase/database';
@@ -37,6 +37,8 @@ export default function HostessView({ venueId, venueName, userProfile }) {
   const hostessInitRef = useRef(true);
 
   const currentDomain = window.Capacitor?.isNativePlatform?.() ? 'https://tapbring.com' : window.location.origin;
+
+  const isRegisteredGuest = (tk) => Boolean(tk?.customerId || tk?.isVipMember);
 
   const getFocusStyle = (id) =>
     focusedTicketId === id
@@ -281,6 +283,7 @@ export default function HostessView({ venueId, venueName, userProfile }) {
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 310px), 1fr))', gap: '16px' }}>
             {filtered.map((tk) => {
+              const isRegistered = isRegisteredGuest(tk);
               const isPreStageRequested = tk.billSyncStatus === 'prestage_requested';
               const isPreStaged = tk.billSyncStatus === 'prestaged';
               const isAlreadyLeaving = tk.status === 'requested' || tk.status === 'incoming' || tk.status === 'ready';
@@ -316,16 +319,35 @@ export default function HostessView({ venueId, venueName, userProfile }) {
                       <span className="status-badge status-parked" style={{ fontSize: '0.72rem', padding: '4px 8px' }}>
                         {tk.parkingSpot || `${t('spot')} -`}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setQrTicket(tk)}
-                        className="btn-outline"
-                        style={{ width: 'auto', padding: '4px 9px', fontSize: '0.74rem', boxShadow: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                        title="QR"
-                      >
-                        <QrCode size={13} strokeWidth={2.3} />
-                        <span>QR</span>
-                      </button>
+                      {isRegistered ? (
+                        <span
+                          className="inline-icon-row"
+                          title="Registered member — QR pass & PIN are protected in their Tapbring app. Manager verification required for lost/dead phones."
+                          style={{
+                            padding: '4px 8px',
+                            borderRadius: '8px',
+                            fontSize: '0.72rem',
+                            fontWeight: 800,
+                            background: 'rgba(245, 158, 11, 0.14)',
+                            color: '#d97706',
+                            border: '1px solid rgba(245, 158, 11, 0.35)'
+                          }}
+                        >
+                          <Lock size={11} strokeWidth={2.5} />
+                          <span>App Guest</span>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setQrTicket(tk)}
+                          className="btn-outline"
+                          style={{ width: 'auto', padding: '4px 9px', fontSize: '0.74rem', boxShadow: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                          title="QR"
+                        >
+                          <QrCode size={13} strokeWidth={2.3} />
+                          <span>QR</span>
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -334,7 +356,7 @@ export default function HostessView({ venueId, venueName, userProfile }) {
                       {tk.vehicle?.make || t('vehicle')} {tk.vehicle?.model || ''}
                     </h3>
                     <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                      {tk.vehicle?.color || '-'} {tk.guestPhone ? `• ${tk.guestPhone}` : ''}
+                      {tk.vehicle?.color || '-'}{!isRegistered && tk.guestPhone ? ` • ${tk.guestPhone}` : ''}
                     </p>
                   </div>
 
@@ -365,15 +387,27 @@ export default function HostessView({ venueId, venueName, userProfile }) {
                         <span>{t('retrievalActive', { status: tk.status.toUpperCase() })}</span>
                       </div>
                       {tk.handoverPin && (
-                        <div style={{ padding: '10px 12px', borderRadius: '10px', background: '#0f172a', color: '#ffffff', textAlign: 'center', border: '1.5px solid #10b981' }}>
-                          <div className="inline-icon-row" style={{ justifyContent: 'center', fontSize: '0.68rem', fontWeight: 800, color: '#34d399', textTransform: 'uppercase', letterSpacing: '1px' }}>
-                            <ShieldCheck size={13} strokeWidth={2.4} />
-                            <span>{t('tellGuestPin')}</span>
+                        isRegistered ? (
+                          <div style={{ padding: '10px 12px', borderRadius: '10px', background: 'var(--bg-color)', color: 'var(--text-muted)', textAlign: 'center', border: '1px dashed var(--card-border)' }}>
+                            <div className="inline-icon-row" style={{ justifyContent: 'center', fontSize: '0.76rem', fontWeight: 800, color: '#d97706' }}>
+                              <Lock size={13} strokeWidth={2.4} />
+                              <span>PIN sent privately to guest&apos;s Tapbring app</span>
+                            </div>
+                            <div style={{ fontSize: '0.72rem', fontWeight: 600, marginTop: '3px' }}>
+                              Lost or dead phone? Direct guest to Manager Desk for ID verification.
+                            </div>
                           </div>
-                          <div style={{ fontSize: '1.45rem', fontWeight: 900, fontFamily: 'monospace', letterSpacing: '6px', marginTop: '2px' }}>
-                            {tk.handoverPin}
+                        ) : (
+                          <div style={{ padding: '10px 12px', borderRadius: '10px', background: '#0f172a', color: '#ffffff', textAlign: 'center', border: '1.5px solid #10b981' }}>
+                            <div className="inline-icon-row" style={{ justifyContent: 'center', fontSize: '0.68rem', fontWeight: 800, color: '#34d399', textTransform: 'uppercase', letterSpacing: '1px' }}>
+                              <ShieldCheck size={13} strokeWidth={2.4} />
+                              <span>{t('tellGuestPin')}</span>
+                            </div>
+                            <div style={{ fontSize: '1.45rem', fontWeight: 900, fontFamily: 'monospace', letterSpacing: '6px', marginTop: '2px' }}>
+                              {tk.handoverPin}
+                            </div>
                           </div>
-                        </div>
+                        )
                       )}
                     </div>
                   ) : (
@@ -540,7 +574,7 @@ export default function HostessView({ venueId, venueName, userProfile }) {
         </div>
       )}
 
-      {qrTicket && (
+      {qrTicket && !isRegisteredGuest(qrTicket) && (
         <div className="modal-overlay" onClick={() => setQrTicket(null)}>
           <div className="vibrant-card animate-scale-in" style={{ width: '90%', maxWidth: '380px' }} onClick={(e) => e.stopPropagation()}>
             <h2 className="heading-brand" style={{ color: 'var(--accent-green)', fontSize: '1.45rem' }}>
