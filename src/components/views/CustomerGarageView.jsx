@@ -3,7 +3,7 @@ import { useState, useEffect, useRef } from 'react';
 import {
   Car, Zap, ShieldCheck, FileText, Trash2, AlertTriangle, MapPin, Crown, Bell, QrCode, Droplets, KeyRound, X,
   Building2, UtensilsCrossed, Navigation, ReceiptText, Calendar,
-  Banknote, Globe, Moon, LifeBuoy, Sun, Smartphone, Ticket, Map, ArrowLeft, ArrowRight, Radio, User, Plus, Sparkles
+  Banknote, Globe, Moon, LifeBuoy, Sun, Smartphone, Ticket, Map, ArrowLeft, ArrowRight, Radio, User, Plus, Sparkles, Star
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update, set, remove, query, orderByChild, equalTo } from 'firebase/database';
@@ -354,6 +354,22 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
             const venueName = allVenues[activeT.venueId]?.name || 'Partner Venue';
             return (
               <div key={activeT.id} className="animate-scale-in" style={{ background: 'linear-gradient(135deg, #065f46 0%, #10b981 100%)', color: 'white', borderRadius: '20px', padding: '22px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', boxShadow: 'var(--shadow-btn)' }}>
+                {activeT.damagePhotos?.front && (
+                  <img
+                    src={activeT.damagePhotos.front}
+                    alt="Parked vehicle"
+                    onClick={() => onOpenLiveTicket(activeT.id)}
+                    style={{
+                      width: '74px',
+                      height: '74px',
+                      borderRadius: '14px',
+                      objectFit: 'cover',
+                      border: '2px solid rgba(255,255,255,0.35)',
+                      flexShrink: 0,
+                      cursor: 'pointer'
+                    }}
+                  />
+                )}
                 <div style={{ flex: '1 1 260px', minWidth: 'min(100%, 260px)' }}>
                   <span
                     className="inline-icon-row"
@@ -911,7 +927,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                 <form onSubmit={handleManualTrack} style={{ display: 'flex', gap: '8px', maxWidth: '400px', margin: '0 auto' }}>
                   <input
                     type="text"
-                    placeholder="ticket_173..."
+                    placeholder={t('ticketInputPlaceholder')}
                     className="vibrant-input"
                     style={{ marginBottom: 0 }}
                     value={manualTicketCode}
@@ -1048,6 +1064,34 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                       <strong style={{ fontSize: '1.05rem', fontWeight: 800 }}>{venueName}</strong>
                       <span className="status-badge status-ready" style={{ fontSize: '0.72rem', padding: '4px 10px' }}>{t('delivered')}</span>
+                      {tk.valetRating ? (
+                        <span className="inline-icon-row" style={{ fontSize: '0.78rem', fontWeight: 900, color: '#f59e0b' }}>
+                          <Star size={14} fill="#f59e0b" color="#f59e0b" />
+                          <span>{tk.valetRating.stars}.0</span>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onOpenLiveTicket(tk.id)}
+                          style={{
+                            background: 'rgba(245, 158, 11, 0.14)',
+                            border: '1px solid rgba(245, 158, 11, 0.35)',
+                            color: '#d97706',
+                            padding: '4px 10px',
+                            borderRadius: '999px',
+                            fontSize: '0.74rem',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            fontFamily: 'var(--font-ui)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px'
+                          }}
+                        >
+                          <Star size={12} />
+                          <span>Rate Valet</span>
+                        </button>
+                      )}
                     </div>
                     <div className="inline-icon-row" style={{ fontWeight: 700, color: 'var(--text-main)', fontSize: '0.95rem' }}>
                       <Car size={15} color="var(--accent-green)" />
@@ -1283,31 +1327,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                 </div>
               )}
 
-              {isAppMode ? (
-                <>
-                  <button type="button" className="account-menu-row" onClick={() => setLegalModalType('privacy')}>
-                    <div>
-                      <div className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.96rem' }}>
-                        <ShieldCheck size={17} strokeWidth={2.2} color="var(--accent-green)" />
-                        <span>{t('privacyPolicy')}</span>
-                      </div>
-                      <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 500, marginTop: '2px' }}>{t('privacyDesc')}</div>
-                    </div>
-                    <ArrowIcon size={15} color="var(--text-muted)" />
-                  </button>
-
-                  <button type="button" className="account-menu-row" onClick={() => setLegalModalType('terms')}>
-                    <div>
-                      <div className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.96rem' }}>
-                        <FileText size={17} strokeWidth={2.2} color="var(--accent-blue)" />
-                        <span>{t('termsOfService')}</span>
-                      </div>
-                      <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 500, marginTop: '2px' }}>{t('termsDesc')}</div>
-                    </div>
-                    <ArrowIcon size={15} color="var(--text-muted)" />
-                  </button>
-                </>
-              ) : (
+             {(
                 <>
                   <a
                     href={isAppMode ? 'https://tapbring.com/privacy' : '/privacy'}

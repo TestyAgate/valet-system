@@ -5,38 +5,46 @@
       "$venueId": {
         ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() == 'developer'",
         "parkingMap": {
-          ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'developer' || (root.child('users').child(auth.uid).child('venueId').val() == $venueId && (root.child('users').child(auth.uid).child('role').val() == 'master_admin' || !data.exists())))"
+          ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'developer' || ((root.child('users').child(auth.uid).child('venueId').val() == $venueId || (root.child('users').child(auth.uid).child('portfolioId').isString() && root.child('users').child(auth.uid).child('portfolioId').val().length > 0 && root.child('venues').child($venueId).child('portfolioId').val() == root.child('users').child(auth.uid).child('portfolioId').val())) && (root.child('users').child(auth.uid).child('role').val() == 'master_admin' || !data.exists())))"
         },
         "settings": {
-          ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'developer' || (!data.exists() && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && root.child('users').child(auth.uid).child('venueId').val() == $venueId))",
+          ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'developer' || (!data.exists() && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && (root.child('users').child(auth.uid).child('venueId').val() == $venueId || (root.child('users').child(auth.uid).child('portfolioId').isString() && root.child('users').child(auth.uid).child('portfolioId').val().length > 0 && root.child('venues').child($venueId).child('portfolioId').val() == root.child('users').child(auth.uid).child('portfolioId').val()))))",
           "carWashEnabled": {
-            ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && root.child('users').child(auth.uid).child('venueId').val() == $venueId"
+            ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && (root.child('users').child(auth.uid).child('venueId').val() == $venueId || (root.child('users').child(auth.uid).child('portfolioId').isString() && root.child('users').child(auth.uid).child('portfolioId').val().length > 0 && root.child('venues').child($venueId).child('portfolioId').val() == root.child('users').child(auth.uid).child('portfolioId').val()))"
           },
           "evChargingEnabled": {
-            ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && root.child('users').child(auth.uid).child('venueId').val() == $venueId"
+            ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && (root.child('users').child(auth.uid).child('venueId').val() == $venueId || (root.child('users').child(auth.uid).child('portfolioId').isString() && root.child('users').child(auth.uid).child('portfolioId').val().length > 0 && root.child('venues').child($venueId).child('portfolioId').val() == root.child('users').child(auth.uid).child('portfolioId').val()))"
           },
           "returnLocations": {
-            ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && root.child('users').child(auth.uid).child('venueId').val() == $venueId"
+            ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && (root.child('users').child(auth.uid).child('venueId').val() == $venueId || (root.child('users').child(auth.uid).child('portfolioId').isString() && root.child('users').child(auth.uid).child('portfolioId').val().length > 0 && root.child('venues').child($venueId).child('portfolioId').val() == root.child('users').child(auth.uid).child('portfolioId').val()))"
+          },
+          "branding": {
+            ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && (root.child('users').child(auth.uid).child('venueId').val() == $venueId || (root.child('users').child(auth.uid).child('portfolioId').isString() && root.child('users').child(auth.uid).child('portfolioId').val().length > 0 && root.child('venues').child($venueId).child('portfolioId').val() == root.child('users').child(auth.uid).child('portfolioId').val()))"
+          },
+          "slaTargetMinutes": {
+            ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && (root.child('users').child(auth.uid).child('venueId').val() == $venueId || (root.child('users').child(auth.uid).child('portfolioId').isString() && root.child('users').child(auth.uid).child('portfolioId').val().length > 0 && root.child('venues').child($venueId).child('portfolioId').val() == root.child('users').child(auth.uid).child('portfolioId').val()))",
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 30"
+          },
+          "conciergeWorkflowNote": {
+            ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && (root.child('users').child(auth.uid).child('venueId').val() == $venueId || (root.child('users').child(auth.uid).child('portfolioId').isString() && root.child('users').child(auth.uid).child('portfolioId').val().length > 0 && root.child('venues').child($venueId).child('portfolioId').val() == root.child('users').child(auth.uid).child('portfolioId').val()))",
+            ".validate": "newData.isString() && newData.val().length <= 300"
           }
         }
       }
     },
-
     "venueStats": {
       ".read": true,
       ".write": false
     },
-
     "venueSecrets": {
       "$venueId": {
-        ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'developer' || (root.child('users').child(auth.uid).child('role').val() == 'master_admin' && root.child('users').child(auth.uid).child('venueId').val() == $venueId))",
-        ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'developer' || (root.child('users').child(auth.uid).child('role').val() == 'master_admin' && root.child('users').child(auth.uid).child('venueId').val() == $venueId))",
+        ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'developer' || (root.child('users').child(auth.uid).child('role').val() == 'master_admin' && (root.child('users').child(auth.uid).child('venueId').val() == $venueId || (root.child('users').child(auth.uid).child('portfolioId').isString() && root.child('users').child(auth.uid).child('portfolioId').val().length > 0 && root.child('venues').child($venueId).child('portfolioId').val() == root.child('users').child(auth.uid).child('portfolioId').val()))))",
+        ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'developer' || (root.child('users').child(auth.uid).child('role').val() == 'master_admin' && (root.child('users').child(auth.uid).child('venueId').val() == $venueId || (root.child('users').child(auth.uid).child('portfolioId').isString() && root.child('users').child(auth.uid).child('portfolioId').val().length > 0 && root.child('venues').child($venueId).child('portfolioId').val() == root.child('users').child(auth.uid).child('portfolioId').val()))))",
         "managerPin": {
           ".validate": "newData.isString() && newData.val().matches(/^[0-9]{6}$/)"
         }
       }
     },
-
     "users": {
       ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'developer' || root.child('users').child(auth.uid).child('role').val() == 'master_admin' || root.child('users').child(auth.uid).child('role').val() == 'valet_runner')",
       "$uid": {
@@ -49,16 +57,19 @@
         "venueId": {
           ".validate": "root.child('users').child(auth.uid).child('role').val() == 'developer' || (data.exists() && newData.val() == data.val())"
         },
+        "portfolioId": {
+          ".validate": "root.child('users').child(auth.uid).child('role').val() == 'developer' || (data.exists() && newData.val() == data.val())"
+        },
         "phoneLocked": {
           ".validate": "root.child('users').child(auth.uid).child('role').val() == 'developer' || (data.exists() && newData.val() == data.val())"
         },
         "activeShift": {
-          ".write": "auth != null && !newData.exists() && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && data.parent().child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()",
+          ".write": "auth != null && !newData.exists() && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && (data.parent().child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val() || (root.child('users').child(auth.uid).child('portfolioId').isString() && root.child('users').child(auth.uid).child('portfolioId').val().length > 0 && root.child('venues').child(data.parent().child('venueId').val()).child('portfolioId').val() == root.child('users').child(auth.uid).child('portfolioId').val()))",
           ".validate": "newData.hasChildren(['name', 'startedAt']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 80 && newData.child('startedAt').isNumber()"
         },
         "activeShifts": {
           "$sessionId": {
-            ".write": "auth != null && !newData.exists() && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && data.parent().parent().child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()",
+            ".write": "auth != null && !newData.exists() && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && (data.parent().parent().child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val() || (root.child('users').child(auth.uid).child('portfolioId').isString() && root.child('users').child(auth.uid).child('portfolioId').val().length > 0 && root.child('venues').child(data.parent().parent().child('venueId').val()).child('portfolioId').val() == root.child('users').child(auth.uid).child('portfolioId').val()))",
             ".validate": "newData.hasChildren(['name', 'startedAt']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 80 && newData.child('startedAt').isNumber()"
           }
         },
@@ -69,14 +80,17 @@
         }
       }
     },
-
     "tickets": {
-      ".indexOn": ["venueId", "customerId", "status"],
-      ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'developer' || (query.orderByChild == 'customerId' && query.equalTo == auth.uid) || (query.orderByChild == 'venueId' && query.equalTo == root.child('users').child(auth.uid).child('venueId').val() && (root.child('users').child(auth.uid).child('role').val() == 'master_admin' || root.child('users').child(auth.uid).child('role').val() == 'valet_runner' || root.child('users').child(auth.uid).child('role').val() == 'wash_team' || root.child('users').child(auth.uid).child('role').val() == 'hostess')))",
+      ".indexOn": [
+        "venueId",
+        "customerId",
+        "status"
+      ],
+      ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'developer' || (query.orderByChild == 'customerId' && query.equalTo == auth.uid) || (query.orderByChild == 'venueId' && query.equalTo != null && (query.equalTo == root.child('users').child(auth.uid).child('venueId').val() || (root.child('users').child(auth.uid).child('role').val() == 'master_admin' && root.child('users').child(auth.uid).child('portfolioId').isString() && root.child('users').child(auth.uid).child('portfolioId').val().length > 0 && root.child('venues').child(query.equalTo).child('portfolioId').val() == root.child('users').child(auth.uid).child('portfolioId').val())) && (root.child('users').child(auth.uid).child('role').val() == 'master_admin' || root.child('users').child(auth.uid).child('role').val() == 'valet_runner' || root.child('users').child(auth.uid).child('role').val() == 'wash_team' || root.child('users').child(auth.uid).child('role').val() == 'hostess')))",
       "$ticketId": {
         ".read": true,
-        ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'developer' || (root.child('users').child(auth.uid).child('role').val() == 'master_admin' && ((data.exists() && data.child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()) || (!data.exists() && newData.child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()))) || (root.child('users').child(auth.uid).child('role').val() == 'valet_runner' && newData.exists() && ((data.exists() && data.child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()) || (!data.exists() && newData.child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()))))",
-        ".validate": "(auth != null && root.child('users').child(auth.uid).child('role').val() == 'developer') || data.child('photosLocked').val() != true || (newData.child('photosLocked').val() == true && newData.child('damageNotes').val() == data.child('damageNotes').val() && ((auth != null && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && data.child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val() && data.child('status').val() == 'retrieved' && !newData.child('damagePhotos').exists()) || (newData.child('damagePhotos/front').val() == data.child('damagePhotos/front').val() && newData.child('damagePhotos/back').val() == data.child('damagePhotos/back').val() && newData.child('damagePhotos/left').val() == data.child('damagePhotos/left').val() && newData.child('damagePhotos/right').val() == data.child('damagePhotos/right').val())))",
+        ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'developer' || (root.child('users').child(auth.uid).child('role').val() == 'master_admin' && ((data.exists() && (data.child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val() || (root.child('users').child(auth.uid).child('portfolioId').isString() && root.child('users').child(auth.uid).child('portfolioId').val().length > 0 && root.child('venues').child(data.child('venueId').val()).child('portfolioId').val() == root.child('users').child(auth.uid).child('portfolioId').val()))) || (!data.exists() && (newData.child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val() || (root.child('users').child(auth.uid).child('portfolioId').isString() && root.child('users').child(auth.uid).child('portfolioId').val().length > 0 && root.child('venues').child(newData.child('venueId').val()).child('portfolioId').val() == root.child('users').child(auth.uid).child('portfolioId').val()))))) || (root.child('users').child(auth.uid).child('role').val() == 'valet_runner' && newData.exists() && ((data.exists() && data.child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()) || (!data.exists() && newData.child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()))))",
+        ".validate": "(auth != null && root.child('users').child(auth.uid).child('role').val() == 'developer') || data.child('photosLocked').val() != true || (newData.child('photosLocked').val() == true && newData.child('damageNotes').val() == data.child('damageNotes').val() && ((auth != null && root.child('users').child(auth.uid).child('role').val() == 'master_admin' && (data.child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val() || (root.child('users').child(auth.uid).child('portfolioId').isString() && root.child('users').child(auth.uid).child('portfolioId').val().length > 0 && root.child('venues').child(data.child('venueId').val()).child('portfolioId').val() == root.child('users').child(auth.uid).child('portfolioId').val())) && data.child('status').val() == 'retrieved' && !newData.child('damagePhotos').exists()) || (newData.child('damagePhotos/front').val() == data.child('damagePhotos/front').val() && newData.child('damagePhotos/back').val() == data.child('damagePhotos/back').val() && newData.child('damagePhotos/left').val() == data.child('damagePhotos/left').val() && newData.child('damagePhotos/right').val() == data.child('damagePhotos/right').val())))",
         "venueId": {
           ".validate": "!data.exists() || newData.val() == data.val() || (auth != null && root.child('users').child(auth.uid).child('role').val() == 'developer')"
         },
@@ -151,6 +165,10 @@
         "tipSkipped": {
           ".write": "data.parent().exists() && data.parent().child('status').val() == 'retrieved' && newData.val() == true"
         },
+        "valetRating": {
+          ".write": "data.parent().exists() && data.parent().child('status').val() == 'retrieved' && !data.exists()",
+          ".validate": "newData.hasChildren(['stars', 'ratedAt']) && newData.child('stars').isNumber() && newData.child('stars').val() >= 1 && newData.child('stars').val() <= 5 && newData.child('ratedAt').isNumber() && (!newData.child('valetName').exists() || (newData.child('valetName').isString() && newData.child('valetName').val().length <= 80)) && (!newData.child('comment').exists() || (newData.child('comment').isString() && newData.child('comment').val().length <= 400)) && (!newData.child('compliments').exists() || newData.child('compliments').hasChildren())"
+        },
         "guestFcmTokens": {
           "$tokenKey": {
             ".write": "data.parent().parent().exists()",
@@ -175,6 +193,17 @@
             ".validate": "newData.isNumber()"
           }
         }
+      }
+    },
+    "partnerApplications": {
+      ".indexOn": [
+        "status",
+        "createdAt"
+      ],
+      ".read": "auth != null && root.child('users').child(auth.uid).child('role').val() == 'developer'",
+      "$appId": {
+        ".write": "(!data.exists() && newData.exists() && newData.child('status').val() == 'new') || (auth != null && root.child('users').child(auth.uid).child('role').val() == 'developer')",
+        ".validate": "newData.hasChildren(['venueName', 'venueType', 'contactName', 'email', 'phone', 'planId', 'status', 'createdAt']) && (!newData.child('id').exists() || (newData.child('id').isString() && newData.child('id').val().length <= 120)) && newData.child('venueName').isString() && newData.child('venueName').val().length >= 2 && newData.child('venueName').val().length <= 120 && newData.child('venueType').isString() && newData.child('venueType').val().length >= 2 && newData.child('venueType').val().length <= 80 && newData.child('contactName').isString() && newData.child('contactName').val().length >= 2 && newData.child('contactName').val().length <= 100 && newData.child('email').isString() && newData.child('email').val().length >= 5 && newData.child('email').val().length <= 150 && newData.child('phone').isString() && newData.child('phone').val().length >= 5 && newData.child('phone').val().length <= 40 && newData.child('planId').isString() && (newData.child('planId').val() == 'essential' || newData.child('planId').val() == 'boutique' || newData.child('planId').val() == 'signature' || newData.child('planId').val() == 'elite' || newData.child('planId').val() == 'enterprise') && newData.child('status').isString() && (newData.child('status').val() == 'new' || newData.child('status').val() == 'contacted' || newData.child('status').val() == 'demo_scheduled' || newData.child('status').val() == 'approved' || newData.child('status').val() == 'archived') && newData.child('createdAt').isNumber() && (!newData.child('cityCountry').exists() || (newData.child('cityCountry').isString() && newData.child('cityCountry').val().length <= 120)) && (!newData.child('dailyVolume').exists() || (newData.child('dailyVolume').isString() && newData.child('dailyVolume').val().length <= 60)) && (!newData.child('planName').exists() || (newData.child('planName').isString() && newData.child('planName').val().length <= 40)) && (!newData.child('notes').exists() || (newData.child('notes').isString() && newData.child('notes').val().length <= 1000)) && (!newData.child('source').exists() || (newData.child('source').isString() && newData.child('source').val().length <= 60)) && (!newData.child('devNotes').exists() || (newData.child('devNotes').isString() && newData.child('devNotes').val().length <= 1000))"
       }
     }
   }

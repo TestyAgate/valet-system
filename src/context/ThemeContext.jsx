@@ -52,10 +52,14 @@ export function ThemeProvider({ children }) {
     return () => mq.removeListener(onChange);
   }, []);
 
-  // Web is ALWAYS light; App Mode follows device setting unless manually overridden
-  const resolvedAppTheme =
-    themeMode === 'system' ? (systemDark ? 'dark' : 'light') : themeMode;
-  const effectiveTheme = isAppMode ? resolvedAppTheme : 'light';
+  // Manual 'dark' / 'light' choice works everywhere (including Desktop Master Admin).
+  // 'system' follows device preference in App Mode and defaults to 'light' on public Web.
+  const effectiveTheme =
+    themeMode === 'dark' || themeMode === 'light'
+      ? themeMode
+      : isAppMode && systemDark
+        ? 'dark'
+        : 'light';
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', effectiveTheme);
@@ -77,15 +81,14 @@ export function ThemeProvider({ children }) {
         StatusBar.setBackgroundColor({ color: dark ? '#080d1a' : '#f4f7f6' }).catch(() => {});
       }
       if (!splashHiddenRef.current) {
-  splashHiddenRef.current = true;
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      SplashScreen.hide({ fadeOutDuration: 250 }).catch(() => {});
-    });
-  });
-}
+        splashHiddenRef.current = true;
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            SplashScreen.hide({ fadeOutDuration: 250 }).catch(() => {});
+          });
+        });
+      }
     }
-    
   }, [effectiveTheme]);
 
   const setTheme = useCallback((nextMode) => {

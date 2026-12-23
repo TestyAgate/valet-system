@@ -1,22 +1,40 @@
 import { signOutAndUnbindPush } from '../../utils/fcm';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   Droplets, Zap, BatteryCharging, ShieldCheck, Banknote, Lock, Unlock,
-  ArrowUp, ArrowDown, X, Plus, FileText, Download, KeyRound, ShieldAlert,
-  BarChart3, Map, Settings, User, Phone
+  X, Plus, FileText, Download, KeyRound, ShieldAlert, BarChart3, Map,
+  Settings, User, Star, Sun, Moon, LayoutGrid, Menu, LogOut, Crown, Award,
+  MessageSquare, Radio, Palette, Building2, Sparkles, PanelLeftClose, PanelLeftOpen
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update, set, remove, query, orderByChild, equalTo } from 'firebase/database';
-import { DEFAULT_VENUE_SETTINGS, getZonePrefix } from '../../config/valetConfig';
+import { DEFAULT_VENUE_SETTINGS } from '../../config/valetConfig';
+import { hasPlanFeature, isPlanAtLeast } from '../../config/planConfig';
+import CustomLotBlueprint from '../admin/CustomLotBlueprint';
+import EnterprisePortfolioView from '../admin/EnterprisePortfolioView';
+import PlanGateCard from '../admin/PlanGateCard';
 import CustomConfirmWidget from '../common/CustomConfirmWidget';
 import LogArrivalModal from '../modals/LogArrivalModal';
 import { BRAND_CONFIG } from '../../config/brandConfig';
 import { useLanguage } from '../../context/LanguageContext';
+import { useTheme } from '../../context/ThemeContext';
 import LanguageSwitcher from '../common/LanguageSwitcher';
+import { TapbringWordmark } from '../common/TapbringMark';
 import { useFocusedTicket } from '../../hooks/useFocusedTicket';
+import GuestVerifyModal from '../modals/GuestVerifyModal';
 
 const PHOTO_RETENTION_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
 const DEFAULT_MANAGER_PIN = '123456';
+
+const PLAN_LABELS = {
+  essential: { name: 'Essential', badgeBg: '#e2e8f0', badgeColor: '#334155' },
+  boutique: { name: 'Boutique', badgeBg: '#dbeafe', badgeColor: '#1d4ed8' },
+  signature: { name: 'Signature', badgeBg: '#d1fae5', badgeColor: '#047857' },
+  elite: { name: 'Elite', badgeBg: '#fef3c7', badgeColor: '#b45309' },
+  enterprise: { name: 'Enterprise', badgeBg: '#ede9fe', badgeColor: '#6d28d9' }
+};
+
+const MANAGER_PROTECTED_SECTIONS = new Set(['metrics', 'ratings', 'map_editor', 'portfolio', 'settings']);
 
 const getLocalDateKey = (ts) => {
   const d = new Date(ts);
@@ -24,23 +42,38 @@ const getLocalDateKey = (ts) => {
 };
 
 export default function MasterAdminView({ parkingMap, venueId, venueName, userProfile }) {
-  const { t } = useLanguage();
+  const { t, isRtl } = useLanguage();
+  const { isDark, setTheme } = useTheme();
   const focusedTicketId = useFocusedTicket();
+
+  const [activeSection, setActiveSection] = useState('operations');
+  const [pendingSection, setPendingSection] = useState(null);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  // Enterprise multi-property switching state
+  const [activeVenueId, setActiveVenueId] = useState(venueId);
+  const [allVenuesMap, setAllVenuesMap] = useState({});
+  const [homePlanId, setHomePlanId] = useState('essential');
+
+  useEffect(() => {
+    setActiveVenueId(venueId);
+  }, [venueId]);
 
   useEffect(() => {
     if (focusedTicketId) {
-      setActiveTab('operations');
+      setActiveSection('operations');
     }
   }, [focusedTicketId]);
 
   const [history, setHistory] = useState([]);
   const [parkedCars, setParkedCars] = useState([]);
-  const [activeTab, setActiveTab] = useState('operations'); // 'operations' | 'manager'
-  const [managerSubTab, setManagerSubTab] = useState('metrics'); // 'metrics' | 'map' | 'settings'
   const [draftToEdit, setDraftToEdit] = useState(null);
-  const [editingMap, setEditingMap] = useState([]);
   const [qrModalTicket, setQrModalTicket] = useState(null);
+  const [verifyModalTicket, setVerifyModalTicket] = useState(null);
+
   const [inspectTicket, setInspectTicket] = useState(null);
+  const [selectedMapTicket, setSelectedMapTicket] = useState(null);
   const [knownPlates, setKnownPlates] = useState({});
   const [confirmConfig, setConfirmConfig] = useState({ isOpen: false, title: '', message: '', onConfirm: null, isDanger: true });
 
@@ -63,37 +96,87 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
   const [deletePinInput, setDeletePinInput] = useState('');
   const [deletePinError, setDeletePinError] = useState('');
 
-  // Settings PIN update form
+  // Settings PIN & Branding forms
   const [currentPinForm, setCurrentPinForm] = useState('');
   const [newPinForm, setNewPinForm] = useState('');
   const [pinUpdateMsg, setPinUpdateMsg] = useState({ type: '', text: '' });
+  const [brandAccent, setBrandAccent] = useState('#10b981');
+  const [brandLogoUrl, setBrandLogoUrl] = useState('');
+  const [brandTagline, setBrandTagline] = useState('');
+  const [brandingSavedMsg, setBrandingSavedMsg] = useState('');
 
   const currentDomain = window.Capacitor?.isNativePlatform?.() ? 'https://tapbring.com' : window.location.origin;
 
-  useEffect(() => { setEditingMap(JSON.parse(JSON.stringify(parkingMap || []))); }, [parkingMap]);
+  const isRegisteredTicket = (tk) =>
+    Boolean(
+      tk?.customerId ||
+      (tk?.vehicle?.licensePlate &&
+        registeredPlates.includes(tk.vehicle.licensePlate.trim().toUpperCase()))
+    );
+
+  const getGuestUserForTicket = (tk) => {
+    if (!tk) return null;
+    if (tk.customerId && staffDirectory[tk.customerId]) return staffDirectory[tk.customerId];
+    const plate = (tk.vehicle?.licensePlate || '').trim().toUpperCase();
+    if (!plate) return null;
+    return (
+      Object.values(staffDirectory).find(
+        (u) =>
+          u.garage &&
+          Object.values(u.garage).some(
+            (car) => (car.licensePlate || '').trim().toUpperCase() === plate
+          )
+      ) || null
+    );
+  };
+
+  // Track home venue plan & portfolio venues (for Enterprise property switching)
+  useEffect(() => {
+    const unsubHome = onValue(ref(db, `venues/${venueId}/settings`), (snap) => {
+      if (snap.exists()) {
+        const hs = snap.val();
+        setHomePlanId(hs.planId || (hs.tier === 2 ? 'signature' : 'essential'));
+      }
+    });
+    const unsubVenues = onValue(ref(db, 'venues'), (snap) => {
+      setAllVenuesMap(snap.exists() ? snap.val() : {});
+    });
+    return () => {
+      unsubHome();
+      unsubVenues();
+    };
+  }, [venueId]);
 
   useEffect(() => {
-    const unsubscribeTickets = onValue(query(ref(db, 'tickets'), orderByChild('venueId'), equalTo(venueId)), (snapshot) => {
+    const unsubscribeTickets = onValue(query(ref(db, 'tickets'), orderByChild('venueId'), equalTo(activeVenueId)), (snapshot) => {
       if (snapshot.exists()) {
         const data = snapshot.val();
-        const allTickets = Object.keys(data).map(key => ({ id: key, ...data[key] })).filter(t => t.venueId === venueId);
+        const allTickets = Object.keys(data).map((key) => ({ id: key, ...data[key] })).filter((tk) => tk.venueId === activeVenueId);
 
-        setParkedCars(allTickets.filter(t => t.status !== 'retrieved').sort((a, b) => ((b.timestamps && b.timestamps.parkedAt) || 0) - ((a.timestamps && a.timestamps.parkedAt) || 0)));
-        setHistory(allTickets.filter(t => t.status === 'retrieved').sort((a, b) => ((b.timestamps && b.timestamps.retrievedAt) || 0) - ((a.timestamps && a.timestamps.retrievedAt) || 0)));
+        setParkedCars(
+          allTickets
+            .filter((tk) => tk.status !== 'retrieved')
+            .sort((a, b) => ((b.timestamps && b.timestamps.parkedAt) || 0) - ((a.timestamps && a.timestamps.parkedAt) || 0))
+        );
+        setHistory(
+          allTickets
+            .filter((tk) => tk.status === 'retrieved')
+            .sort((a, b) => ((b.timestamps && b.timestamps.retrievedAt) || 0) - ((a.timestamps && a.timestamps.retrievedAt) || 0))
+        );
 
         const memory = {};
-        allTickets.forEach(t => {
-          if (t.vehicle?.licensePlate && typeof t.vehicle.licensePlate === 'string') {
-            memory[t.vehicle.licensePlate.toUpperCase()] = t;
+        allTickets.forEach((tk) => {
+          if (tk.vehicle?.licensePlate && typeof tk.vehicle.licensePlate === 'string') {
+            memory[tk.vehicle.licensePlate.toUpperCase()] = tk;
           }
         });
         setKnownPlates(memory);
 
         const now = Date.now();
-        allTickets.forEach(t => {
-          const refTime = t.timestamps?.retrievedAt || t.timestamps?.parkedAt || 0;
-          if (t.status === 'retrieved' && t.damagePhotos && refTime > 0 && (now - refTime) > PHOTO_RETENTION_MS) {
-            update(ref(db, `tickets/${t.id}`), { damagePhotos: null });
+        allTickets.forEach((tk) => {
+          const refTime = tk.timestamps?.retrievedAt || tk.timestamps?.parkedAt || 0;
+          if (tk.status === 'retrieved' && tk.damagePhotos && refTime > 0 && now - refTime > PHOTO_RETENTION_MS) {
+            update(ref(db, `tickets/${tk.id}`), { damagePhotos: null });
           }
         });
       } else {
@@ -102,12 +185,23 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
       }
     });
 
-    const unsubscribeSettings = onValue(ref(db, `venues/${venueId}/settings`), (snapshot) => {
-      if (snapshot.exists()) setVenueSettings(snapshot.val());
-      else { set(ref(db, `venues/${venueId}/settings`), DEFAULT_VENUE_SETTINGS); setVenueSettings(DEFAULT_VENUE_SETTINGS); }
+    const unsubscribeSettings = onValue(ref(db, `venues/${activeVenueId}/settings`), (snapshot) => {
+      if (snapshot.exists()) {
+        const s = snapshot.val();
+        setVenueSettings(s);
+        setBrandAccent(s.branding?.accentColor || '#10b981');
+        setBrandLogoUrl(s.branding?.logoUrl || '');
+        setBrandTagline(s.branding?.tagline || '');
+      } else {
+        set(ref(db, `venues/${activeVenueId}/settings`), DEFAULT_VENUE_SETTINGS);
+        setVenueSettings(DEFAULT_VENUE_SETTINGS);
+        setBrandAccent('#10b981');
+        setBrandLogoUrl('');
+        setBrandTagline('');
+      }
     });
 
-    const unsubscribeSecrets = onValue(ref(db, `venueSecrets/${venueId}/managerPin`), (snap) => {
+    const unsubscribeSecrets = onValue(ref(db, `venueSecrets/${activeVenueId}/managerPin`), (snap) => {
       if (snap.exists() && /^\d{6}$/.test(String(snap.val()))) {
         const saved = String(snap.val());
         setManagerPin(saved);
@@ -132,10 +226,11 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
             role: u.role || '',
             venueId: u.venueId || '',
             activeShift: u.activeShift || null,
+            garage: u.garage || null,
             activeShifts: u.activeShifts || null
           };
           if (u.garage) {
-            Object.values(u.garage).forEach(car => {
+            Object.values(u.garage).forEach((car) => {
               if (car.licensePlate) plates.push(car.licensePlate.trim().toUpperCase());
             });
           }
@@ -154,29 +249,160 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
       unsubscribeSecrets();
       unsubscribeUsers();
     };
-  }, [venueId]);
+  }, [activeVenueId]);
+
+  const activeVenueObj = allVenuesMap[activeVenueId];
+  const activeVenueName = activeVenueObj?.name || (activeVenueId === venueId ? venueName : activeVenueId);
+  const activeParkingMap = activeVenueObj?.parkingMap || (activeVenueId === venueId ? parkingMap : []);
+
+  // 5-Plan Feature Gates (mapped 1-to-1 with planConfig.js)
+  const venuePlanId = venueSettings.planId || (venueSettings.tier === 2 ? 'signature' : 'essential');
+  const planMeta = PLAN_LABELS[venuePlanId] || PLAN_LABELS.essential;
+  const canLiveMap = hasPlanFeature(venuePlanId, 'liveParkingMap');
+  const canMapEditor = hasPlanFeature(venuePlanId, 'floorMapEditor');
+  const canStaffRatings = hasPlanFeature(venuePlanId, 'staffRatings');
+  const canMultiShift = isPlanAtLeast(venuePlanId, 'boutique');
+  const canAnalytics = hasPlanFeature(venuePlanId, 'analyticsReports');
+  const canUseWashEv = hasPlanFeature(venuePlanId, 'washEvPipeline');
+  const canVipDesk = hasPlanFeature(venuePlanId, 'vipBlackCard');
+  const canHostessSync = hasPlanFeature(venuePlanId, 'hostessSync');
+  const canMultiEntrance = hasPlanFeature(venuePlanId, 'multiEntranceRouting');
+  const canCustomBranding = hasPlanFeature(venuePlanId, 'customBranding');
+  const canMultiProperty = hasPlanFeature(venuePlanId, 'multiProperty') || hasPlanFeature(homePlanId, 'multiProperty');
+
+  const portfolioId = userProfile?.portfolioId || allVenuesMap[venueId]?.portfolioId || '';
+
+  const portfolioVenues = useMemo(() => {
+    const entries = Object.entries(allVenuesMap || {}).map(([id, v]) => ({ id, ...v }));
+    if (portfolioId) {
+      const matched = entries.filter((v) => v.portfolioId === portfolioId || v.id === venueId);
+      if (matched.length > 0) return matched;
+    }
+    const home = entries.find((v) => v.id === venueId);
+    return home ? [home] : [{ id: venueId, name: venueName || venueId, parkingMap, settings: venueSettings }];
+  }, [allVenuesMap, portfolioId, venueId, venueName, parkingMap, venueSettings]);
 
   const formatDateTime = (timestamp) => {
     if (!timestamp) return { date: '-', time: '-' };
     const dateObj = new Date(timestamp);
-    return { date: dateObj.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }), time: dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
+    return {
+      date: dateObj.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }),
+      time: dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    };
   };
 
-  const occupiedSpots = parkedCars.map(t => t.parkingSpot);
+  const occupiedSpots = useMemo(() => parkedCars.map((tk) => tk.parkingSpot).filter(Boolean), [parkedCars]);
 
-  const handleOpenOperations = () => {
-    setActiveTab('operations');
-    setIsManagerUnlocked(false);
-  };
+  const spotTicketMap = useMemo(() => {
+    const map = {};
+    parkedCars.forEach((tk) => {
+      if (tk.parkingSpot) map[tk.parkingSpot] = tk;
+    });
+    return map;
+  }, [parkedCars]);
 
-  const handleOpenManagerTab = () => {
-    if (isManagerUnlocked) {
-      setActiveTab('manager');
+  const totalMapSpots = useMemo(
+    () => (Array.isArray(activeParkingMap) ? activeParkingMap.reduce((sum, z) => sum + (Array.isArray(z.spots) ? z.spots.length : 0), 0) : 0),
+    [activeParkingMap]
+  );
+
+  const onShiftStaff = useMemo(() => {
+    const SHIFT_TTL_MS = 12 * 60 * 60 * 1000;
+    const nowMs = Date.now();
+    return Object.entries(staffDirectory).flatMap(([staffUid, s]) => {
+      if (s.venueId !== activeVenueId) return [];
+      const multi =
+        s.activeShifts && typeof s.activeShifts === 'object'
+          ? Object.entries(s.activeShifts)
+              .filter(([, sh]) => sh && sh.name && (!sh.startedAt || nowMs - sh.startedAt < SHIFT_TTL_MS))
+              .map(([sid, sh]) => ({
+                ...s,
+                staffUid,
+                sessionId: sid,
+                shiftKey: `${staffUid}_${sid}`,
+                activeShift: sh
+              }))
+          : [];
+      if (multi.length > 0) return multi;
+      if (s.activeShift?.name && (!s.activeShift.startedAt || nowMs - s.activeShift.startedAt < SHIFT_TTL_MS)) {
+        return [{ ...s, staffUid, sessionId: 'single', shiftKey: `${staffUid}_single` }];
+      }
+      return [];
+    });
+  }, [staffDirectory, activeVenueId]);
+
+  const ratingStats = useMemo(() => {
+    const ratedTickets = history.filter((tk) => tk.valetRating && typeof tk.valetRating.stars === 'number');
+    const byValet = {};
+    let starSum = 0;
+    let fiveStarCount = 0;
+
+    ratedTickets.forEach((tk) => {
+      const stars = Number(tk.valetRating.stars) || 0;
+      starSum += stars;
+      if (stars === 5) fiveStarCount += 1;
+
+      const valetName =
+        tk.valetRating.valetName ||
+        tk.retrievedByName ||
+        tk.parkedByName ||
+        staffDirectory[tk.retrievedByUserId]?.name ||
+        staffDirectory[tk.parkedByUserId]?.name ||
+        'Valet Team';
+      const key = valetName.trim().toLowerCase();
+
+      if (!byValet[key]) {
+        byValet[key] = { key, name: valetName, count: 0, starSum: 0, fiveStars: 0, compliments: {} };
+      }
+      byValet[key].count += 1;
+      byValet[key].starSum += stars;
+      if (stars === 5) byValet[key].fiveStars += 1;
+
+      if (Array.isArray(tk.valetRating.compliments)) {
+        tk.valetRating.compliments.forEach((tag) => {
+          byValet[key].compliments[tag] = (byValet[key].compliments[tag] || 0) + 1;
+        });
+      }
+    });
+
+    const leaderboard = Object.values(byValet)
+      .map((v) => ({
+        ...v,
+        avg: v.count > 0 ? v.starSum / v.count : 0,
+        topCompliments: Object.entries(v.compliments)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 3)
+      }))
+      .sort((a, b) => b.avg - a.avg || b.count - a.count);
+
+    return {
+      totalRatings: ratedTickets.length,
+      avgRating: ratedTickets.length > 0 ? starSum / ratedTickets.length : 0,
+      fiveStarPct: ratedTickets.length > 0 ? Math.round((fiveStarCount / ratedTickets.length) * 100) : 0,
+      leaderboard,
+      recentReviews: [...ratedTickets]
+        .sort((a, b) => (b.valetRating?.ratedAt || 0) - (a.valetRating?.ratedAt || 0))
+        .slice(0, 30)
+    };
+  }, [history, staffDirectory]);
+
+  const handleSelectSection = (sectionId) => {
+    setMobileNavOpen(false);
+    if (MANAGER_PROTECTED_SECTIONS.has(sectionId) && !isManagerUnlocked) {
+      setPendingSection(sectionId);
+      setManagerPinInput('');
+      setManagerPinError('');
+      setShowManagerPinModal(true);
       return;
     }
-    setManagerPinInput('');
-    setManagerPinError('');
-    setShowManagerPinModal(true);
+    setActiveSection(sectionId);
+  };
+
+  const handleLockManagerSuite = () => {
+    setIsManagerUnlocked(false);
+    if (MANAGER_PROTECTED_SECTIONS.has(activeSection)) {
+      setActiveSection('operations');
+    }
   };
 
   const handleUnlockManagerPanel = (e) => {
@@ -189,75 +415,35 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
     setShowManagerPinModal(false);
     setManagerPinInput('');
     setManagerPinError('');
-    setActiveTab('manager');
+    setActiveSection(pendingSection || 'metrics');
+    setPendingSection(null);
   };
 
-  const handleSaveMap = async () => {
-    setConfirmConfig({
-      isOpen: true, title: 'Save Floor Plan', message: 'Push these changes to the live database?', isDanger: false,
-      onConfirm: async () => { await set(ref(db, `venues/${venueId}/parkingMap`), editingMap); setConfirmConfig({ ...confirmConfig, isOpen: false }); },
-      onCancel: () => setConfirmConfig({ ...confirmConfig, isOpen: false })
-    });
+  const handleToggleWash = async (e) => {
+    if (!canUseWashEv) return;
+    await update(ref(db, `venues/${activeVenueId}/settings`), { carWashEnabled: e.target.checked });
   };
 
-  const moveZone = (index, direction) => {
-    const newMap = [...editingMap];
-    if (direction === 'up' && index > 0) [newMap[index - 1], newMap[index]] = [newMap[index], newMap[index - 1]];
-    else if (direction === 'down' && index < newMap.length - 1) [newMap[index + 1], newMap[index]] = [newMap[index], newMap[index + 1]];
-    setEditingMap(newMap);
+  const handleToggleEv = async (e) => {
+    if (!canUseWashEv) return;
+    await update(ref(db, `venues/${activeVenueId}/settings`), { evChargingEnabled: e.target.checked });
   };
 
-  const addZone = () => {
-    let nextZoneName = 'Zone A';
-    if (editingMap.length > 0) {
-      const lastZone = editingMap[editingMap.length - 1].zone.trim();
-      const match = lastZone.match(/^(Zone\s+)([A-Y])$/i);
-      if (match) nextZoneName = match[1] + String.fromCharCode(match[2].charCodeAt(0) + 1);
-      else nextZoneName = lastZone + ' (New)';
-    }
-    setEditingMap([...editingMap, { zone: nextZoneName, spots: [] }]);
-  };
+  const currentLocations = venueSettings.returnLocations || ['Main Entrance'];
+  const atSingleEntranceLimit = !canMultiEntrance && currentLocations.length >= 1;
 
-  const removeZone = (index) => {
-    setConfirmConfig({
-      isOpen: true, title: 'Delete Zone', message: 'Delete this entire zone? All parking spots inside will be lost.', isDanger: true,
-      onConfirm: () => { const newMap = [...editingMap]; newMap.splice(index, 1); setEditingMap(newMap); setConfirmConfig({ ...confirmConfig, isOpen: false }); },
-      onCancel: () => setConfirmConfig({ ...confirmConfig, isOpen: false })
-    });
-  };
-
-  const updateSpotName = (zoneIdx, spotIdx, val) => { const newMap = [...editingMap]; newMap[zoneIdx].spots[spotIdx] = val; setEditingMap(newMap); };
-
-  const removeSpot = (zoneIdx, spotIdx) => {
-    setConfirmConfig({
-      isOpen: true, title: 'Remove Spot', message: 'Delete this parking spot from the floor plan?', isDanger: true,
-      onConfirm: () => { const newMap = [...editingMap]; newMap[zoneIdx].spots.splice(spotIdx, 1); setEditingMap(newMap); setConfirmConfig({ ...confirmConfig, isOpen: false }); },
-      onCancel: () => setConfirmConfig({ ...confirmConfig, isOpen: false })
-    });
-  };
-
-  const addSpotToZone = (zoneIdx) => {
-    const newMap = [...editingMap];
-    const prefix = getZonePrefix(newMap[zoneIdx].zone);
-    let newNum = newMap[zoneIdx].spots.length + 1;
-    let newSpotName = `${prefix}-${newNum}`;
-    while (newMap[zoneIdx].spots.includes(newSpotName)) { newNum++; newSpotName = `${prefix}-${newNum}`; }
-    newMap[zoneIdx].spots.push(newSpotName);
-    setEditingMap(newMap);
-  };
-
-  const handleToggleWash = async (e) => { await update(ref(db, `venues/${venueId}/settings`), { carWashEnabled: e.target.checked }); };
-  const handleToggleEv = async (e) => { await update(ref(db, `venues/${venueId}/settings`), { evChargingEnabled: e.target.checked }); };
   const handleAddLocation = async () => {
-    if (!newLocationInput.trim()) return;
-    const locs = [...(venueSettings.returnLocations || []), newLocationInput.trim()];
-    await update(ref(db, `venues/${venueId}/settings`), { returnLocations: locs });
+    if (!newLocationInput.trim() || atSingleEntranceLimit) return;
+    const locs = [...currentLocations, newLocationInput.trim()];
+    await update(ref(db, `venues/${activeVenueId}/settings`), { returnLocations: locs });
     setNewLocationInput('');
   };
+
   const handleRemoveLocation = async (index) => {
-    const locs = [...(venueSettings.returnLocations || [])];
+    const locs = [...currentLocations];
+    if (locs.length <= 1) return;
     locs.splice(index, 1);
-    await update(ref(db, `venues/${venueId}/settings`), { returnLocations: locs });
+    await update(ref(db, `venues/${activeVenueId}/settings`), { returnLocations: locs });
   };
 
   const handleAdminDelete = (ticket) => {
@@ -290,10 +476,22 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
       setPinUpdateMsg({ type: 'error', text: 'New PIN must be exactly 6 numeric digits.' });
       return;
     }
-    await set(ref(db, `venueSecrets/${venueId}/managerPin`), newPinForm.trim());
+    await set(ref(db, `venueSecrets/${activeVenueId}/managerPin`), newPinForm.trim());
     setCurrentPinForm('');
     setNewPinForm('');
     setPinUpdateMsg({ type: 'success', text: '6-digit Manager PIN updated and secured.' });
+  };
+
+  const handleSaveBranding = async (e) => {
+    e.preventDefault();
+    if (!canCustomBranding) return;
+    await set(ref(db, `venues/${activeVenueId}/settings/branding`), {
+      accentColor: brandAccent || '#10b981',
+      logoUrl: brandLogoUrl.trim(),
+      tagline: brandTagline.trim()
+    });
+    setBrandingSavedMsg('Property branding updated live on all guest passes.');
+    setTimeout(() => setBrandingSavedMsg(''), 3000);
   };
 
   const handleClearStaffShift = async (staffUid, sessionId) => {
@@ -314,86 +512,525 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
     }
   };
 
-  return (
-    <div className="app-container">
-      <div className="dashboard-wrapper">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '28px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '24px' }}>
-            <div>
-              <span style={{ color: 'var(--accent-green)', fontWeight: 800, fontSize: '0.8rem', letterSpacing: '1.2px', textTransform: 'uppercase', display: 'block' }}>
-                {t('managementOverview')} • {userProfile?.name || userProfile?.email || auth.currentUser?.email || 'Admin'}
-              </span>
-              <h1 className="heading-dashboard">{venueName || venueId}</h1>
-            </div>
-            <LanguageSwitcher /><button onClick={() => signOutAndUnbindPush()} className="btn-outline" style={{ fontSize: '0.85rem', padding: '8px 16px', boxShadow: 'none', width: 'auto' }}>{t('logout')}</button>
-          </div>
-          <button onClick={() => setDraftToEdit({ id: 'new' })} className="btn-green" style={{ width: 'auto', padding: '12px 32px' }}>
-            <Plus size={18} strokeWidth={2.5} />
-            <span>{t('addVehicleShort')}</span>
+  const requestedOrReadyCount = parkedCars.filter(
+    (tk) => tk.status === 'requested' || tk.status === 'incoming' || tk.status === 'ready'
+  ).length;
+  const freeSpotsCount = Math.max(0, totalMapSpots - occupiedSpots.length);
+
+  const floorNavItems = [
+    { id: 'operations', label: t('liveOperations'), icon: Radio, badge: parkedCars.length, tierReq: null },
+    {
+      id: 'live_map',
+      label: 'Live Floor Map',
+      icon: LayoutGrid,
+      badge: canLiveMap && totalMapSpots > 0 ? `${occupiedSpots.length}/${totalMapSpots}` : null,
+      tierReq: canLiveMap ? null : 'Boutique'
+    }
+  ];
+
+  const managerNavItems = [
+    { id: 'metrics', label: t('metricsTab'), icon: BarChart3, badge: null, tierReq: canAnalytics ? null : 'Signature' },
+    {
+      id: 'ratings',
+      label: 'Valet Ratings',
+      icon: Star,
+      badge: canStaffRatings && ratingStats.totalRatings > 0 ? ratingStats.avgRating.toFixed(1) : null,
+      tierReq: canStaffRatings ? null : 'Boutique'
+    },
+    { id: 'map_editor', label: 'Lot Blueprint', icon: Map, badge: null, tierReq: canMapEditor ? null : 'Boutique' },
+    {
+      id: 'portfolio',
+      label: 'Portfolio HQ',
+      icon: Building2,
+      badge: canMultiProperty && portfolioVenues.length > 1 ? portfolioVenues.length : null,
+      tierReq: canMultiProperty ? null : 'Enterprise'
+    },
+    { id: 'settings', label: t('settingsTab'), icon: Settings, badge: null, tierReq: null }
+  ];
+
+  const renderSidebarContent = () => (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      {/* Brand + Property + Enterprise Switcher */}
+      <div style={{ padding: sidebarCollapsed ? '18px 10px 14px 10px' : '20px 18px 16px 18px', borderBottom: '1px solid var(--card-border)', flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: sidebarCollapsed ? 'center' : 'space-between', marginBottom: sidebarCollapsed ? 0 : '14px', gap: '6px' }}>
+          {!sidebarCollapsed && <TapbringWordmark size={26} dark={isDark} />}
+          <button
+            type="button"
+            className="ma-collapse-btn"
+            onClick={() => setSidebarCollapsed((prev) => !prev)}
+            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          </button>
+          <button
+            type="button"
+            className="ma-mobile-close"
+            onClick={() => setMobileNavOpen(false)}
+            aria-label="Close navigation"
+          >
+            <X size={18} />
           </button>
         </div>
+        {!sidebarCollapsed && (
+          <>
+            {canMultiProperty && portfolioVenues.length > 1 ? (
+              <select
+                className="vibrant-input"
+                aria-label="Switch active property"
+                value={activeVenueId}
+                onChange={(e) => setActiveVenueId(e.target.value)}
+                style={{ padding: '7px 10px', marginBottom: '8px', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer' }}
+              >
+                {portfolioVenues.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name || v.id}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div style={{ fontWeight: 900, fontSize: '1.02rem', color: 'var(--text-main)', lineHeight: 1.25 }}>
+                {activeVenueName || activeVenueId}
+              </div>
+            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '6px', flexWrap: 'wrap' }}>
+              <span
+                style={{
+                  background: planMeta.badgeBg,
+                  color: planMeta.badgeColor,
+                  padding: '2px 8px',
+                  borderRadius: '999px',
+                  fontSize: '0.68rem',
+                  fontWeight: 900,
+                  letterSpacing: '0.5px',
+                  textTransform: 'uppercase',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px'
+                }}
+              >
+                <Crown size={11} />
+                <span>{planMeta.name} Plan</span>
+              </span>
+            </div>
+          </>
+        )}
+      </div>
 
-        {/* TOP NAVIGATION: LIVE OPERATIONS + PIN-LOCKED MANAGER PANEL */}
-        <div style={{ display: 'flex', gap: '12px', marginBottom: '24px', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-            <button
-              className={activeTab === 'operations' ? 'btn-green' : 'btn-outline'}
-              onClick={handleOpenOperations}
-              style={{ padding: '12px 26px', whiteSpace: 'nowrap', width: 'auto' }}
-            >
-              {t('liveOperations')} ({parkedCars.length})
-            </button>
-            <button
-              className={activeTab === 'manager' ? 'btn-green' : 'btn-outline'}
-              onClick={handleOpenManagerTab}
-              style={{ padding: '12px 26px', whiteSpace: 'nowrap', width: 'auto', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
-            >
-              {isManagerUnlocked ? <Unlock size={16} strokeWidth={2.3} /> : <Lock size={16} strokeWidth={2.3} />}
-              <span>{t('managerPanel')}</span>
-            </button>
+      {/* Navigation Links */}
+      <div style={{ padding: sidebarCollapsed ? '14px 8px' : '16px 12px', flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div>
+          {!sidebarCollapsed && <div className="ma-nav-section-label">Floor Operations</div>}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            {floorNavItems.map(({ id, label, icon: Icon, badge, tierReq }) => (
+              <button
+                key={id}
+                type="button"
+                title={label}
+                onClick={() => handleSelectSection(id)}
+                className={`ma-nav-btn ${activeSection === id ? 'active' : ''}`}
+                style={sidebarCollapsed ? { justifyContent: 'center', padding: '11px 0' } : undefined}
+              >
+                <span className="inline-icon-row" style={{ gap: '10px', minWidth: 0 }}>
+                  <Icon size={18} strokeWidth={2.2} />
+                  {!sidebarCollapsed && (
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
+                  )}
+                </span>
+                {!sidebarCollapsed && (
+                  tierReq ? (
+                    <span className="ma-tier-pill">{tierReq}</span>
+                  ) : badge !== null && badge !== undefined ? (
+                    <span className="ma-nav-badge">{badge}</span>
+                  ) : null
+                )}
+              </button>
+            ))}
           </div>
-
-          {activeTab === 'manager' && isManagerUnlocked && (
-            <button
-              type="button"
-              onClick={handleOpenOperations}
-              className="btn-outline"
-              style={{ padding: '10px 16px', fontSize: '0.84rem', width: 'auto', boxShadow: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-            >
-              <Lock size={14} strokeWidth={2.3} />
-              <span>{t('lockPanel')}</span>
-            </button>
-          )}
         </div>
 
         <div>
-          {/* ===================== TAB 1: LIVE OPERATIONS (MAIN PAGE) ===================== */}
-          {activeTab === 'operations' && (() => {
-            const SHIFT_TTL_MS = 12 * 60 * 60 * 1000;
-            const nowMs = Date.now();
-            const onShiftStaff = Object.entries(staffDirectory).flatMap(([staffUid, s]) => {
-              if (s.venueId !== venueId) return [];
-              const multi =
-                s.activeShifts && typeof s.activeShifts === 'object'
-                  ? Object.entries(s.activeShifts)
-                      .filter(([, sh]) => sh && sh.name && (!sh.startedAt || nowMs - sh.startedAt < SHIFT_TTL_MS))
-                      .map(([sid, sh]) => ({
-                        ...s,
-                        staffUid,
-                        sessionId: sid,
-                        shiftKey: `${staffUid}_${sid}`,
-                        activeShift: sh
-                      }))
-                  : [];
-              if (multi.length > 0) return multi;
-              if (s.activeShift?.name && (!s.activeShift.startedAt || nowMs - s.activeShift.startedAt < SHIFT_TTL_MS)) {
-                return [{ ...s, staffUid, sessionId: 'single', shiftKey: `${staffUid}_single` }];
-              }
-              return [];
-            });
-            return (
-            <div>
-              {onShiftStaff.length > 0 && (
+          {!sidebarCollapsed ? (
+            <div className="ma-nav-section-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>{t('managerPanel')}</span>
+              {isManagerUnlocked ? (
+                <Unlock size={12} color="var(--accent-green)" />
+              ) : (
+                <Lock size={12} color="var(--text-muted)" />
+              )}
+            </div>
+          ) : (
+            <div style={{ height: '1px', background: 'var(--card-border)', margin: '0 6px 10px 6px' }} />
+          )}
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            {managerNavItems.map(({ id, label, icon: Icon, badge, tierReq }) => (
+              <button
+                key={id}
+                type="button"
+                title={label}
+                onClick={() => handleSelectSection(id)}
+                className={`ma-nav-btn ${activeSection === id ? 'active' : ''}`}
+                style={sidebarCollapsed ? { justifyContent: 'center', padding: '11px 0' } : undefined}
+              >
+                <span className="inline-icon-row" style={{ gap: '10px', minWidth: 0 }}>
+                  <Icon size={18} strokeWidth={2.2} />
+                  {!sidebarCollapsed && (
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
+                  )}
+                </span>
+                {!sidebarCollapsed && (
+                  tierReq ? (
+                    <span className="ma-tier-pill">{tierReq}</span>
+                  ) : badge !== null && badge !== undefined ? (
+                    <span className="ma-nav-badge" style={id === 'ratings' ? { background: 'rgba(245, 158, 11, 0.16)', color: '#d97706' } : undefined}>
+                      {badge}
+                    </span>
+                  ) : !isManagerUnlocked ? (
+                    <Lock size={13} style={{ opacity: 0.45, flexShrink: 0 }} />
+                  ) : null
+                )}
+              </button>
+            ))}
+          </div>
+
+          {isManagerUnlocked && (
+            <button
+              type="button"
+              onClick={handleLockManagerSuite}
+              title={t('lockPanel')}
+              aria-label={t('lockPanel')}
+              style={{
+                width: sidebarCollapsed ? '44px' : '100%',
+                height: sidebarCollapsed ? '40px' : undefined,
+                marginInline: sidebarCollapsed ? 'auto' : 0,
+                marginTop: '10px',
+                padding: sidebarCollapsed ? 0 : '8px 12px',
+                borderRadius: '10px',
+                border: '1px dashed var(--card-border)',
+                background: 'transparent',
+                color: 'var(--text-muted)',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                fontFamily: 'var(--font-ui)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px'
+              }}
+            >
+              <Lock size={sidebarCollapsed ? 15 : 13} />
+              {!sidebarCollapsed && <span>{t('lockPanel')}</span>}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Bottom Controls: Theme + Language + Logout */}
+      <div style={{ padding: sidebarCollapsed ? '12px 8px' : '14px 12px', borderTop: '1px solid var(--card-border)', display: 'flex', flexDirection: 'column', gap: '8px', flexShrink: 0 }}>
+        <div style={{ display: 'flex', flexDirection: sidebarCollapsed ? 'column' : 'row', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+          <button
+            type="button"
+            onClick={() => setTheme(isDark ? 'light' : 'dark')}
+            className="btn-outline"
+            title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            style={{
+              flex: sidebarCollapsed ? 'none' : 1,
+              width: sidebarCollapsed ? '44px' : undefined,
+              height: sidebarCollapsed ? '40px' : undefined,
+              padding: sidebarCollapsed ? 0 : '8px 10px',
+              fontSize: '0.8rem',
+              boxShadow: 'none',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px'
+            }}
+          >
+            {isDark ? <Sun size={15} color="#f59e0b" /> : <Moon size={15} color="#6366f1" />}
+            {!sidebarCollapsed && <span>{isDark ? 'Light' : 'Dark'}</span>}
+          </button>
+          {!sidebarCollapsed && <LanguageSwitcher />}
+        </div>
+
+        {!sidebarCollapsed && (
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600, padding: '0 4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {userProfile?.name || userProfile?.email || auth.currentUser?.email || 'Manager'}
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => signOutAndUnbindPush()}
+          className="btn-outline"
+          title={t('logout')}
+          style={{
+            width: sidebarCollapsed ? '44px' : '100%',
+            height: sidebarCollapsed ? '40px' : undefined,
+            alignSelf: sidebarCollapsed ? 'center' : 'stretch',
+            padding: sidebarCollapsed ? 0 : '9px 12px',
+            fontSize: '0.82rem',
+            boxShadow: 'none',
+            borderColor: 'rgba(239, 68, 68, 0.35)',
+            color: 'var(--danger-red)',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '6px'
+          }}
+        >
+          <LogOut size={15} />
+          {!sidebarCollapsed && <span>{t('logout')}</span>}
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="app-container" style={{ padding: 0 }}>
+      <style>{`
+        .ma-shell {
+          display: flex;
+          min-height: 100vh;
+          width: 100%;
+          background: var(--bg-color);
+        }
+        .ma-sidebar {
+          width: 268px;
+          flex-shrink: 0;
+          background: var(--card-bg);
+          border-inline-end: 1px solid var(--card-border);
+          position: fixed;
+          top: 0;
+          bottom: 0;
+          inset-inline-start: 0;
+          z-index: 40;
+          overflow-y: auto;
+          overflow-x: hidden;
+          transition: width 0.2s ease, transform 0.22s ease;
+        }
+        .ma-sidebar.collapsed {
+          width: 74px;
+        }
+        .ma-main {
+          flex: 1;
+          min-width: 0;
+          margin-inline-start: 268px;
+          padding: 26px 28px 48px 28px;
+          max-width: calc(100% - 268px);
+          width: 100%;
+          box-sizing: border-box;
+          transition: margin-inline-start 0.2s ease, max-width 0.2s ease;
+        }
+        .ma-main.collapsed {
+          margin-inline-start: 74px;
+          max-width: calc(100% - 74px);
+        }
+        .ma-collapse-btn {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 34px;
+          height: 34px;
+          border-radius: 10px;
+          border: 1px solid var(--card-border);
+          background: var(--bg-color);
+          color: var(--text-muted);
+          cursor: pointer;
+          flex-shrink: 0;
+        }
+        .ma-collapse-btn:hover {
+          color: var(--text-main);
+          border-color: var(--accent-green);
+        }
+        .ma-nav-section-label {
+          font-size: 0.7rem;
+          font-weight: 800;
+          text-transform: uppercase;
+          letter-spacing: 1px;
+          color: var(--text-muted);
+          padding: 0 10px 8px 10px;
+        }
+        .ma-nav-btn {
+          width: 100%;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          padding: 10px 12px;
+          border-radius: 12px;
+          border: none;
+          background: transparent;
+          color: var(--text-muted);
+          font-family: var(--font-ui);
+          font-size: 0.9rem;
+          font-weight: 700;
+          cursor: pointer;
+          transition: background 0.16s ease, color 0.16s ease;
+          text-align: start;
+        }
+        .ma-nav-btn:hover {
+          background: rgba(16, 185, 129, 0.08);
+          color: var(--text-main);
+        }
+        .ma-nav-btn.active {
+          background: rgba(16, 185, 129, 0.14);
+          color: var(--accent-green);
+          font-weight: 800;
+        }
+        .ma-nav-badge {
+          background: rgba(16, 185, 129, 0.16);
+          color: var(--accent-green);
+          padding: 2px 8px;
+          border-radius: 999px;
+          font-size: 0.72rem;
+          font-weight: 800;
+          flex-shrink: 0;
+        }
+        .ma-tier-pill {
+          background: rgba(245, 158, 11, 0.14);
+          color: #d97706;
+          padding: 2px 7px;
+          border-radius: 999px;
+          font-size: 0.64rem;
+          font-weight: 900;
+          text-transform: uppercase;
+          letter-spacing: 0.4px;
+          flex-shrink: 0;
+        }
+        .ma-mobile-trigger, .ma-mobile-close {
+          display: none;
+          align-items: center;
+          justify-content: center;
+          width: 40px;
+          height: 40px;
+          border-radius: 12px;
+          border: 1px solid var(--card-border);
+          background: var(--card-bg);
+          color: var(--text-main);
+          cursor: pointer;
+        }
+        .ma-mobile-backdrop {
+          display: none;
+        }
+        .ma-kpi-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+          gap: 14px;
+          margin-bottom: 22px;
+        }
+        .ma-kpi-card {
+          background: var(--card-bg);
+          border: 1px solid var(--card-border);
+          border-radius: 16px;
+          padding: 16px 18px;
+        }
+        @media (max-width: 920px) {
+          .ma-sidebar {
+            position: fixed;
+            inset-block: 0;
+            inset-inline-start: 0;
+            transform: translateX(${isRtl ? '100%' : '-100%'});
+            transition: transform 0.22s ease;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+          }
+          .ma-collapse-btn { display: none; }
+          .ma-main.collapsed { margin-inline-start: 0; max-width: 100%; }
+          .ma-sidebar.open {
+            transform: translateX(0);
+          }
+          .ma-mobile-trigger, .ma-mobile-close {
+            display: inline-flex;
+          }
+          .ma-mobile-backdrop {
+            display: block;
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.55);
+            backdrop-filter: blur(2px);
+            z-index: 35;
+          }
+          .ma-main {
+            margin-inline-start: 0;
+            max-width: 100%;
+            padding: 18px 16px 40px 16px;
+          }
+        }
+      `}</style>
+
+      <div className="ma-shell">
+        {mobileNavOpen && <div className="ma-mobile-backdrop" onClick={() => setMobileNavOpen(false)} />}
+
+        <aside className={`ma-sidebar ${sidebarCollapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'open' : ''}`}>
+          {renderSidebarContent()}
+        </aside>
+
+        <main className={`ma-main ${sidebarCollapsed ? 'collapsed' : ''}`}>
+          {/* Top Command Header */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px', marginBottom: '22px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <button
+                type="button"
+                className="ma-mobile-trigger"
+                onClick={() => setMobileNavOpen(true)}
+                aria-label="Open menu"
+              >
+                <Menu size={20} />
+              </button>
+              <div>
+                <span style={{ color: 'var(--accent-green)', fontWeight: 800, fontSize: '0.74rem', letterSpacing: '1.2px', textTransform: 'uppercase', display: 'block' }}>
+                  {t('managementOverview')} {activeVenueName ? `• ${activeVenueName}` : ''}
+                </span>
+                <h1 className="heading-dashboard" style={{ margin: 0, fontSize: '1.65rem' }}>
+                  {activeSection === 'operations' && t('liveOperations')}
+                  {activeSection === 'live_map' && 'Live Floor Map'}
+                  {activeSection === 'metrics' && t('metricsTab')}
+                  {activeSection === 'ratings' && 'Staff & Valet Ratings'}
+                  {activeSection === 'map_editor' && 'Lot Blueprint Studio'}
+                  {activeSection === 'portfolio' && 'Enterprise Portfolio HQ'}
+                  {activeSection === 'settings' && t('settingsTab')}
+                </h1>
+              </div>
+            </div>
+
+            <button onClick={() => setDraftToEdit({ id: 'new' })} className="btn-green" style={{ width: 'auto', padding: '11px 24px' }}>
+              <Plus size={18} strokeWidth={2.5} />
+              <span>{t('addVehicleShort')}</span>
+            </button>
+          </div>
+
+          {/* ===================== SECTION 1: LIVE OPERATIONS (ALL TIERS) ===================== */}
+          {activeSection === 'operations' && (
+            <div className="animate-slide-up">
+              <div className="ma-kpi-grid">
+                <div className="ma-kpi-card">
+                  <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Active Vehicles</div>
+                  <div style={{ fontSize: '1.7rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>{parkedCars.length}</div>
+                </div>
+                <div className="ma-kpi-card">
+                  <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--danger-red)', textTransform: 'uppercase' }}>Requested / Ready</div>
+                  <div style={{ fontSize: '1.7rem', fontWeight: 900, color: requestedOrReadyCount > 0 ? 'var(--danger-red)' : 'var(--text-main)', marginTop: '4px' }}>
+                    {requestedOrReadyCount}
+                  </div>
+                </div>
+                <div className="ma-kpi-card">
+                  <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--accent-green)', textTransform: 'uppercase' }}>Available Spots</div>
+                  <div style={{ fontSize: '1.7rem', fontWeight: 900, color: 'var(--accent-green)', marginTop: '4px' }}>
+                    {freeSpotsCount} <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 700 }}>/ {totalMapSpots}</span>
+                  </div>
+                </div>
+                <div className="ma-kpi-card">
+                  <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--accent-blue)', textTransform: 'uppercase' }}>
+                    {canMultiShift ? t('onShiftNow') : 'Valet Stand'}
+                  </div>
+                  <div style={{ fontSize: '1.7rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>
+                    {canMultiShift ? onShiftStaff.length : '1 Active'}
+                  </div>
+                </div>
+              </div>
+
+              {canMultiShift && onShiftStaff.length > 0 && (
                 <div style={{ background: 'var(--card-bg)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '12px 16px', marginBottom: '16px', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
                   <span className="inline-icon-row" style={{ fontSize: '0.78rem', fontWeight: 900, color: 'var(--accent-green)', textTransform: 'uppercase', letterSpacing: '0.8px' }}>
                     <User size={14} strokeWidth={2.5} />
@@ -409,7 +1046,6 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                       {s.activeShift.phone && (
                         <span style={{ color: 'var(--text-muted)', fontSize: '0.76rem' }} dir="ltr">• {s.activeShift.phone}</span>
                       )}
-
                       <button
                         type="button"
                         onClick={() => handleClearStaffShift(s.staffUid, s.sessionId)}
@@ -428,506 +1064,1016 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                       >
                         <X size={13} strokeWidth={2.5} />
                       </button>
-
                     </span>
                   ))}
                 </div>
               )}
+
               <div style={{ overflowX: 'auto' }}>
-                <table className="luxury-table animate-slide-up">
-                  <thead><tr><th>{t('vehicle')}</th><th>{t('plateCol')}</th><th>{t('spot')}</th><th>{t('valetStaffCol')}</th><th>{t('valetStatus')}</th><th>{t('servicesCol')}</th><th>{t('timeParkedCol')}</th><th>{t('actionsCol')}</th></tr></thead>
-                <tbody>
-                  {parkedCars.map(tk => {
-                    const { time } = formatDateTime(tk.timestamps?.parkedAt);
-                    return (
-                      <tr
-                        key={tk.id}
-                        data-ticket-id={tk.id}
-                        style={
-                          focusedTicketId === tk.id
-                            ? { background: 'rgba(52, 211, 153, 0.18)', outline: '2px solid #34d399', outlineOffset: '-2px' }
-                            : undefined
-                        }
-                      >
-                        <td style={{ color: 'var(--text-main)', fontWeight: '700' }}>{tk.vehicle?.make || 'Waiting for details'} {tk.vehicle?.model || ''}</td>
-                        <td style={{ fontWeight: 600 }}>{tk.vehicle?.licensePlate || '-'}</td>
-                        <td style={{ fontWeight: '800' }}>{tk.parkingSpot || '-'}</td>
-                        <td>
-                          <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--text-main)' }}>
-                            {tk.parkedByName || staffDirectory[tk.parkedByUserId]?.name || staffDirectory[tk.parkedByUserId]?.email || '-'}
-                          </div>
-                          {tk.parkedByPhone && (
-                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }} dir="ltr">
-                              {tk.parkedByPhone}
+                <table className="luxury-table">
+                  <thead>
+                    <tr>
+                      <th>{t('vehicle')}</th>
+                      <th>{t('plateCol')}</th>
+                      <th>{t('spot')}</th>
+                      <th>{t('valetStaffCol')}</th>
+                      <th>{t('valetStatus')}</th>
+                      {canUseWashEv && <th>{t('servicesCol')}</th>}
+                      <th>{t('timeParkedCol')}</th>
+                      <th>{t('actionsCol')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {parkedCars.map((tk) => {
+                      const { time } = formatDateTime(tk.timestamps?.parkedAt);
+                      return (
+                        <tr
+                          key={tk.id}
+                          data-ticket-id={tk.id}
+                          style={
+                            focusedTicketId === tk.id
+                              ? { background: 'rgba(52, 211, 153, 0.18)', outline: '2px solid #34d399', outlineOffset: '-2px' }
+                              : undefined
+                          }
+                        >
+                          <td style={{ color: 'var(--text-main)', fontWeight: 700 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                              <span>{tk.vehicle?.make || 'Waiting for details'} {tk.vehicle?.model || ''}</span>
+                              {canVipDesk && tk.isVipMember && (
+                                <span
+                                  className="inline-icon-row"
+                                  style={{ background: 'rgba(245, 158, 11, 0.16)', color: '#d97706', padding: '2px 7px', borderRadius: '999px', fontSize: '0.68rem', fontWeight: 900 }}
+                                >
+                                  <Crown size={11} />
+                                  <span>VIP</span>
+                                </span>
+                              )}
+                              {canHostessSync && (tk.tableNumber || tk.billSyncStatus) && (
+                                <span
+                                  style={{ background: 'rgba(139, 92, 246, 0.14)', color: '#8b5cf6', padding: '2px 7px', borderRadius: '999px', fontSize: '0.68rem', fontWeight: 900 }}
+                                >
+                                  {tk.tableNumber ? `Table ${tk.tableNumber}` : 'Pre-Staged'}
+                                </span>
+                              )}
                             </div>
-                          )}
-                        </td>
-                        <td>
-                          {tk.status === 'draft' && <span className="status-badge status-draft">Draft</span>}
-                          {tk.status === 'parked' && <span className="status-badge status-parked">Parked</span>}
-                          {tk.status === 'requested' && <span className="status-badge status-requested">Requested</span>}
-                          {tk.status === 'incoming' && <span className="status-badge status-incoming">Transit</span>}
-                          {tk.status === 'ready' && <span className="status-badge status-ready">Ready</span>}
-                        </td>
-                        <td>
-                          {!tk.wantsWash && !tk.wantsEvCharge && <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>{t('notOrdered')}</span>}
-                          {tk.wantsWash && tk.washStatus === 'queued' && <span className="status-badge wash-queued">Queued</span>}
-                          {tk.wantsWash && tk.washStatus === 'washing' && <span className="status-badge wash-washing">Washing</span>}
-                          {tk.wantsWash && tk.washStatus === 'completed' && <span className="status-badge wash-completed">Completed</span>}
-                          {tk.wantsEvCharge && (
-                            <div style={{ marginTop: tk.wantsWash ? '6px' : 0 }}>
-                              <span className="status-badge" style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a', fontSize: '0.74rem', padding: '3px 8px' }}>
-                                {tk.evStatus === 'completed' ? (
-                                  <><BatteryCharging size={13} strokeWidth={2.4} /><span>EV Done</span></>
-                                ) : tk.evStatus === 'charging' ? (
-                                  <><Zap size={13} strokeWidth={2.4} /><span>Charging</span></>
-                                ) : (
-                                  <><Zap size={13} strokeWidth={2.4} /><span>EV Queued</span></>
-                                )}
-                              </span>
+                          </td>
+                          <td style={{ fontWeight: 600 }}>{tk.vehicle?.licensePlate || '-'}</td>
+                          <td style={{ fontWeight: 800 }}>{tk.parkingSpot || '-'}</td>
+                          <td>
+                            <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--text-main)' }}>
+                              {tk.parkedByName || staffDirectory[tk.parkedByUserId]?.name || staffDirectory[tk.parkedByUserId]?.email || '-'}
                             </div>
-                          )}
-                        </td>
-                        <td style={{ fontWeight: 500 }}>{tk.status === 'draft' ? '-' : time}</td>
-                        <td>
-                          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                            <button onClick={() => setDraftToEdit(tk)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>{t('editBtn')}</button>
-                            <button onClick={() => setQrModalTicket(tk.id)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>QR</button>
-                            {tk.damagePhotos && Object.keys(tk.damagePhotos).length > 0 && (
-                              <button
-                                onClick={() => setInspectTicket(tk)}
-                                className="btn-outline"
-                                title="View Arrival Inspection"
-                                style={{ padding: '6px 10px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)', display: 'inline-flex', alignItems: 'center' }}
-                              >
-                                <ShieldCheck size={15} strokeWidth={2.3} />
-                              </button>
+                            {tk.parkedByPhone && (
+                              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }} dir="ltr">
+                                {tk.parkedByPhone}
+                              </div>
                             )}
-                            <button onClick={() => handleAdminDelete(tk)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>{t('delBtn')}</button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {parkedCars.length === 0 && <tr><td colSpan="8" style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)' }}>{t('noCarsOnSite')}</td></tr>}
-                </tbody>
-              </table>
+                          </td>
+                          <td>
+                            {tk.status === 'draft' && <span className="status-badge status-draft">Draft</span>}
+                            {tk.status === 'parked' && <span className="status-badge status-parked">Parked</span>}
+                            {tk.status === 'requested' && <span className="status-badge status-requested">Requested</span>}
+                            {tk.status === 'incoming' && <span className="status-badge status-incoming">Transit</span>}
+                            {tk.status === 'ready' && <span className="status-badge status-ready">Ready</span>}
+                          </td>
+                          {canUseWashEv && (
+                            <td>
+                              {!tk.wantsWash && !tk.wantsEvCharge && <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>{t('notOrdered')}</span>}
+                              {tk.wantsWash && tk.washStatus === 'queued' && <span className="status-badge wash-queued">Queued</span>}
+                              {tk.wantsWash && tk.washStatus === 'washing' && <span className="status-badge wash-washing">Washing</span>}
+                              {tk.wantsWash && tk.washStatus === 'completed' && <span className="status-badge wash-completed">Completed</span>}
+                              {tk.wantsEvCharge && (
+                                <div style={{ marginTop: tk.wantsWash ? '6px' : 0 }}>
+                                  <span className="status-badge" style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a', fontSize: '0.74rem', padding: '3px 8px' }}>
+                                    {tk.evStatus === 'completed' ? (
+                                      <><BatteryCharging size={13} strokeWidth={2.4} /><span>EV Done</span></>
+                                    ) : tk.evStatus === 'charging' ? (
+                                      <><Zap size={13} strokeWidth={2.4} /><span>Charging</span></>
+                                    ) : (
+                                      <><Zap size={13} strokeWidth={2.4} /><span>EV Queued</span></>
+                                    )}
+                                  </span>
+                                </div>
+                              )}
+                            </td>
+                          )}
+                          <td style={{ fontWeight: 500 }}>{tk.status === 'draft' ? '-' : time}</td>
+                          <td>
+                            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                              <button onClick={() => setDraftToEdit(tk)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>{t('editBtn')}</button>
+                              {isRegisteredTicket(tk) ? (
+                                <button
+                                  onClick={() => setVerifyModalTicket(tk)}
+                                  className="btn-outline"
+                                  title="Registered Guest — Verify ID / Dead-Battery PIN Release"
+                                  style={{
+                                    padding: '6px 11px',
+                                    fontSize: '0.78rem',
+                                    boxShadow: 'none',
+                                    width: 'auto',
+                                    borderColor: '#f59e0b',
+                                    color: '#d97706',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px'
+                                  }}
+                                >
+                                  <Lock size={13} />
+                                  <span>Verify / PIN</span>
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={() => setQrModalTicket(tk.id)}
+                                  className="btn-outline"
+                                  style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}
+                                >
+                                  QR
+                                </button>
+                              )}
+                              {tk.damagePhotos && Object.keys(tk.damagePhotos).length > 0 && (
+                                <button
+                                  onClick={() => setInspectTicket(tk)}
+                                  className="btn-outline"
+                                  title="View Arrival Inspection"
+                                  style={{ padding: '6px 10px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)', display: 'inline-flex', alignItems: 'center' }}
+                                >
+                                  <ShieldCheck size={15} strokeWidth={2.3} />
+                                </button>
+                              )}
+                              <button onClick={() => handleAdminDelete(tk)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>{t('delBtn')}</button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {parkedCars.length === 0 && (
+                      <tr><td colSpan={canUseWashEv ? 8 : 7} style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)' }}>{t('noCarsOnSite')}</td></tr>
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
-            );
-          })()}
+          )}
 
-          {/* ===================== TAB 2: PIN-PROTECTED MANAGER PANEL ===================== */}
-          {activeTab === 'manager' && isManagerUnlocked && (
-            <div className="animate-slide-up">
-              <div className="segmented-tabs" style={{ maxWidth: '520px', marginBottom: '24px' }}>
-                <button
-                  type="button"
-                  onClick={() => setManagerSubTab('metrics')}
-                  className={`segmented-tab-btn ${managerSubTab === 'metrics' ? 'active' : ''}`}
-                >
-                  <BarChart3 size={16} strokeWidth={2.2} />
-                  <span>{t('metricsTab')}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setManagerSubTab('map')}
-                  className={`segmented-tab-btn ${managerSubTab === 'map' ? 'active' : ''}`}
-                >
-                  <span>{t('mapEditorTab')}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setManagerSubTab('settings')}
-                  className={`segmented-tab-btn ${managerSubTab === 'settings' ? 'active' : ''}`}
-                >
-                  <Settings size={16} strokeWidth={2.2} />
-                  <span>{t('settingsTab')}</span>
-                </button>
+          {/* ===================== SECTION 2: LIVE VISUAL PARKING MAP (BOUTIQUE+) ===================== */}
+          {activeSection === 'live_map' && (
+            !canLiveMap ? (
+              <PlanGateCard
+                currentPlanId={venuePlanId}
+                requiredPlanId="boutique"
+                featureTitle="Live Visual Parking Map"
+                featureDescription="See your exact hotel garage or restaurant lot layout in real time — driving lanes, VIP bays, EV chargers, and live car occupancy at a glance."
+                highlights={[
+                  'Custom spatial layout per property',
+                  'Color-coded Free, Parked, Requested & Ready bays',
+                  'Click any vehicle to inspect photos or QR pass',
+                  'Multi-floor & zone occupancy counters'
+                ]}
+              />
+            ) : (
+              <div className="animate-slide-up" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', background: 'var(--card-bg)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '12px 16px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', fontSize: '0.8rem', fontWeight: 700 }}>
+                    <span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#94a3b8' }} /> Free ({freeSpotsCount})</span>
+                    <span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#10b981' }} /> Parked</span>
+                    <span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#ef4444' }} /> Requested</span>
+                    <span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#f59e0b' }} /> Transit / Ready</span>
+                  </div>
+                  <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                    Click any bay to inspect or park a vehicle
+                  </span>
+                </div>
+
+                <CustomLotBlueprint
+                  mode="live"
+                  parkingMap={activeParkingMap}
+                  spotTicketMap={spotTicketMap}
+                  isDark={isDark}
+                  canUseMultiZone={canMultiEntrance}
+                  onSelectOccupiedSpot={(tk) => setSelectedMapTicket(tk)}
+                  onSelectEmptySpot={() => setDraftToEdit({ id: 'new' })}
+                />
               </div>
+            )
+          )}
 
-              {/* SUB-TAB 1: METRICS */}
-              {managerSubTab === 'metrics' && (() => {
-                const tipFeePct = Number(venueSettings.tipFeePercent ?? 5);
-                const washFeePct = Number(venueSettings.washFeePercent ?? 5);
-                const evFeePct = Number(venueSettings.evFeePercent ?? 5);
+          {/* ===================== SECTION 3: EXECUTIVE ANALYTICS & PAYOUTS (SIGNATURE+) ===================== */}
+          {activeSection === 'metrics' && isManagerUnlocked && (
+            !canAnalytics ? (
+              <PlanGateCard
+                currentPlanId={venuePlanId}
+                requiredPlanId="signature"
+                featureTitle="Executive Analytics, Speed & Tip Payouts"
+                featureDescription="Monitor daily retrieval speeds, net valet tip distributions, and car wash & EV charging revenue across every shift."
+                highlights={[
+                  'Daily net tip payout breakdown per valet',
+                  'Retrieval speed tracking & SLA flags',
+                  'Car Wash & EV Charging net revenue reports',
+                  '14-day arrival inspection archive'
+                ]}
+              />
+            ) : (() => {
+              const tipFeePct = Number(venueSettings.tipFeePercent ?? 5);
+              const washFeePct = Number(venueSettings.washFeePercent ?? 5);
+              const evFeePct = Number(venueSettings.evFeePercent ?? 5);
 
-                const filteredHistory = showAllMetricsDates
-                  ? history
-                  : history.filter((t) => {
-                    const refTs = t.timestamps?.retrievedAt || t.timestamps?.parkedAt;
+              const filteredHistory = showAllMetricsDates
+                ? history
+                : history.filter((tk) => {
+                    const refTs = tk.timestamps?.retrievedAt || tk.timestamps?.parkedAt;
                     return refTs ? getLocalDateKey(refTs) === selectedPayoutDate : false;
                   });
 
-                let grossTipsTotal = 0;
-                let grossWashTotal = 0;
-                let grossEvTotal = 0;
-                const valetBuckets = {};
+              let grossTipsTotal = 0;
+              let grossWashTotal = 0;
+              let grossEvTotal = 0;
+              const valetBuckets = {};
 
-                filteredHistory.forEach((tk) => {
-                  const valetUid = tk.retrievedByUserId || tk.parkedByUserId || 'team';
-                  const staffRec = staffDirectory[valetUid];
-                  const valetName = tk.retrievedByName || tk.parkedByName || staffRec?.name || staffRec?.email || 'Valet Team';
-                  const bucketKey = valetName.trim().toLowerCase();
+              filteredHistory.forEach((tk) => {
+                const valetUid = tk.retrievedByUserId || tk.parkedByUserId || 'team';
+                const staffRec = staffDirectory[valetUid];
+                const valetName = tk.retrievedByName || tk.parkedByName || staffRec?.name || staffRec?.email || 'Valet Team';
+                const bucketKey = valetName.trim().toLowerCase();
 
-                  if (!valetBuckets[bucketKey]) {
-                    valetBuckets[bucketKey] = { uid: bucketKey, name: valetName, cars: 0, grossTips: 0, netTips: 0 };
-                  }
-                  valetBuckets[bucketKey].cars += 1;
+                if (!valetBuckets[bucketKey]) {
+                  valetBuckets[bucketKey] = { uid: bucketKey, name: valetName, cars: 0, grossTips: 0, netTips: 0 };
+                }
+                valetBuckets[bucketKey].cars += 1;
 
-                  if (tk.tippedAmount) {
-                    const gross = Number(tk.tippedAmount) || 0;
-                    const net = +(gross * (1 - tipFeePct / 100)).toFixed(2);
-                    grossTipsTotal += gross;
-                    valetBuckets[bucketKey].grossTips += gross;
-                    valetBuckets[bucketKey].netTips = +(valetBuckets[bucketKey].netTips + net).toFixed(2);
-                  }
-                  if (tk.washPaid || tk.wantsWash) grossWashTotal += Number(tk.washTransaction?.amount ?? venueSettings.carWashPrice ?? 25);
-                  if (tk.evPaid || tk.wantsEvCharge) grossEvTotal += Number(tk.evTransaction?.amount ?? venueSettings.evChargingPrice ?? 20);
-                });
+                if (tk.tippedAmount) {
+                  const gross = Number(tk.tippedAmount) || 0;
+                  const net = +(gross * (1 - tipFeePct / 100)).toFixed(2);
+                  grossTipsTotal += gross;
+                  valetBuckets[bucketKey].grossTips += gross;
+                  valetBuckets[bucketKey].netTips = +(valetBuckets[bucketKey].netTips + net).toFixed(2);
+                }
+                if (tk.washPaid || tk.wantsWash) grossWashTotal += Number(tk.washTransaction?.amount ?? venueSettings.carWashPrice ?? 25);
+                if (tk.evPaid || tk.wantsEvCharge) grossEvTotal += Number(tk.evTransaction?.amount ?? venueSettings.evChargingPrice ?? 20);
+              });
 
-                const netTipsTotal = +(grossTipsTotal * (1 - tipFeePct / 100)).toFixed(2);
-                const netWashRev = +(grossWashTotal * (1 - washFeePct / 100)).toFixed(2);
-                const netEvRev = +(grossEvTotal * (1 - evFeePct / 100)).toFixed(2);
-                const valetRows = Object.values(valetBuckets).sort((a, b) => b.netTips - a.netTips);
+              const netTipsTotal = +(grossTipsTotal * (1 - tipFeePct / 100)).toFixed(2);
+              const netWashRev = +(grossWashTotal * (1 - washFeePct / 100)).toFixed(2);
+              const netEvRev = +(grossEvTotal * (1 - evFeePct / 100)).toFixed(2);
+              const valetRows = Object.values(valetBuckets).sort((a, b) => b.netTips - a.netTips);
 
-                return (
-                  <div className="animate-slide-up" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                    <div className="editor-card" style={{ marginBottom: 0 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '18px' }}>
-                        <div>
-                          <h3 className="inline-icon-row" style={{ margin: 0, fontWeight: 900, fontSize: '1.35rem' }}>
-                            <Banknote size={22} strokeWidth={2.2} color="var(--accent-green)" />
-                            <span>{t('dailyTipPayouts')}</span>
-                          </h3>
-                          <p style={{ margin: '4px 0 0 0', fontSize: '0.88rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                            Net tip amounts ready to distribute to your valets ({tipFeePct}% platform processing fee already deducted).
-                          </p>
-                        </div>
-                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                          <input
-                            type="date"
-                            className="vibrant-input"
-                            style={{ width: 'auto', marginBottom: 0, padding: '8px 12px' }}
-                            value={selectedPayoutDate}
-                            onChange={(e) => { setSelectedPayoutDate(e.target.value); setShowAllMetricsDates(false); }}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowAllMetricsDates((prev) => !prev)}
-                            className={showAllMetricsDates ? 'btn-green' : 'btn-outline'}
-                            style={{ width: 'auto', padding: '9px 14px', fontSize: '0.82rem', boxShadow: 'none' }}
-                          >
-                            {showAllMetricsDates ? t('showingAllTime') : t('viewAllDates')}
-                          </button>
-                        </div>
+              return (
+                <div className="animate-slide-up" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                  <div className="editor-card" style={{ marginBottom: 0 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '18px' }}>
+                      <div>
+                        <h3 className="inline-icon-row" style={{ margin: 0, fontWeight: 900, fontSize: '1.35rem' }}>
+                          <Banknote size={22} strokeWidth={2.2} color="var(--accent-green)" />
+                          <span>{t('dailyTipPayouts')}</span>
+                        </h3>
+                        <p style={{ margin: '4px 0 0 0', fontSize: '0.88rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+                          Net tip amounts ready to distribute to your valets ({tipFeePct}% platform processing fee already deducted).
+                        </p>
                       </div>
-
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px', marginBottom: '18px' }}>
-                        <div style={{ background: 'var(--bg-color)', border: '1.5px solid var(--accent-green)', borderRadius: '14px', padding: '14px' }}>
-                          <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--accent-green)', textTransform: 'uppercase' }}>{t('totalNetTipsToPay')}</div>
-                          <div style={{ fontSize: '1.55rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>${netTipsTotal.toFixed(2)}</div>
-                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Gross: ${grossTipsTotal.toFixed(2)}</div>
-                        </div>
-                        <div style={{ background: 'var(--bg-color)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '14px' }}>
-                          <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('carsDelivered')}</div>
-                          <div style={{ fontSize: '1.55rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>{filteredHistory.length}</div>
-                        </div>
-                        <div style={{ background: 'var(--bg-color)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '14px' }}>
-                          <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('venueNetWashEv')}</div>
-                          <div style={{ fontSize: '1.55rem', fontWeight: 900, color: 'var(--accent-blue)', marginTop: '4px' }}>${(netWashRev + netEvRev).toFixed(2)}</div>
-                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Wash ${netWashRev.toFixed(2)} • EV ${netEvRev.toFixed(2)}</div>
-                        </div>
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                        <input
+                          type="date"
+                          className="vibrant-input"
+                          style={{ width: 'auto', marginBottom: 0, padding: '8px 12px' }}
+                          value={selectedPayoutDate}
+                          onChange={(e) => { setSelectedPayoutDate(e.target.value); setShowAllMetricsDates(false); }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowAllMetricsDates((prev) => !prev)}
+                          className={showAllMetricsDates ? 'btn-green' : 'btn-outline'}
+                          style={{ width: 'auto', padding: '9px 14px', fontSize: '0.82rem', boxShadow: 'none' }}
+                        >
+                          {showAllMetricsDates ? t('showingAllTime') : t('viewAllDates')}
+                        </button>
                       </div>
-
-                      {valetRows.length > 0 && (
-                        <div style={{ overflowX: 'auto', border: '1px solid var(--card-border)', borderRadius: '12px' }}>
-                          <table className="luxury-table" style={{ boxShadow: 'none', borderRadius: 0 }}>
-                            <thead>
-                              <tr><th>{t('valetStaffCol')}</th><th>{t('carsHandledCol')}</th><th>{t('grossTipsCol')}</th><th>{t('netPayoutCol')}</th></tr>
-                            </thead>
-                            <tbody>
-                              {valetRows.map((v) => (
-                                <tr key={v.uid}>
-                                  <td style={{ fontWeight: 800 }}>{v.name}</td>
-                                  <td style={{ fontWeight: 600 }}>{v.cars}</td>
-                                  <td style={{ fontWeight: 600, color: 'var(--text-muted)' }}>${v.grossTips.toFixed(2)}</td>
-                                  <td style={{ fontWeight: 900, color: 'var(--accent-green)', fontSize: '1.02rem' }}>${v.netTips.toFixed(2)}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
                     </div>
 
-                    <div style={{ overflowX: 'auto' }}>
-                      <table className="luxury-table">
-                        <thead><tr><th>{t('vehicle')}</th><th>{t('plateCol')}</th><th>{t('valetStaffCol')}</th><th>{t('date')}</th><th>{t('servicesCol')}</th><th>{t('netTipCol')}</th><th>{t('retrievalTimeCol')}</th><th>{t('inspectionCol')}</th></tr></thead>
-                        <tbody>
-                          {filteredHistory.map((tk) => {
-                            const { date } = formatDateTime(tk.timestamps?.parkedAt);
-                            const retrievedAt = tk.timestamps?.retrievedAt || 0;
-                            const requestedAt = tk.timestamps?.requestedAt || 0;
-                            const ms = (retrievedAt > requestedAt && requestedAt > 0) ? retrievedAt - requestedAt : 0;
-                            const mins = Math.floor(ms / 60000);
-                            const secs = ((ms % 60000) / 1000).toFixed(0);
-                            const parkedName = tk.parkedByName || staffDirectory[tk.parkedByUserId]?.name || staffDirectory[tk.parkedByUserId]?.email || '-';
-                            const deliveredName = tk.retrievedByName || staffDirectory[tk.retrievedByUserId]?.name || '';
-                            const netTip = tk.tippedAmount ? +(Number(tk.tippedAmount) * (1 - tipFeePct / 100)).toFixed(2) : 0;
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px', marginBottom: '18px' }}>
+                      <div style={{ background: 'var(--bg-color)', border: '1.5px solid var(--accent-green)', borderRadius: '14px', padding: '14px' }}>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--accent-green)', textTransform: 'uppercase' }}>{t('totalNetTipsToPay')}</div>
+                        <div style={{ fontSize: '1.55rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>${netTipsTotal.toFixed(2)}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Gross: ${grossTipsTotal.toFixed(2)}</div>
+                      </div>
+                      <div style={{ background: 'var(--bg-color)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '14px' }}>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('carsDelivered')}</div>
+                        <div style={{ fontSize: '1.55rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>{filteredHistory.length}</div>
+                      </div>
+                      <div style={{ background: 'var(--bg-color)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '14px' }}>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('venueNetWashEv')}</div>
+                        <div style={{ fontSize: '1.55rem', fontWeight: 900, color: 'var(--accent-blue)', marginTop: '4px' }}>${(netWashRev + netEvRev).toFixed(2)}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Wash ${netWashRev.toFixed(2)} • EV ${netEvRev.toFixed(2)}</div>
+                      </div>
+                    </div>
 
-                            return (
-                              <tr key={tk.id}>
-                                <td style={{ color: 'var(--text-main)', fontWeight: '700' }}>{tk.vehicle?.make || 'Unknown'} {tk.vehicle?.model || ''}</td>
-                                <td style={{ fontWeight: 600 }}>{tk.vehicle?.licensePlate || ''}</td>
-                                <td style={{ fontWeight: 600, color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-                                  <div><strong style={{ color: 'var(--text-main)' }}>{parkedName}</strong></div>
-                                  {deliveredName && deliveredName !== parkedName && (
-                                    <div style={{ fontSize: '0.75rem' }}>{t('deliveredByLabel')}: {deliveredName}</div>
-                                  )}
-                                </td>
-                                <td style={{ fontWeight: 500 }}>{date}</td>
-                                <td style={{ fontWeight: 700, color: (tk.washPaid || tk.wantsWash || tk.evPaid || tk.wantsEvCharge) ? '#0ea5e9' : 'var(--text-muted)' }}>
-                                  {!(tk.washPaid || tk.wantsWash) && !(tk.evPaid || tk.wantsEvCharge) ? 'No' : (
-                                    <span className="inline-icon-row" style={{ gap: '6px' }}>
-                                      {(tk.washPaid || tk.wantsWash) && <><Droplets size={13} /><span>Wash</span></>}
-                                      {(tk.washPaid || tk.wantsWash) && (tk.evPaid || tk.wantsEvCharge) && <span>+</span>}
-                                      {(tk.evPaid || tk.wantsEvCharge) && <><Zap size={13} color="#f59e0b" /><span style={{ color: '#d97706' }}>EV</span></>}
-                                    </span>
-                                  )}
-                                </td>
-                                <td style={{ fontWeight: 800, color: 'var(--accent-green)' }}>
-                                  {tk.tippedAmount ? `$${netTip.toFixed(2)}` : '-'}
-                                </td>
-                                <td style={{ color: mins > 5 ? 'var(--danger-red)' : 'var(--accent-green)', fontWeight: '800' }}>{mins}m {secs}s</td>
-                                <td>
-                                  {tk.damagePhotos && Object.keys(tk.damagePhotos).length > 0 ? (() => {
-                                    const refTime = tk.timestamps?.retrievedAt || tk.timestamps?.parkedAt || Date.now();
-                                    const daysLeft = Math.max(1, Math.ceil((PHOTO_RETENTION_MS - (Date.now() - refTime)) / (24 * 60 * 60 * 1000)));
-                                    return (
-                                      <button
-                                        type="button"
-                                        onClick={() => setInspectTicket(tk)}
-                                        className="btn-outline"
-                                        style={{ padding: '5px 10px', fontSize: '0.76rem', boxShadow: 'none', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
-                                      >
-                                        <ShieldCheck size={14} strokeWidth={2.3} />
-                                        <span>{Object.keys(tk.damagePhotos).length}/4 ({daysLeft}d)</span>
-                                      </button>
-                                    );
-                                  })() : (
-                                    <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>-</span>
-                                  )}
-                                </td>
+                    {valetRows.length > 0 && (
+                      <div style={{ overflowX: 'auto', border: '1px solid var(--card-border)', borderRadius: '12px' }}>
+                        <table className="luxury-table" style={{ boxShadow: 'none', borderRadius: 0 }}>
+                          <thead>
+                            <tr>
+                              <th>{t('valetStaffCol')}</th>
+                              <th>{t('carsHandledCol')}</th>
+                              <th>{t('grossTipsCol')}</th>
+                              <th>{t('netPayoutCol')}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {valetRows.map((v) => (
+                              <tr key={v.uid}>
+                                <td style={{ fontWeight: 800 }}>{v.name}</td>
+                                <td style={{ fontWeight: 600 }}>{v.cars}</td>
+                                <td style={{ fontWeight: 600, color: 'var(--text-muted)' }}>${v.grossTips.toFixed(2)}</td>
+                                <td style={{ fontWeight: 900, color: 'var(--accent-green)', fontSize: '1.02rem' }}>${v.netTips.toFixed(2)}</td>
                               </tr>
-                            );
-                          })}
-                          {filteredHistory.length === 0 && (
-                            <tr><td colSpan="8" style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)' }}>{t('noCompletedRetrievals')}</td></tr>
-                          )}
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ overflowX: 'auto' }}>
+                    <table className="luxury-table">
+                      <thead>
+                        <tr>
+                          <th>{t('vehicle')}</th>
+                          <th>{t('plateCol')}</th>
+                          <th>{t('valetStaffCol')}</th>
+                          <th>{t('date')}</th>
+                          <th>{t('servicesCol')}</th>
+                          <th>{t('netTipCol')}</th>
+                          <th>Rating</th>
+                          <th>{t('retrievalTimeCol')}</th>
+                          <th>{t('inspectionCol')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredHistory.map((tk) => {
+                          const { date } = formatDateTime(tk.timestamps?.parkedAt);
+                          const retrievedAt = tk.timestamps?.retrievedAt || 0;
+                          const requestedAt = tk.timestamps?.requestedAt || 0;
+                          const ms = retrievedAt > requestedAt && requestedAt > 0 ? retrievedAt - requestedAt : 0;
+                          const mins = Math.floor(ms / 60000);
+                          const secs = ((ms % 60000) / 1000).toFixed(0);
+                          const parkedName = tk.parkedByName || staffDirectory[tk.parkedByUserId]?.name || staffDirectory[tk.parkedByUserId]?.email || '-';
+                          const deliveredName = tk.retrievedByName || staffDirectory[tk.retrievedByUserId]?.name || '';
+                          const netTip = tk.tippedAmount ? +(Number(tk.tippedAmount) * (1 - tipFeePct / 100)).toFixed(2) : 0;
+                          const slaMins = Number(venueSettings.slaTargetMinutes ?? 5);
+
+                          return (
+                            <tr key={tk.id}>
+                              <td style={{ color: 'var(--text-main)', fontWeight: 700 }}>{tk.vehicle?.make || 'Unknown'} {tk.vehicle?.model || ''}</td>
+                              <td style={{ fontWeight: 600 }}>{tk.vehicle?.licensePlate || ''}</td>
+                              <td style={{ fontWeight: 600, color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+                                <div><strong style={{ color: 'var(--text-main)' }}>{parkedName}</strong></div>
+                                {deliveredName && deliveredName !== parkedName && (
+                                  <div style={{ fontSize: '0.75rem' }}>{t('deliveredByLabel')}: {deliveredName}</div>
+                                )}
+                              </td>
+                              <td style={{ fontWeight: 500 }}>{date}</td>
+                              <td style={{ fontWeight: 700, color: tk.washPaid || tk.wantsWash || tk.evPaid || tk.wantsEvCharge ? '#0ea5e9' : 'var(--text-muted)' }}>
+                                {!(tk.washPaid || tk.wantsWash) && !(tk.evPaid || tk.wantsEvCharge) ? 'No' : (
+                                  <span className="inline-icon-row" style={{ gap: '6px' }}>
+                                    {(tk.washPaid || tk.wantsWash) && <><Droplets size={13} /><span>Wash</span></>}
+                                    {(tk.washPaid || tk.wantsWash) && (tk.evPaid || tk.wantsEvCharge) && <span>+</span>}
+                                    {(tk.evPaid || tk.wantsEvCharge) && <><Zap size={13} color="#f59e0b" /><span style={{ color: '#d97706' }}>EV</span></>}
+                                  </span>
+                                )}
+                              </td>
+                              <td style={{ fontWeight: 800, color: 'var(--accent-green)' }}>
+                                {tk.tippedAmount ? `$${netTip.toFixed(2)}` : '-'}
+                              </td>
+                              <td>
+                                {tk.valetRating ? (
+                                  <span className="inline-icon-row" style={{ color: '#f59e0b', fontWeight: 800, fontSize: '0.84rem' }}>
+                                    <Star size={14} fill="#f59e0b" color="#f59e0b" />
+                                    <span>{tk.valetRating.stars}.0</span>
+                                  </span>
+                                ) : (
+                                  <span style={{ color: 'var(--text-muted)' }}>-</span>
+                                )}
+                              </td>
+                              <td style={{ color: mins > slaMins ? 'var(--danger-red)' : 'var(--accent-green)', fontWeight: 800 }}>{mins}m {secs}s</td>
+                              <td>
+                                {tk.damagePhotos && Object.keys(tk.damagePhotos).length > 0 ? (() => {
+                                  const refTime = tk.timestamps?.retrievedAt || tk.timestamps?.parkedAt || Date.now();
+                                  const daysLeft = Math.max(1, Math.ceil((PHOTO_RETENTION_MS - (Date.now() - refTime)) / (24 * 60 * 60 * 1000)));
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() => setInspectTicket(tk)}
+                                      className="btn-outline"
+                                      style={{ padding: '5px 10px', fontSize: '0.76rem', boxShadow: 'none', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                                    >
+                                      <ShieldCheck size={14} strokeWidth={2.3} />
+                                      <span>{Object.keys(tk.damagePhotos).length}/4 ({daysLeft}d)</span>
+                                    </button>
+                                  );
+                                })() : (
+                                  <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>-</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {filteredHistory.length === 0 && (
+                          <tr><td colSpan="9" style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)' }}>{t('noCompletedRetrievals')}</td></tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })()
+          )}
+
+          {/* ===================== SECTION 4: STAFF & VALET RATINGS (BOUTIQUE+) ===================== */}
+          {activeSection === 'ratings' && isManagerUnlocked && (
+            !canStaffRatings ? (
+              <PlanGateCard
+                currentPlanId={venuePlanId}
+                requiredPlanId="boutique"
+                featureTitle="Guest Valet Ratings & Staff Leaderboard"
+                featureDescription="Measure hospitality service standards with 5-star guest scores, top compliment badges, and real-time valet performance rankings."
+                highlights={[
+                  'Property-wide hospitality score KPIs',
+                  'Individual valet leaderboard & 5-star rate',
+                  'Guest compliment tags & written notes feed',
+                  'Multi-shift attendant accountability'
+                ]}
+              />
+            ) : (
+              <div className="animate-slide-up" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                <div className="ma-kpi-grid" style={{ marginBottom: 0 }}>
+                  <div className="ma-kpi-card" style={{ borderColor: '#f59e0b' }}>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#d97706', textTransform: 'uppercase' }}>Property Average</div>
+                    <div className="inline-icon-row" style={{ fontSize: '1.75rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px', gap: '8px' }}>
+                      <Star size={24} fill="#f59e0b" color="#f59e0b" />
+                      <span>{ratingStats.totalRatings > 0 ? ratingStats.avgRating.toFixed(2) : '—'}</span>
+                    </div>
+                  </div>
+                  <div className="ma-kpi-card">
+                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total Guest Reviews</div>
+                    <div style={{ fontSize: '1.75rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>{ratingStats.totalRatings}</div>
+                  </div>
+                  <div className="ma-kpi-card">
+                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--accent-green)', textTransform: 'uppercase' }}>5-Star Excellence</div>
+                    <div style={{ fontSize: '1.75rem', fontWeight: 900, color: 'var(--accent-green)', marginTop: '4px' }}>{ratingStats.fiveStarPct}%</div>
+                  </div>
+                </div>
+
+                <div className="editor-card" style={{ marginBottom: 0 }}>
+                  <h3 className="inline-icon-row" style={{ margin: '0 0 16px 0', fontWeight: 900, fontSize: '1.25rem' }}>
+                    <Award size={20} color="#f59e0b" />
+                    <span>Valet Performance Leaderboard</span>
+                  </h3>
+                  {ratingStats.leaderboard.length === 0 ? (
+                    <p style={{ color: 'var(--text-muted)', margin: 0, padding: '20px 0', textAlign: 'center', fontWeight: 500 }}>
+                      No guest ratings recorded yet. Ratings appear automatically once guests score their delivery.
+                    </p>
+                  ) : (
+                    <div style={{ overflowX: 'auto' }}>
+                      <table className="luxury-table" style={{ boxShadow: 'none' }}>
+                        <thead>
+                          <tr>
+                            <th>Valet</th>
+                            <th>Avg Rating</th>
+                            <th>Reviews</th>
+                            <th>5-Star Rate</th>
+                            <th>Top Guest Compliments</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {ratingStats.leaderboard.map((v) => (
+                            <tr key={v.key}>
+                              <td style={{ fontWeight: 800 }}>{v.name}</td>
+                              <td>
+                                <span className="inline-icon-row" style={{ color: '#f59e0b', fontWeight: 900 }}>
+                                  <Star size={15} fill="#f59e0b" color="#f59e0b" />
+                                  <span>{v.avg.toFixed(2)}</span>
+                                </span>
+                              </td>
+                              <td style={{ fontWeight: 700 }}>{v.count}</td>
+                              <td style={{ fontWeight: 800, color: 'var(--accent-green)' }}>
+                                {Math.round((v.fiveStars / v.count) * 100)}%
+                              </td>
+                              <td>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                                  {v.topCompliments.length > 0 ? v.topCompliments.map(([tag, cnt]) => (
+                                    <span key={tag} style={{ background: 'rgba(16, 185, 129, 0.12)', color: 'var(--accent-green)', padding: '3px 9px', borderRadius: '999px', fontSize: '0.73rem', fontWeight: 800 }}>
+                                      {tag} ({cnt})
+                                    </span>
+                                  )) : <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>-</span>}
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
                         </tbody>
                       </table>
                     </div>
-                  </div>
-                );
-              })()}
+                  )}
+                </div>
 
-              {/* SUB-TAB 2: MAP EDITOR */}
-              {managerSubTab === 'map' && (
-                <div style={{ maxWidth: '1000px', margin: '0 auto' }}>
-                  <p style={{ color: 'var(--text-muted)', marginBottom: '28px', fontSize: '1rem', fontWeight: 500 }}>Changes made here will instantly update the interactive floor map for all valets. Tap a spot to rename it.</p>
-                  {editingMap.map((section, idx) => (
-                    <div key={idx} className="editor-card" style={{ animationDelay: `${idx * 0.1}s` }}>
-                      <div className="editor-zone-header">
-                        <input type="text" value={section.zone} onChange={(e) => { const newMap = [...editingMap]; newMap[idx].zone = e.target.value; setEditingMap(newMap); }} className="vibrant-input editor-zone-input" />
-                        <div className="editor-zone-actions">
-                          <button onClick={() => moveZone(idx, 'up')} disabled={idx === 0} className="btn-outline" style={{ padding: '8px 14px', display: 'inline-flex', alignItems: 'center' }} aria-label="Move Zone Up">
-                            <ArrowUp size={16} strokeWidth={2.4} />
-                          </button>
-                          <button onClick={() => moveZone(idx, 'down')} disabled={idx === editingMap.length - 1} className="btn-outline" style={{ padding: '8px 14px', display: 'inline-flex', alignItems: 'center' }} aria-label="Move Zone Down">
-                            <ArrowDown size={16} strokeWidth={2.4} />
-                          </button>
-                          <button onClick={() => removeZone(idx)} className="btn-action" style={{ padding: '8px 16px', width: 'auto', boxShadow: 'none' }}>Delete</button>
-                        </div>
-                      </div>
-                      <div className="parking-map" style={{ maxHeight: 'none', overflowY: 'visible', marginTop: '24px' }}>
-                        {section.spots.map((spot, sIdx) => (
-                          <div key={sIdx} style={{ position: 'relative' }}>
-                            <input value={spot} onChange={(e) => updateSpotName(idx, sIdx, e.target.value)} className="spot-edit-input" />
-                            <button onClick={() => removeSpot(idx, sIdx)} className="spot-delete-btn" title="Remove Spot">
-                              <X size={13} strokeWidth={3} />
-                            </button>
+                {ratingStats.recentReviews.length > 0 && (
+                  <div className="editor-card" style={{ marginBottom: 0 }}>
+                    <h3 className="inline-icon-row" style={{ margin: '0 0 16px 0', fontWeight: 900, fontSize: '1.2rem' }}>
+                      <MessageSquare size={19} color="var(--accent-blue)" />
+                      <span>Recent Guest Feedback</span>
+                    </h3>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '12px' }}>
+                      {ratingStats.recentReviews.map((tk) => {
+                        const { date, time } = formatDateTime(tk.valetRating?.ratedAt);
+                        return (
+                          <div key={tk.id} style={{ background: 'var(--bg-color)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '14px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                              <strong style={{ fontSize: '0.92rem' }}>{tk.valetRating?.valetName || tk.retrievedByName || tk.parkedByName || 'Valet Team'}</strong>
+                              <span className="inline-icon-row" style={{ color: '#f59e0b', fontWeight: 900, fontSize: '0.86rem' }}>
+                                <Star size={14} fill="#f59e0b" color="#f59e0b" />
+                                <span>{tk.valetRating?.stars}.0</span>
+                              </span>
+                            </div>
+                            <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, marginBottom: '8px' }}>
+                              {tk.vehicle?.make} {tk.vehicle?.model} ({tk.vehicle?.licensePlate}) • {date} {time}
+                            </div>
+                            {Array.isArray(tk.valetRating?.compliments) && tk.valetRating.compliments.length > 0 && (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', marginBottom: tk.valetRating?.comment ? '8px' : 0 }}>
+                                {tk.valetRating.compliments.map((c) => (
+                                  <span key={c} style={{ background: 'rgba(16, 185, 129, 0.12)', color: 'var(--accent-green)', padding: '2px 8px', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 800 }}>
+                                    {c}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            {tk.valetRating?.comment && (
+                              <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-main)', lineHeight: 1.45, fontWeight: 500 }}>
+                                &ldquo;{tk.valetRating.comment}&rdquo;
+                              </p>
+                            )}
                           </div>
-                        ))}
-                        <div className="spot-add-btn" onClick={() => addSpotToZone(idx)} title="Add New Spot">
-                          <Plus size={22} strokeWidth={2.4} />
-                        </div>
-                      </div>
+                        );
+                      })}
                     </div>
-                  ))}
-                  <div style={{ display: 'flex', gap: '24px', marginTop: '40px' }}>
-                    <button onClick={addZone} className="btn-outline" style={{ flex: 1, padding: '16px', fontSize: '1.05rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-                      <Plus size={18} strokeWidth={2.4} />
-                      <span>{t('addNewZone')}</span>
-                    </button>
-                    <button onClick={handleSaveMap} className="btn-green" style={{ flex: 2, padding: '16px', fontSize: '1.05rem' }}>{t('saveFloorPlan')}</button>
+                  </div>
+                )}
+              </div>
+            )
+          )}
+
+          {/* ===================== SECTION 5: CUSTOM LOT BLUEPRINT STUDIO (BOUTIQUE+) ===================== */}
+          {activeSection === 'map_editor' && isManagerUnlocked && (
+            !canMapEditor ? (
+              <PlanGateCard
+                currentPlanId={venuePlanId}
+                requiredPlanId="boutique"
+                featureTitle="Custom Lot Blueprint Studio"
+                featureDescription="Design a true-to-life map of your hotel garage or restaurant parking lot with driving lanes, entrances, exits, VIP bays, EV chargers, and wash stations."
+                highlights={[
+                  '1-click Restaurant, Underground & Resort templates',
+                  'Paint Standard, VIP, EV, Lane, Lobby & Pillar tiles',
+                  'Click any bay to rename its spot number',
+                  'Syncs live to every valet device instantly'
+                ]}
+              />
+            ) : (
+              <div className="animate-slide-up">
+                <p style={{ color: 'var(--text-muted)', marginTop: 0, marginBottom: '18px', fontSize: '0.94rem', fontWeight: 500 }}>
+                  Select a tool below and click the asphalt canvas to place bays or lanes. Click any tile to rename, rotate (R), duplicate, or drag it.
+                </p>
+                <CustomLotBlueprint
+                  mode="editor"
+                  parkingMap={activeParkingMap}
+                  spotTicketMap={spotTicketMap}
+                  isDark={isDark}
+                  canUseMultiZone={canMultiEntrance}
+                  onSaveMap={async (cleanPayload) => {
+                    await set(ref(db, `venues/${activeVenueId}/parkingMap`), cleanPayload);
+                  }}
+                />
+              </div>
+            )
+          )}
+
+          {/* ===================== SECTION 6: ENTERPRISE PORTFOLIO HQ (ENTERPRISE ONLY) ===================== */}
+          {activeSection === 'portfolio' && isManagerUnlocked && (
+            !canMultiProperty ? (
+              <PlanGateCard
+                currentPlanId={venuePlanId}
+                requiredPlanId="enterprise"
+                featureTitle="Enterprise Multi-Property Portfolio HQ"
+                featureDescription="Command multiple hotels, resorts, or restaurant venues from a single executive portal with group-wide SLA compliance and instant property switching."
+                highlights={[
+                  '1-click switcher across all properties in your group',
+                  'Group-wide live fleet, speed, ratings & revenue rollups',
+                  'Property-by-property SLA health & comparison table',
+                  'Bespoke concierge arrival protocols & SLA thresholds'
+                ]}
+              />
+            ) : (
+              <EnterprisePortfolioView
+                portfolioVenues={portfolioVenues}
+                activeVenueId={activeVenueId}
+                activeVenueName={activeVenueName}
+                activeVenueSettings={venueSettings}
+                portfolioId={portfolioId}
+                onSwitchVenue={(nextId) => {
+                  setActiveVenueId(nextId);
+                  setActiveSection('operations');
+                }}
+              />
+            )
+          )}
+
+          {/* ===================== SECTION 7: SETTINGS (PIN PROTECTED + 5-PLAN GATING) ===================== */}
+          {activeSection === 'settings' && isManagerUnlocked && (
+            <div style={{ maxWidth: '820px' }} className="animate-slide-up">
+              {/* Car Wash & EV Pipeline (Signature+) */}
+              <div className="editor-card" style={{ borderColor: canUseWashEv ? 'var(--accent-green)' : 'var(--card-border)', borderWidth: canUseWashEv ? '2px' : '1px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
+                  <h3 style={{ margin: 0, fontWeight: 800, fontSize: '1.45rem' }}>{t('serviceOptions')}</h3>
+                  <span style={{ background: planMeta.badgeBg, color: planMeta.badgeColor, padding: '6px 12px', borderRadius: '8px', fontWeight: 800, fontSize: '0.8rem', letterSpacing: '0.8px', textTransform: 'uppercase' }}>
+                    {planMeta.name} Plan
+                  </span>
+                </div>
+
+                <div className="settings-row" style={{ opacity: canUseWashEv ? 1 : 0.55 }}>
+                  <div>
+                    <p className="inline-icon-row" style={{ margin: '0 0 4px 0', fontWeight: 700 }}>
+                      <Droplets size={16} strokeWidth={2.3} color="var(--accent-blue)" />
+                      <span>{t('carWashAvailable')}</span>
+                    </p>
+                    <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+                      Turn off when the wash bay is closed or full. Rate: <strong>${venueSettings.carWashPrice ?? 25}</strong>
+                    </p>
+                    {!canUseWashEv && (
+                      <p style={{ margin: '8px 0 0 0', fontSize: '0.84rem', color: 'var(--danger-red)', fontWeight: 700 }}>
+                        Included on Signature ($249/mo), Elite, and Enterprise plans.
+                      </p>
+                    )}
+                  </div>
+                  <label className="toggle-switch">
+                    <input type="checkbox" checked={canUseWashEv ? Boolean(venueSettings.carWashEnabled) : false} onChange={handleToggleWash} disabled={!canUseWashEv} />
+                    <span className="toggle-slider"></span>
+                  </label>
+                </div>
+
+                <div className="settings-row" style={{ opacity: canUseWashEv ? 1 : 0.55 }}>
+                  <div>
+                    <p className="inline-icon-row" style={{ margin: '0 0 4px 0', fontWeight: 700 }}>
+                      <Zap size={16} strokeWidth={2.3} color="#f59e0b" />
+                      <span>{t('evChargingAvailable')}</span>
+                    </p>
+                    <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+                      Allow guests to order an EV battery top-up. Rate: <strong>${venueSettings.evChargingPrice ?? 20}</strong>
+                    </p>
+                    {!canUseWashEv && (
+                      <p style={{ margin: '8px 0 0 0', fontSize: '0.84rem', color: 'var(--danger-red)', fontWeight: 700 }}>
+                        Included on Signature ($249/mo), Elite, and Enterprise plans.
+                      </p>
+                    )}
+                  </div>
+                  <label className="toggle-switch">
+                    <input type="checkbox" checked={canUseWashEv ? Boolean(venueSettings.evChargingEnabled) : false} onChange={handleToggleEv} disabled={!canUseWashEv} />
+                    <span className="toggle-slider"></span>
+                  </label>
+                </div>
+
+                <div className="settings-row" style={{ borderBottom: 'none', paddingBottom: 0 }}>
+                  <div>
+                    <p className="inline-icon-row" style={{ margin: '0 0 4px 0', fontWeight: 700 }}>
+                      <Lock size={15} strokeWidth={2.3} color="var(--text-muted)" />
+                      <span>Service Pricing (Managed by {BRAND_CONFIG.appName} HQ)</span>
+                    </p>
+                    <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+                      Car Wash: <strong>${venueSettings.carWashPrice ?? 25}</strong> • EV Charging: <strong>${venueSettings.evChargingPrice ?? 20}</strong> — Contact {BRAND_CONFIG.appName} support to request a price change.
+                    </p>
                   </div>
                 </div>
-              )}
+              </div>
 
-              {/* SUB-TAB 3: SETTINGS */}
-              {managerSubTab === 'settings' && (
-                <div style={{ maxWidth: '800px', margin: '0 auto' }} className="animate-slide-up">
-                  <div className="editor-card" style={{ borderColor: venueSettings.tier === 1 ? 'var(--card-border)' : 'var(--warning-yellow)', borderWidth: venueSettings.tier === 2 ? '2px' : '1px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                      <h3 style={{ margin: 0, fontWeight: 800, fontSize: '1.5rem' }}>{t('serviceOptions')}</h3>
-                      <span style={{ background: venueSettings.tier === 1 ? '#cbd5e1' : 'var(--warning-yellow)', color: venueSettings.tier === 1 ? '#475569' : '#fff', padding: '6px 12px', borderRadius: '8px', fontWeight: 800, fontSize: '0.8rem', letterSpacing: '1px', textTransform: 'uppercase' }}>
-                        {venueSettings.tier === 1 ? t('standardTier') : t('premiumTier')}
-                      </span>
-                    </div>
+              {/* 6-DIGIT MANAGER SECURITY PIN */}
+              <div className="editor-card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '8px' }}>
+                  <h3 className="inline-icon-row" style={{ margin: 0, fontWeight: 800, fontSize: '1.4rem' }}>
+                    <KeyRound size={20} strokeWidth={2.3} color="var(--accent-green)" />
+                    <span>{t('managerPinSection')}</span>
+                  </h3>
+                  {isDefaultPin && (
+                    <span style={{ background: '#fef3c7', color: '#b45309', padding: '4px 10px', borderRadius: '8px', fontWeight: 800, fontSize: '0.74rem' }}>
+                      Default PIN Active (123456)
+                    </span>
+                  )}
+                </div>
+                <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginTop: 0, marginBottom: '16px', fontWeight: 500 }}>
+                  Locks the Manager Suite (Metrics, Valet Ratings, Lot Blueprint, Portfolio HQ, Settings) and active ticket deletion.
+                </p>
 
-                    <div className="settings-row" style={{ opacity: venueSettings.tier === 1 ? 0.5 : 1 }}>
-                      <div>
-                        <p className="inline-icon-row" style={{ margin: '0 0 4px 0', fontWeight: 700 }}>
-                          <Droplets size={16} strokeWidth={2.3} color="var(--accent-blue)" />
-                          <span>{t('carWashAvailable')}</span>
-                        </p>
-                        <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                          Turn off when the wash bay is closed or full. Rate: <strong>${venueSettings.carWashPrice ?? 25}</strong>
-                        </p>
-                        {venueSettings.tier === 1 && <p style={{ margin: '8px 0 0 0', fontSize: '0.85rem', color: 'var(--danger-red)', fontWeight: 700 }}>Please contact software provider to unlock.</p>}
-                      </div>
-                      <label className="toggle-switch">
-                        <input type="checkbox" checked={venueSettings.tier === 1 ? false : Boolean(venueSettings.carWashEnabled)} onChange={handleToggleWash} disabled={venueSettings.tier === 1} />
-                        <span className="toggle-slider"></span>
-                      </label>
-                    </div>
-
-                    <div className="settings-row" style={{ opacity: venueSettings.tier === 1 ? 0.5 : 1 }}>
-                      <div>
-                        <p className="inline-icon-row" style={{ margin: '0 0 4px 0', fontWeight: 700 }}>
-                          <Zap size={16} strokeWidth={2.3} color="#f59e0b" />
-                          <span>{t('evChargingAvailable')}</span>
-                        </p>
-                        <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                          Allow guests to order an EV battery top-up. Rate: <strong>${venueSettings.evChargingPrice ?? 20}</strong>
-                        </p>
-                        {venueSettings.tier === 1 && <p style={{ margin: '8px 0 0 0', fontSize: '0.85rem', color: 'var(--danger-red)', fontWeight: 700 }}>Please contact software provider to unlock.</p>}
-                      </div>
-                      <label className="toggle-switch">
-                        <input type="checkbox" checked={venueSettings.tier === 1 ? false : Boolean(venueSettings.evChargingEnabled)} onChange={handleToggleEv} disabled={venueSettings.tier === 1} />
-                        <span className="toggle-slider"></span>
-                      </label>
-                    </div>
-
-                    <div className="settings-row" style={{ borderBottom: 'none', paddingBottom: 0 }}>
-                      <div>
-                        <p className="inline-icon-row" style={{ margin: '0 0 4px 0', fontWeight: 700 }}>
-                          <Lock size={15} strokeWidth={2.3} color="var(--text-muted)" />
-                          <span>Service Pricing (Managed by {BRAND_CONFIG.appName} HQ)</span>
-                        </p>
-                        <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                          Car Wash: <strong>${venueSettings.carWashPrice ?? 25}</strong> • EV Charging: <strong>${venueSettings.evChargingPrice ?? 20}</strong> — Contact {BRAND_CONFIG.appName} support to request a price change.
-                        </p>
-                      </div>
-                    </div>
+                {pinUpdateMsg.text && (
+                  <div
+                    style={{
+                      padding: '10px 14px',
+                      borderRadius: '10px',
+                      marginBottom: '14px',
+                      fontSize: '0.86rem',
+                      fontWeight: 700,
+                      background: pinUpdateMsg.type === 'success' ? '#ecfdf5' : '#fef2f2',
+                      color: pinUpdateMsg.type === 'success' ? 'var(--accent-green)' : 'var(--danger-red)',
+                      border: `1px solid ${pinUpdateMsg.type === 'success' ? '#a7f3d0' : '#fecaca'}`
+                    }}
+                  >
+                    {pinUpdateMsg.text}
                   </div>
+                )}
 
-                  {/* 6-DIGIT MANAGER SECURITY PIN */}
-                  <div className="editor-card">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '8px' }}>
-                      <h3 className="inline-icon-row" style={{ margin: 0, fontWeight: 800, fontSize: '1.45rem' }}>
-                        <KeyRound size={20} strokeWidth={2.3} color="var(--accent-green)" />
-                        <span>{t('managerPinSection')}</span>
-                      </h3>
-                      {isDefaultPin && (
-                        <span style={{ background: '#fef3c7', color: '#b45309', padding: '4px 10px', borderRadius: '8px', fontWeight: 800, fontSize: '0.74rem' }}>
-                          Default PIN Active (123456)
-                        </span>
-                      )}
-                    </div>
-                    <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginTop: 0, marginBottom: '16px', fontWeight: 500 }}>
-                      Locks the Manager Panel (Metrics, Map Editor, Settings) and active ticket deletion. Stored privately and hidden from valet runners.
+                <form onSubmit={handleUpdateManagerPin} style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }} autoComplete="off">
+                  <input
+                    type="text"
+                    name="sky_pin_curr"
+                    inputMode="numeric"
+                    maxLength={6}
+                    required
+                    spellCheck={false}
+                    autoCorrect="off"
+                    autoComplete="off"
+                    placeholder={t('currentPinPlaceholder')}
+                    className="vibrant-input pin-mask-input"
+                    style={{ flex: 1, minWidth: '170px', marginBottom: 0, letterSpacing: '3px', fontWeight: 800 }}
+                    value={currentPinForm}
+                    onChange={(e) => setCurrentPinForm(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  />
+                  <input
+                    type="text"
+                    name="sky_pin_new"
+                    inputMode="numeric"
+                    maxLength={6}
+                    required
+                    spellCheck={false}
+                    autoCorrect="off"
+                    autoComplete="off"
+                    placeholder={t('newPinPlaceholder')}
+                    className="vibrant-input pin-mask-input"
+                    style={{ flex: 1, minWidth: '170px', marginBottom: 0, letterSpacing: '3px', fontWeight: 800 }}
+                    value={newPinForm}
+                    onChange={(e) => setNewPinForm(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  />
+                  <button type="submit" className="btn-green" style={{ width: 'auto', padding: '12px 22px', whiteSpace: 'nowrap' }}>
+                    {t('updatePinBtn')}
+                  </button>
+                </form>
+              </div>
+
+              {/* Return Locations / Multi-Entrance Routing (Elite+ for 2+ entrances) */}
+              <div className="editor-card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
+                  <h3 style={{ margin: 0, fontWeight: 800, fontSize: '1.4rem' }}>{t('returnLocationsTitle')}</h3>
+                  <span style={{ fontSize: '0.74rem', fontWeight: 800, color: canMultiEntrance ? 'var(--accent-green)' : '#d97706' }}>
+                    {canMultiEntrance ? 'Multi-Entrance Routing Active' : 'Single Entrance (Elite unlocks unlimited)'}
+                  </span>
+                </div>
+                <p style={{ fontSize: '0.94rem', color: 'var(--text-muted)', marginBottom: '16px', fontWeight: 500 }}>
+                  Physical entrances where guests can request their car to be delivered.
+                </p>
+
+                {currentLocations.map((loc, i) => (
+                  <div key={i} className="settings-row" style={{ padding: '12px 0' }}>
+                    <span style={{ fontWeight: 600 }}>{loc}</span>
+                    {currentLocations.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveLocation(i)}
+                        style={{ background: 'transparent', border: 'none', color: 'var(--danger-red)', cursor: 'pointer', fontWeight: 'bold' }}
+                      >
+                        {t('remove')}
+                      </button>
+                    )}
+                  </div>
+                ))}
+
+                <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
+                  <input
+                    type="text"
+                    className="vibrant-input"
+                    placeholder={atSingleEntranceLimit ? 'Upgrade to Elite for multiple entrances' : 'e.g. Tower B Lobby / VIP Entrance'}
+                    disabled={atSingleEntranceLimit}
+                    value={newLocationInput}
+                    onChange={(e) => setNewLocationInput(e.target.value)}
+                    style={{ marginBottom: 0, opacity: atSingleEntranceLimit ? 0.6 : 1 }}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddLocation}
+                    disabled={atSingleEntranceLimit}
+                    className="btn-green"
+                    style={{ width: '120px' }}
+                  >
+                    {t('addBtn')}
+                  </button>
+                </div>
+              </div>
+
+              {/* Elite & Enterprise Custom Property Branding */}
+              <div className="editor-card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
+                  <h3 className="inline-icon-row" style={{ margin: 0, fontWeight: 800, fontSize: '1.3rem' }}>
+                    <Palette size={19} color={canCustomBranding ? 'var(--accent-green)' : 'var(--text-muted)'} />
+                    <span>Custom Property Branding</span>
+                  </h3>
+                  <span className={canCustomBranding ? 'ma-nav-badge' : 'ma-tier-pill'}>
+                    {canCustomBranding ? `Active on ${planMeta.name}` : 'Elite ($449/mo)'}
+                  </span>
+                </div>
+
+                {!canCustomBranding ? (
+                  <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)', lineHeight: 1.5, fontWeight: 500 }}>
+                    Display your hotel logo, bespoke accent color, and custom welcome tagline across every guest QR pass. Upgrade to Elite to unlock.
+                  </p>
+                ) : (
+                  <form onSubmit={handleSaveBranding} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                    <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+                      Customize how your property appears on every guest&apos;s digital valet pass.
                     </p>
 
-                    {pinUpdateMsg.text && (
-                      <div
-                        style={{
-                          padding: '10px 14px',
-                          borderRadius: '10px',
-                          marginBottom: '14px',
-                          fontSize: '0.86rem',
-                          fontWeight: 700,
-                          background: pinUpdateMsg.type === 'success' ? '#ecfdf5' : '#fef2f2',
-                          color: pinUpdateMsg.type === 'success' ? 'var(--accent-green)' : 'var(--danger-red)',
-                          border: `1px solid ${pinUpdateMsg.type === 'success' ? '#a7f3d0' : '#fecaca'}`
-                        }}
-                      >
-                        {pinUpdateMsg.text}
+                    {brandingSavedMsg && (
+                      <div style={{ padding: '10px 12px', borderRadius: '10px', background: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0', fontSize: '0.84rem', fontWeight: 700 }}>
+                        {brandingSavedMsg}
                       </div>
                     )}
 
-                    <form onSubmit={handleUpdateManagerPin} style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }} autoComplete="off">
-                      <input
-                        type="text"
-                        name="sky_pin_curr"
-                        inputMode="numeric"
-                        maxLength={6}
-                        required
-                        spellCheck={false}
-                        autoCorrect="off"
-                        autoComplete="off"
-                        placeholder={t('currentPinPlaceholder')}
-                        className="vibrant-input pin-mask-input"
-                        style={{ flex: 1, minWidth: '170px', marginBottom: 0, letterSpacing: '3px', fontWeight: 800 }}
-                        value={currentPinForm}
-                        onChange={(e) => setCurrentPinForm(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      />
-                      <input
-                        type="text"
-                        name="sky_pin_new"
-                        inputMode="numeric"
-                        maxLength={6}
-                        required
-                        spellCheck={false}
-                        autoCorrect="off"
-                        autoComplete="off"
-                        placeholder={t('newPinPlaceholder')}
-                        className="vibrant-input pin-mask-input"
-                        style={{ flex: 1, minWidth: '170px', marginBottom: 0, letterSpacing: '3px', fontWeight: 800 }}
-                        value={newPinForm}
-                        onChange={(e) => setNewPinForm(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      />
-                      <button type="submit" className="btn-green" style={{ width: 'auto', padding: '12px 22px', whiteSpace: 'nowrap' }}>
-                        {t('updatePinBtn')}
-                      </button>
-                    </form>
-                  </div>
-
-                  <div className="editor-card">
-                    <h3 style={{ marginTop: 0, fontWeight: 800, fontSize: '1.5rem' }}>{t('returnLocationsTitle')}</h3>
-                    <p style={{ fontSize: '0.95rem', color: 'var(--text-muted)', marginBottom: '16px', fontWeight: 500 }}>These are the physical places a guest can request their car be brought to.</p>
-
-                    {(venueSettings.returnLocations || []).map((loc, i) => (
-                      <div key={i} className="settings-row" style={{ padding: '12px 0' }}>
-                        <span style={{ fontWeight: 600 }}>{loc}</span>
-                        <button onClick={() => handleRemoveLocation(i)} style={{ background: 'transparent', border: 'none', color: 'var(--danger-red)', cursor: 'pointer', fontWeight: 'bold' }}>{t('remove')}</button>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, marginBottom: '6px', color: 'var(--text-muted)' }}>
+                        Pass Header Accent Color
+                      </label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        {['#10b981', '#0f172a', '#b45309', '#1d4ed8', '#881337'].map((swatch) => (
+                          <button
+                            key={swatch}
+                            type="button"
+                            onClick={() => setBrandAccent(swatch)}
+                            aria-label={`Select color ${swatch}`}
+                            style={{
+                              width: '32px',
+                              height: '32px',
+                              borderRadius: '999px',
+                              background: swatch,
+                              border: brandAccent === swatch ? '3px solid var(--text-main)' : '2px solid var(--card-border)',
+                              cursor: 'pointer'
+                            }}
+                          />
+                        ))}
+                        <input
+                          type="color"
+                          value={brandAccent}
+                          onChange={(e) => setBrandAccent(e.target.value)}
+                          style={{ width: '40px', height: '34px', border: 'none', background: 'transparent', cursor: 'pointer' }}
+                        />
+                        <span style={{ fontSize: '0.82rem', fontFamily: 'monospace', fontWeight: 700, color: 'var(--text-muted)' }}>{brandAccent}</span>
                       </div>
-                    ))}
-
-                    <div style={{ display: 'flex', gap: '12px', marginTop: '24px' }}>
-                      <input type="text" className="vibrant-input" placeholder="e.g. Back Entrance" value={newLocationInput} onChange={e => setNewLocationInput(e.target.value)} style={{ marginBottom: 0 }} />
-                      <button onClick={handleAddLocation} className="btn-green" style={{ width: '120px' }}>{t('addBtn')}</button>
                     </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, marginBottom: '6px', color: 'var(--text-muted)' }}>
+                        Property Logo URL (PNG / WebP / SVG)
+                      </label>
+                      <input
+                        type="url"
+                        className="vibrant-input"
+                        style={{ marginBottom: 0 }}
+                        placeholder="https://yourhotel.com/logo-white.png"
+                        value={brandLogoUrl}
+                        onChange={(e) => setBrandLogoUrl(e.target.value)}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, marginBottom: '6px', color: 'var(--text-muted)' }}>
+                        Guest Pass Tagline
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={60}
+                        className="vibrant-input"
+                        style={{ marginBottom: 0 }}
+                        placeholder="e.g. Concierge Valet & Arrival Service"
+                        value={brandTagline}
+                        onChange={(e) => setBrandTagline(e.target.value)}
+                      />
+                    </div>
+
+                    <button type="submit" className="btn-green" style={{ width: 'auto', alignSelf: 'flex-start', padding: '11px 22px' }}>
+                      Save Property Branding
+                    </button>
+                  </form>
+                )}
+              </div>
+
+              {canMultiProperty && (
+                <div className="editor-card" style={{ borderColor: '#8b5cf6', borderWidth: '1.5px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '8px' }}>
+                    <h3 className="inline-icon-row" style={{ margin: 0, fontWeight: 800, fontSize: '1.3rem' }}>
+                      <Building2 size={19} color="#8b5cf6" />
+                      <span>Enterprise Portfolio &amp; Dedicated SLA</span>
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectSection('portfolio')}
+                      className="btn-outline"
+                      style={{ width: 'auto', padding: '6px 14px', fontSize: '0.78rem', boxShadow: 'none', borderColor: '#8b5cf6', color: '#8b5cf6' }}
+                    >
+                      Open Portfolio HQ →
+                    </button>
                   </div>
+                  <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)', lineHeight: 1.5, fontWeight: 500 }}>
+                    Group-wide reporting, multi-property switching, bespoke concierge workflows, and custom retrieval SLA tracking are active.
+                  </p>
                 </div>
               )}
             </div>
           )}
-        </div>
+        </main>
       </div>
 
-      {/* 6-DIGIT MANAGER PIN GATE FOR MANAGER PANEL */}
+      {/* LIVE MAP SPOT DETAIL QUICK MODAL */}
+      {selectedMapTicket && (
+        <div className="modal-overlay" onClick={() => setSelectedMapTicket(null)}>
+          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '420px', textAlign: isRtl ? 'right' : 'left', padding: '22px' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <span style={{ fontSize: '0.78rem', fontWeight: 900, color: 'var(--accent-green)', textTransform: 'uppercase', letterSpacing: '1px' }}>
+                Spot {selectedMapTicket.parkingSpot} • {selectedMapTicket.status}
+              </span>
+              <button type="button" onClick={() => setSelectedMapTicket(null)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                <X size={18} />
+              </button>
+            </div>
+            <h3 style={{ margin: '0 0 4px 0', fontWeight: 900 }}>
+              {selectedMapTicket.vehicle?.make} {selectedMapTicket.vehicle?.model}
+            </h3>
+            <p style={{ margin: '0 0 14px 0', color: 'var(--text-muted)', fontWeight: 600 }}>
+              {selectedMapTicket.vehicle?.licensePlate} • {selectedMapTicket.vehicle?.color}
+            </p>
+            {selectedMapTicket.damagePhotos?.front && (
+              <img
+                src={selectedMapTicket.damagePhotos.front}
+                alt="Arrival front"
+                style={{ width: '100%', height: '150px', objectFit: 'cover', borderRadius: '12px', marginBottom: '14px', display: 'block' }}
+              />
+            )}
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn-green"
+                style={{ flex: 1 }}
+                onClick={() => { setDraftToEdit(selectedMapTicket); setSelectedMapTicket(null); }}
+              >
+                {t('editBtn')}
+              </button>
+              {isRegisteredTicket(selectedMapTicket) ? (
+                <button
+                  type="button"
+                  className="btn-outline"
+                  style={{
+                    flex: 1,
+                    borderColor: '#f59e0b',
+                    color: '#d97706',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '4px'
+                  }}
+                  onClick={() => {
+                    setVerifyModalTicket(selectedMapTicket);
+                    setSelectedMapTicket(null);
+                  }}
+                >
+                  <Lock size={13} />
+                  <span>Verify / PIN</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-outline"
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    setQrModalTicket(selectedMapTicket.id);
+                    setSelectedMapTicket(null);
+                  }}
+                >
+                  QR
+                </button>
+              )}
+              {selectedMapTicket.damagePhotos && Object.keys(selectedMapTicket.damagePhotos).length > 0 && (
+                <button
+                  type="button"
+                  className="btn-outline"
+                  style={{ flex: 1, borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)' }}
+                  onClick={() => { setInspectTicket(selectedMapTicket); setSelectedMapTicket(null); }}
+                >
+                  Photos
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 6-DIGIT MANAGER PIN GATE FOR MANAGER SUITE */}
       {showManagerPinModal && (
         <div className="modal-overlay" onClick={() => setShowManagerPinModal(false)}>
           <div className="vibrant-card animate-scale-in" style={{ maxWidth: '410px', textAlign: 'left', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
@@ -1034,12 +2180,12 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
 
       {draftToEdit && (
         <LogArrivalModal
-        valetName={userProfile?.name || userProfile?.email || auth.currentUser?.email || 'Manager'}
+          valetName={userProfile?.name || userProfile?.email || auth.currentUser?.email || 'Manager'}
           valetPhone={userProfile?.phone || ''}
-          occupiedKeyHooks={parkedCars.map(t => t.keyHook).filter(Boolean).map(String)}
+          occupiedKeyHooks={parkedCars.map((tk) => tk.keyHook).filter(Boolean).map(String)}
           onClose={() => setDraftToEdit(null)}
-          venueId={venueId}
-          parkingMap={parkingMap}
+          venueId={activeVenueId}
+          parkingMap={activeParkingMap}
           occupiedSpots={occupiedSpots}
           knownPlates={knownPlates}
           editingTicket={draftToEdit.id === 'new' ? null : draftToEdit}
@@ -1047,8 +2193,8 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
             draftToEdit.id !== 'new' &&
             Boolean(
               draftToEdit.customerId ||
-              (draftToEdit.vehicle?.licensePlate &&
-                registeredPlates.includes(draftToEdit.vehicle.licensePlate.trim().toUpperCase()))
+                (draftToEdit.vehicle?.licensePlate &&
+                  registeredPlates.includes(draftToEdit.vehicle.licensePlate.trim().toUpperCase()))
             )
           }
         />
@@ -1056,7 +2202,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
 
       {inspectTicket && (
         <div className="modal-overlay" onClick={() => setInspectTicket(null)}>
-          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '520px', textAlign: 'left', padding: '22px' }} onClick={e => e.stopPropagation()}>
+          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '520px', textAlign: 'left', padding: '22px' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
               <div>
                 <span className="inline-icon-row" style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--accent-green)', textTransform: 'uppercase' }}>
@@ -1150,7 +2296,27 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
           </div>
         </div>
       )}
-      <CustomConfirmWidget isOpen={confirmConfig.isOpen} title={confirmConfig.title} message={confirmConfig.message} onConfirm={confirmConfig.onConfirm} onCancel={confirmConfig.onCancel} isDanger={confirmConfig.isDanger} />
+
+      {verifyModalTicket && (
+        <GuestVerifyModal
+          ticket={verifyModalTicket}
+          guestUser={getGuestUserForTicket(verifyModalTicket)}
+          managerPin={managerPin}
+          venueSettings={venueSettings}
+          staffName={userProfile?.name || userProfile?.email || 'Manager'}
+          currentDomain={currentDomain}
+          onClose={() => setVerifyModalTicket(null)}
+        />
+      )}
+
+      <CustomConfirmWidget
+        isOpen={confirmConfig.isOpen}
+        title={confirmConfig.title}
+        message={confirmConfig.message}
+        onConfirm={confirmConfig.onConfirm}
+        onCancel={confirmConfig.onCancel}
+        isDanger={confirmConfig.isDanger}
+      />
     </div>
   );
 }

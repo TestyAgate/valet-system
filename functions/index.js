@@ -3,9 +3,14 @@ const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 
 const resendApiKey = defineSecret("RESEND_API_KEY");
-const LEAD_ALERT_EMAIL = "tarek11225@hotmail.com";
-// Upgrade to "Tapbring Leads <alerts@tapbring.com>" once tapbring.com is verified in Resend
-const LEAD_FROM_EMAIL = "Tapbring Leads <onboarding@resend.dev>";
+const LEAD_ALERT_EMAILS = [
+  "tarek11225@hotmail.com",
+  // Add more recipients here after verifying tapbring.com in Resend:
+  // "partner@example.com",
+  // "sales@tapbring.com"
+];
+
+const LEAD_FROM_EMAIL = "Tapbring <alerts@tapbring.com>";
 
 admin.initializeApp();
 const db = admin.database();
@@ -400,43 +405,139 @@ async function sendLeadAlertEmail(app) {
   }
 
   const venueName = escapeHtml(app.venueName || "New Property");
-  const venueType = escapeHtml(app.venueType || "-");
+  const venueType = escapeHtml(app.venueType || "Hospitality Property");
   const contactName = escapeHtml(app.contactName || "-");
   const email = escapeHtml(app.email || "-");
   const phone = escapeHtml(app.phone || "-");
   const cityCountry = escapeHtml(app.cityCountry || "Not specified");
   const dailyVolume = escapeHtml(app.dailyVolume || "Not specified");
   const planLabel = escapeHtml(app.planName || app.planId || "Signature");
-  const notes = escapeHtml(app.notes || "None");
+  const notes = escapeHtml(app.notes || "No additional notes provided.");
   const cleanWa = String(app.phone || "").replace(/[^\d]/g, "");
   const hqUrl = `${APP_BASE_URL}/?mode=app&tab=applications`;
+  const submittedAt = new Date(app.createdAt || Date.now()).toUTCString();
 
   const html = `
-    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:600px;margin:0 auto;background:#0f172a;color:#f8fafc;border-radius:16px;overflow:hidden;border:1px solid #1e293b;">
-      <div style="background:linear-gradient(135deg,#065f46 0%,#10b981 100%);padding:24px 28px;">
-        <div style="font-size:12px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;color:#d1fae5;">Tapbring Inbound Lead</div>
-        <h1 style="margin:6px 0 0 0;font-size:22px;font-weight:900;color:#ffffff;">${venueName}</h1>
-        <div style="margin-top:6px;font-size:14px;color:#ecfdf5;font-weight:600;">${venueType} &bull; Preferred Plan: <strong>${planLabel}</strong></div>
-      </div>
+  <!DOCTYPE html>
+  <html>
+  <body style="margin:0;padding:0;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f1f5f9;padding:32px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background-color:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e2e8f0;">
+            
+            <!-- Emerald Top Accent Bar -->
+            <tr>
+              <td style="height:4px;background-color:#10b981;font-size:0;line-height:0;">&nbsp;</td>
+            </tr>
 
-      <div style="padding:24px 28px;">
-        <table style="width:100%;border-collapse:collapse;font-size:14px;">
-          <tr><td style="padding:8px 0;color:#94a3b8;width:140px;">Contact</td><td style="padding:8px 0;color:#f8fafc;font-weight:700;">${contactName}</td></tr>
-          <tr><td style="padding:8px 0;color:#94a3b8;">Work Email</td><td style="padding:8px 0;"><a href="mailto:${email}" style="color:#38bdf8;font-weight:700;text-decoration:none;">${email}</a></td></tr>
-          <tr><td style="padding:8px 0;color:#94a3b8;">Phone / WhatsApp</td><td style="padding:8px 0;color:#f8fafc;font-weight:700;">${phone}</td></tr>
-          <tr><td style="padding:8px 0;color:#94a3b8;">Location</td><td style="padding:8px 0;color:#f8fafc;">${cityCountry}</td></tr>
-          <tr><td style="padding:8px 0;color:#94a3b8;">Daily Volume</td><td style="padding:8px 0;color:#f8fafc;">${dailyVolume}</td></tr>
-          <tr><td style="padding:8px 0;color:#94a3b8;vertical-align:top;">Notes</td><td style="padding:8px 0;color:#cbd5e1;">${notes}</td></tr>
-        </table>
+            <!-- Header -->
+            <tr>
+              <td style="background-color:#0f172a;padding:28px 32px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td style="font-size:11px;font-weight:800;letter-spacing:1.6px;text-transform:uppercase;color:#34d399;padding-bottom:8px;">
+                      TAPBRING &bull; NEW PARTNER APPLICATION
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="font-size:24px;font-weight:800;color:#ffffff;line-height:1.25;padding-bottom:10px;">
+                      ${venueName}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <span style="display:inline-block;background-color:#1e293b;color:#e2e8f0;border:1px solid #334155;font-size:12px;font-weight:700;padding:5px 10px;border-radius:6px;margin-right:6px;">
+                        ${venueType}
+                      </span>
+                      <span style="display:inline-block;background-color:#065f46;color:#d1fae5;font-size:12px;font-weight:700;padding:5px 10px;border-radius:6px;">
+                        Plan: ${planLabel}
+                      </span>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
 
-        <div style="margin-top:24px;display:flex;gap:10px;flex-wrap:wrap;">
-          <a href="${hqUrl}" style="display:inline-block;background:#10b981;color:#052e16;font-weight:800;text-decoration:none;padding:12px 18px;border-radius:10px;font-size:14px;">Open in Developer HQ</a>
-          ${cleanWa ? `<a href="https://wa.me/${cleanWa}" style="display:inline-block;background:#1e293b;color:#34d399;border:1px solid #334155;font-weight:800;text-decoration:none;padding:12px 18px;border-radius:10px;font-size:14px;">Message on WhatsApp</a>` : ""}
-          <a href="mailto:${email}?subject=${encodeURIComponent(`Tapbring Private Demo — ${app.venueName || "Your Property"}`)}" style="display:inline-block;background:#1e293b;color:#f8fafc;border:1px solid #334155;font-weight:800;text-decoration:none;padding:12px 18px;border-radius:10px;font-size:14px;">Reply by Email</a>
-        </div>
-      </div>
-    </div>
-  `;
+            <!-- Details Table -->
+            <tr>
+              <td style="padding:28px 32px 12px 32px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+                  <tr>
+                    <td style="padding:11px 0;border-bottom:1px solid #f1f5f9;font-size:13px;color:#64748b;width:150px;font-weight:600;">Contact Name</td>
+                    <td style="padding:11px 0;border-bottom:1px solid #f1f5f9;font-size:14px;color:#0f172a;font-weight:700;">${contactName}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding:11px 0;border-bottom:1px solid #f1f5f9;font-size:13px;color:#64748b;font-weight:600;">Work Email</td>
+                    <td style="padding:11px 0;border-bottom:1px solid #f1f5f9;font-size:14px;font-weight:700;">
+                      <a href="mailto:${email}" style="color:#0284c7;text-decoration:none;">${email}</a>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding:11px 0;border-bottom:1px solid #f1f5f9;font-size:13px;color:#64748b;font-weight:600;">Phone / WhatsApp</td>
+                    <td style="padding:11px 0;border-bottom:1px solid #f1f5f9;font-size:14px;color:#0f172a;font-weight:700;">${phone}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding:11px 0;border-bottom:1px solid #f1f5f9;font-size:13px;color:#64748b;font-weight:600;">Location</td>
+                    <td style="padding:11px 0;border-bottom:1px solid #f1f5f9;font-size:14px;color:#0f172a;font-weight:600;">${cityCountry}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding:11px 0;border-bottom:1px solid #f1f5f9;font-size:13px;color:#64748b;font-weight:600;">Daily Volume</td>
+                    <td style="padding:11px 0;border-bottom:1px solid #f1f5f9;font-size:14px;color:#0f172a;font-weight:600;">${dailyVolume}</td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- Property Notes -->
+            <tr>
+              <td style="padding:8px 32px 24px 32px;">
+                <div style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;">
+                  <div style="font-size:11px;font-weight:800;letter-spacing:0.8px;text-transform:uppercase;color:#64748b;margin-bottom:6px;">Property Notes</div>
+                  <div style="font-size:14px;color:#334155;line-height:1.5;">${notes}</div>
+                </div>
+              </td>
+            </tr>
+
+            <!-- Action Buttons (Outlook-safe table layout) -->
+            <tr>
+              <td style="padding:0 32px 30px 32px;">
+                <table role="presentation" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td style="padding-right:10px;padding-bottom:10px;">
+                      <a href="${hqUrl}" style="display:inline-block;background-color:#10b981;color:#ffffff;font-size:13px;font-weight:700;text-decoration:none;padding:12px 20px;border-radius:8px;">
+                        Open in Developer HQ
+                      </a>
+                    </td>
+                    ${cleanWa ? `
+                    <td style="padding-right:10px;padding-bottom:10px;">
+                      <a href="https://wa.me/${cleanWa}" style="display:inline-block;background-color:#0f172a;color:#ffffff;font-size:13px;font-weight:700;text-decoration:none;padding:12px 18px;border-radius:8px;">
+                        WhatsApp
+                      </a>
+                    </td>` : ""}
+                    <td style="padding-bottom:10px;">
+                      <a href="mailto:${email}?subject=${encodeURIComponent(`Tapbring Private Demo — ${app.venueName || "Your Property"}`)}" style="display:inline-block;background-color:#ffffff;color:#0f172a;border:1px solid #cbd5e1;font-size:13px;font-weight:700;text-decoration:none;padding:11px 18px;border-radius:8px;">
+                        Reply by Email
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- Footer -->
+            <tr>
+              <td style="background-color:#f8fafc;border-top:1px solid #e2e8f0;padding:16px 32px;font-size:12px;color:#94a3b8;">
+                Submitted via tapbring.com &bull; ${submittedAt}
+              </td>
+            </tr>
+
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+  </html>`;
 
   const resp = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -446,7 +547,7 @@ async function sendLeadAlertEmail(app) {
     },
     body: JSON.stringify({
       from: LEAD_FROM_EMAIL,
-      to: [LEAD_ALERT_EMAIL],
+      to: LEAD_ALERT_EMAILS,
       reply_to: app.email || undefined,
       subject: `New Tapbring Lead: ${app.venueName || "Property"} (${app.planName || app.planId || "Signature"})`,
       html

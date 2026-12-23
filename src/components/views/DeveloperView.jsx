@@ -4,7 +4,7 @@ import {
   Building2, UtensilsCrossed, Star, MapPin, Droplets, Zap, Banknote,
   Car, Briefcase, Crown, BarChart3, ReceiptText, ArrowRight, Check, X, Plus,
   Camera, ShieldCheck, Lock, Phone, Clock, Trash2, Download, FileText, User, Eye,
-  Inbox, Mail, MessageCircle, Bell, Globe, Save
+  Inbox, Mail, MessageCircle, Bell, Globe, Save, Layers
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update, set, remove } from 'firebase/database';
@@ -35,6 +35,14 @@ const resolveVenuePlanId = (venue) => {
   if (venue?.settings?.planId) return venue.settings.planId;
   return (venue?.settings?.tier || 1) === 2 ? 'signature' : 'essential';
 };
+
+const sanitizePortfolioId = (val = '') =>
+  String(val)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 48);
 
 export default function DeveloperView({ userProfile }) {
   const [activeTab, setActiveTab] = useState(() => {
@@ -67,6 +75,7 @@ export default function DeveloperView({ userProfile }) {
   const [newStaffPhone, setNewStaffPhone] = useState('');
   const [newStaffPhoneLocked, setNewStaffPhoneLocked] = useState(false);
   const [editingStaff, setEditingStaff] = useState(null);
+  const [newStaffPortfolioId, setNewStaffPortfolioId] = useState('');
 
   // Ticket & Photo Audit tab filters
   const [ticketVenueCategory, setTicketVenueCategory] = useState('all');
@@ -92,6 +101,7 @@ export default function DeveloperView({ userProfile }) {
   const [newVenueLocation, setNewVenueLocation] = useState('');
   const [editingVenue, setEditingVenue] = useState(null);
   const [vipTrackerUser, setVipTrackerUser] = useState(null);
+  const [newVenuePortfolioId, setNewVenuePortfolioId] = useState('');
 
   // Category & search filters per tab
   const [venueCategoryFilter, setVenueCategoryFilter] = useState('all');
@@ -185,6 +195,7 @@ export default function DeveloperView({ userProfile }) {
     const coords = parseCoords(newVenueLocation);
     const hasWashEv = isPlanAtLeast(newVenuePlanId, 'signature');
     const selectedPlan = getPlanById(newVenuePlanId);
+    const cleanPortfolio = sanitizePortfolioId(newVenuePortfolioId);
 
     await set(ref(db, `venues/${cleanId}`), {
       name: newVenueName,
@@ -192,6 +203,7 @@ export default function DeveloperView({ userProfile }) {
       type: newVenueCategory,
       location: newVenueLocation.trim(),
       ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
+      ...(cleanPortfolio ? { portfolioId: cleanPortfolio } : {}),
       isActive: true,
       settings: {
         planId: selectedPlan.id,
@@ -209,7 +221,12 @@ export default function DeveloperView({ userProfile }) {
     setNewVenueId('');
     setNewVenueName('');
     setNewVenueLocation('');
-    showNotice('Venue Created', `${newVenueName} (${cleanId}) is now live on the ${selectedPlan.name} plan.`, false);
+    setNewVenuePortfolioId('');
+    showNotice(
+      'Venue Created',
+      `${newVenueName} (${cleanId}) is now live on the ${selectedPlan.name} plan${cleanPortfolio ? ` under group "${cleanPortfolio}"` : ''}.`,
+      false
+    );
   };
 
   const handleSaveVenueEdit = async (e) => {
@@ -218,6 +235,7 @@ export default function DeveloperView({ userProfile }) {
     const coords = parseCoords(editingVenue.location);
     const planId = editingVenue.planId || 'essential';
     const legacyTier = isPlanAtLeast(planId, 'signature') ? 2 : 1;
+    const cleanPortfolio = sanitizePortfolioId(editingVenue.portfolioId);
 
     await update(ref(db, `venues/${editingVenue.id}`), {
       name: editingVenue.name,
@@ -226,6 +244,7 @@ export default function DeveloperView({ userProfile }) {
       location: (editingVenue.location || '').trim(),
       lat: coords ? coords.lat : null,
       lng: coords ? coords.lng : null,
+      portfolioId: cleanPortfolio || null,
       'settings/planId': planId,
       'settings/tier': legacyTier,
       'settings/carWashPrice': Math.max(0, Number(editingVenue.carWashPrice) || 0),
@@ -235,7 +254,7 @@ export default function DeveloperView({ userProfile }) {
       'settings/tipFeePercent': Math.min(100, Math.max(0, Number(editingVenue.tipFeePercent) || 0))
     });
     setEditingVenue(null);
-    showNotice('Venue Updated', 'Plan tier, location, service rates, and HQ splits saved.', false);
+    showNotice('Venue Updated', 'Plan tier, portfolio group, location, service rates, and HQ splits saved.', false);
   };
 
   const handleQuickPlanChange = (venue, nextPlanId) => {
@@ -335,6 +354,7 @@ export default function DeveloperView({ userProfile }) {
 
       const userCredential = await createUserWithEmailAndPassword(secondaryAuth, newEmail, newPassword);
       const newUid = userCredential.user.uid;
+      const cleanPortfolio = newUserRole === 'master_admin' ? sanitizePortfolioId(newStaffPortfolioId) : '';
 
       await set(ref(db, `users/${newUid}`), {
         role: newUserRole,
@@ -342,7 +362,8 @@ export default function DeveloperView({ userProfile }) {
         email: newEmail,
         name: newStaffName.trim(),
         phone: newStaffPhone.trim(),
-        phoneLocked: Boolean(newStaffPhoneLocked && newStaffPhone.trim())
+        phoneLocked: Boolean(newStaffPhoneLocked && newStaffPhone.trim()),
+        ...(cleanPortfolio ? { portfolioId: cleanPortfolio } : {})
       });
       await secondaryAuth.signOut();
 
@@ -352,7 +373,12 @@ export default function DeveloperView({ userProfile }) {
       setNewStaffName('');
       setNewStaffPhone('');
       setNewStaffPhoneLocked(false);
-      showNotice('Account Created', `Staff login for ${createdEmail} has been provisioned and linked to ${newUserVenue}.`, false);
+      setNewStaffPortfolioId('');
+      showNotice(
+        'Account Created',
+        `Staff login for ${createdEmail} has been provisioned and linked to ${newUserVenue}${cleanPortfolio ? ` (Group: ${cleanPortfolio})` : ''}.`,
+        false
+      );
     } catch (error) {
       showNotice('Creation Error', error.message, true);
     }
@@ -362,13 +388,16 @@ export default function DeveloperView({ userProfile }) {
     e.preventDefault();
     if (!editingStaff) return;
     const cleanPhone = (editingStaff.phone || '').trim();
+    const cleanPortfolio = editingStaff.role === 'master_admin' ? sanitizePortfolioId(editingStaff.portfolioId) : '';
+
     await update(ref(db, `users/${editingStaff.uid}`), {
       name: (editingStaff.name || '').trim(),
       phone: cleanPhone,
-      phoneLocked: Boolean(editingStaff.phoneLocked && cleanPhone)
+      phoneLocked: Boolean(editingStaff.phoneLocked && cleanPhone),
+      portfolioId: cleanPortfolio || null
     });
     setEditingStaff(null);
-    showNotice('Staff Updated', 'Staff name, phone number, and lock preference saved.', false);
+    showNotice('Staff Updated', 'Staff profile, phone lock, and portfolio group saved.', false);
   };
 
   const promptDeleteTicket = (ticket) => {
@@ -563,6 +592,15 @@ export default function DeveloperView({ userProfile }) {
     fontFamily: 'var(--font-ui)'
   });
 
+  const existingPortfolios = Array.from(
+    new Set(
+      [
+        ...allVenues.map((v) => v.portfolioId),
+        ...allUsers.map((u) => u.portfolioId)
+      ].filter(Boolean)
+    )
+  ).sort();
+
   const staffPwStrength = evaluatePasswordStrength(newPassword);
   const newAppsCount = allApplications.filter((a) => (a.status || 'new') === 'new').length;
   const devPushTokenCount = allUsers
@@ -571,6 +609,11 @@ export default function DeveloperView({ userProfile }) {
 
   return (
     <div className="app-container dev-portal-scope" style={{ backgroundColor: '#0f172a' }}>
+      <datalist id="dev-portfolio-options">
+        {existingPortfolios.map((pid) => (
+          <option key={pid} value={pid} />
+        ))}
+      </datalist>
       <div className="dashboard-wrapper">
         {/* TOP HEADER */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '26px', flexWrap: 'wrap', gap: '16px' }}>
@@ -677,6 +720,7 @@ export default function DeveloperView({ userProfile }) {
                 (v.id || '').toLowerCase().includes(q) ||
                 (v.name || '').toLowerCase().includes(q) ||
                 (v.location || '').toLowerCase().includes(q) ||
+                (v.portfolioId || '').toLowerCase().includes(q) ||
                 cat.includes(q) ||
                 planObj.name.toLowerCase().includes(q)
               );
@@ -701,6 +745,15 @@ export default function DeveloperView({ userProfile }) {
                         </option>
                       ))}
                     </select>
+                    <input
+                      list="dev-portfolio-options"
+                      placeholder="Portfolio Group ID (Enterprise, optional)"
+                      className="vibrant-input dev-focus"
+                      value={newVenuePortfolioId}
+                      onChange={(e) => setNewVenuePortfolioId(e.target.value)}
+                      style={{ flex: 1, minWidth: '185px' }}
+                      autoComplete="off"
+                    />
                     <button type="submit" className="btn-dev" style={{ width: 'auto', whiteSpace: 'nowrap' }}>Create Venue</button>
                   </form>
                 </div>
@@ -733,7 +786,7 @@ export default function DeveloperView({ userProfile }) {
                     </div>
                     <input
                       type="text"
-                      placeholder="Search venues by name, ID, location, or plan..."
+                      placeholder="Search venues by name, ID, location, portfolio group, or plan..."
                       className="vibrant-input dev-focus"
                       value={venueSearch}
                       onChange={(e) => setVenueSearch(e.target.value)}
@@ -764,7 +817,26 @@ export default function DeveloperView({ userProfile }) {
                             return (
                               <tr key={v.id}>
                                 <td style={{ fontWeight: '800', color: 'var(--dev-black)' }}>{v.id}</td>
-                                <td style={{ fontWeight: '700', color: 'var(--dev-black)' }}>{v.name || 'Unnamed Venue'}</td>
+                                <td style={{ fontWeight: '700', color: 'var(--dev-black)' }}>
+                                  <div>{v.name || 'Unnamed Venue'}</div>
+                                  {v.portfolioId && (
+                                    <span
+                                      className="inline-icon-row"
+                                      style={{
+                                        marginTop: '4px',
+                                        background: '#ede9fe',
+                                        color: '#6d28d9',
+                                        padding: '2px 8px',
+                                        borderRadius: '999px',
+                                        fontSize: '0.7rem',
+                                        fontWeight: 800
+                                      }}
+                                    >
+                                      <Layers size={11} />
+                                      <span>Group: {v.portfolioId}</span>
+                                    </span>
+                                  )}
+                                </td>
                                 <td style={{ fontWeight: '700', textTransform: 'capitalize', color: 'var(--dev-black)' }}>
                                   <span className="inline-icon-row">
                                     {(v.category || v.type || 'hotel') === 'restaurant' ? (
@@ -831,6 +903,7 @@ export default function DeveloperView({ userProfile }) {
                                           name: v.name || '',
                                           category: v.category || v.type || 'hotel',
                                           location: v.location || (v.lat && v.lng ? `${v.lat}, ${v.lng}` : ''),
+                                          portfolioId: v.portfolioId || '',
                                           planId,
                                           carWashPrice: v.settings?.carWashPrice ?? 25,
                                           evChargingPrice: v.settings?.evChargingPrice ?? 20,
@@ -1448,6 +1521,7 @@ export default function DeveloperView({ userProfile }) {
                 (u.name || '').toLowerCase().includes(q) ||
                 (u.uid || '').toLowerCase().includes(q) ||
                 (u.role || '').toLowerCase().includes(q) ||
+                (u.portfolioId || '').toLowerCase().includes(q) ||
                 vName.includes(q)
               );
             };
@@ -1495,12 +1569,37 @@ export default function DeveloperView({ userProfile }) {
                       <option value="developer">SaaS Developer (Super Admin)</option>
                     </select>
 
-                    <select className="vibrant-input dev-focus" value={newUserVenue} onChange={(e) => setNewUserVenue(e.target.value)} required style={{ flex: 1, minWidth: '200px' }}>
+                    <select
+                      className="vibrant-input dev-focus"
+                      value={newUserVenue}
+                      onChange={(e) => {
+                        const nextVid = e.target.value;
+                        setNewUserVenue(nextVid);
+                        const matchedVenue = allVenues.find((v) => v.id === nextVid);
+                        setNewStaffPortfolioId(matchedVenue?.portfolioId || '');
+                      }}
+                      required
+                      style={{ flex: 1, minWidth: '200px' }}
+                    >
                       <option value="" disabled>Assign to Venue...</option>
                       {allVenues.map((v) => (
-                        <option key={v.id} value={v.id}>{v.name || v.id}</option>
+                        <option key={v.id} value={v.id}>
+                          {v.name || v.id}{v.portfolioId ? ` [${v.portfolioId}]` : ''}
+                        </option>
                       ))}
                     </select>
+
+                    {newUserRole === 'master_admin' && (
+                      <input
+                        list="dev-portfolio-options"
+                        placeholder="Portfolio Group ID (multi-property access)"
+                        className="vibrant-input dev-focus"
+                        value={newStaffPortfolioId}
+                        onChange={(e) => setNewStaffPortfolioId(e.target.value)}
+                        style={{ flex: 1, minWidth: '210px' }}
+                        autoComplete="off"
+                      />
+                    )}
 
                     <button
                       type="submit"
@@ -1541,7 +1640,7 @@ export default function DeveloperView({ userProfile }) {
                   </div>
                   <input
                     type="text"
-                    placeholder="Search staff by email, UID, role, or venue name..."
+                    placeholder="Search staff by email, UID, role, portfolio group, or venue name..."
                     className="vibrant-input dev-focus"
                     value={staffSearch}
                     onChange={(e) => setStaffSearch(e.target.value)}
@@ -1576,7 +1675,25 @@ export default function DeveloperView({ userProfile }) {
                                     <div style={{ fontFamily: 'monospace', color: 'var(--text-muted)', fontSize: '0.76rem' }}>{u.uid}</div>
                                   </td>
                                   <td style={{ fontWeight: '700', textTransform: 'capitalize', color: 'var(--dev-black)' }}>
-                                    {(u.role || 'none').replace('_', ' ')}
+                                    <div>{(u.role || 'none').replace('_', ' ')}</div>
+                                    {u.portfolioId && (
+                                      <span
+                                        className="inline-icon-row"
+                                        style={{
+                                          marginTop: '4px',
+                                          background: '#ede9fe',
+                                          color: '#6d28d9',
+                                          padding: '2px 8px',
+                                          borderRadius: '999px',
+                                          fontSize: '0.7rem',
+                                          fontWeight: 800,
+                                          textTransform: 'none'
+                                        }}
+                                      >
+                                        <Layers size={11} />
+                                        <span>Group: {u.portfolioId}</span>
+                                      </span>
+                                    )}
                                   </td>
                                   <td>
                                     <div className="inline-icon-row" style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--dev-black)' }}>
@@ -1597,11 +1714,22 @@ export default function DeveloperView({ userProfile }) {
                                   <td>
                                     <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                                       <button
-                                        onClick={() => setEditingStaff({ uid: u.uid, email: u.email || '', name: u.name || '', phone: u.phone || '', phoneLocked: Boolean(u.phoneLocked) })}
+                                        onClick={() =>
+                                          setEditingStaff({
+                                            uid: u.uid,
+                                            email: u.email || '',
+                                            role: u.role || '',
+                                            venueId: u.venueId || '',
+                                            name: u.name || '',
+                                            phone: u.phone || '',
+                                            phoneLocked: Boolean(u.phoneLocked),
+                                            portfolioId: u.portfolioId || ''
+                                          })
+                                        }
                                         className="btn-outline"
                                         style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto' }}
                                       >
-                                        Phone & Lock
+                                        Edit Profile
                                       </button>
                                       <button onClick={() => handleResetPassword(u.email)} className="btn-outline" style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto' }}>Reset Pass</button>
                                       <button onClick={() => promptDeleteStaff(u.uid, u.email)} className="btn-action" style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto' }}>Delete</button>
@@ -1632,7 +1760,27 @@ export default function DeveloperView({ userProfile }) {
                                 <div style={{ fontWeight: '800', color: 'var(--dev-black)' }}>{u.email || 'Unknown Email'}</div>
                                 <div style={{ fontFamily: 'monospace', color: 'var(--text-muted)', fontSize: '0.8rem' }}>{u.uid}</div>
                               </td>
-                              <td style={{ fontWeight: '700', textTransform: 'capitalize', color: 'var(--dev-black)' }}>{(u.role || 'none').replace('_', ' ')}</td>
+                              <td style={{ fontWeight: '700', textTransform: 'capitalize', color: 'var(--dev-black)' }}>
+                                <div>{(u.role || 'none').replace('_', ' ')}</div>
+                                {u.portfolioId && (
+                                  <span
+                                    className="inline-icon-row"
+                                    style={{
+                                      marginTop: '4px',
+                                      background: '#ede9fe',
+                                      color: '#6d28d9',
+                                      padding: '2px 8px',
+                                      borderRadius: '999px',
+                                      fontSize: '0.7rem',
+                                      fontWeight: 800,
+                                      textTransform: 'none'
+                                    }}
+                                  >
+                                    <Layers size={11} />
+                                    <span>Group: {u.portfolioId}</span>
+                                  </span>
+                                )}
+                              </td>
                               <td>
                                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                                   <button onClick={() => handleResetPassword(u.email)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>Reset Pass</button>
@@ -2453,6 +2601,20 @@ export default function DeveloperView({ userProfile }) {
                 </select>
               </div>
               <input className="vibrant-input" placeholder="Paste Google Maps Link or Lat, Lng" value={editingVenue.location} onChange={(e) => setEditingVenue({ ...editingVenue, location: e.target.value })} />
+              <div>
+                <label className="inline-icon-row" style={{ fontSize: '0.76rem', fontWeight: 800, color: '#6d28d9', marginBottom: '4px' }}>
+                  <Layers size={13} />
+                  <span>Enterprise Portfolio / Group ID (optional)</span>
+                </label>
+                <input
+                  list="dev-portfolio-options"
+                  className="vibrant-input"
+                  placeholder="e.g. waldorf_group (leave blank for single property)"
+                  value={editingVenue.portfolioId || ''}
+                  onChange={(e) => setEditingVenue({ ...editingVenue, portfolioId: e.target.value })}
+                  autoComplete="off"
+                />
+              </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                 <div>
                   <label className="inline-icon-row" style={{ fontSize: '0.76rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: '4px' }}>
@@ -2520,6 +2682,36 @@ export default function DeveloperView({ userProfile }) {
                 />
                 <span>Lock this venue phone number so valets on shift cannot edit or replace it.</span>
               </label>
+              {editingStaff.role === 'master_admin' && (() => {
+                const assignedVenue = allVenues.find((v) => v.id === editingStaff.venueId);
+                return (
+                  <div style={{ padding: '12px', borderRadius: '12px', background: '#f5f3ff', border: '1px solid #ddd6fe' }}>
+                    <label className="inline-icon-row" style={{ fontSize: '0.76rem', fontWeight: 800, color: '#6d28d9', marginBottom: '6px' }}>
+                      <Layers size={13} />
+                      <span>Enterprise Portfolio / Group ID</span>
+                    </label>
+                    <input
+                      list="dev-portfolio-options"
+                      className="vibrant-input"
+                      style={{ marginBottom: assignedVenue?.portfolioId && editingStaff.portfolioId !== assignedVenue.portfolioId ? '8px' : 0 }}
+                      placeholder="e.g. waldorf_group (leave empty for single venue)"
+                      value={editingStaff.portfolioId || ''}
+                      onChange={(e) => setEditingStaff({ ...editingStaff, portfolioId: e.target.value })}
+                      autoComplete="off"
+                    />
+                    {assignedVenue?.portfolioId && editingStaff.portfolioId !== assignedVenue.portfolioId && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingStaff({ ...editingStaff, portfolioId: assignedVenue.portfolioId })}
+                        className="btn-outline"
+                        style={{ padding: '5px 10px', fontSize: '0.74rem', width: 'auto', boxShadow: 'none', borderColor: '#8b5cf6', color: '#6d28d9' }}
+                      >
+                        Use Venue Group ({assignedVenue.portfolioId})
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
               <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
                 <button type="submit" className="btn-green" style={{ flex: 2 }}>Save</button>
                 <button type="button" onClick={() => setEditingStaff(null)} className="btn-outline" style={{ flex: 1 }}>Cancel</button>
