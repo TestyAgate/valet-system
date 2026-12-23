@@ -314,14 +314,14 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
       const multi =
         s.activeShifts && typeof s.activeShifts === 'object'
           ? Object.entries(s.activeShifts)
-              .filter(([, sh]) => sh && sh.name && (!sh.startedAt || nowMs - sh.startedAt < SHIFT_TTL_MS))
-              .map(([sid, sh]) => ({
-                ...s,
-                staffUid,
-                sessionId: sid,
-                shiftKey: `${staffUid}_${sid}`,
-                activeShift: sh
-              }))
+            .filter(([, sh]) => sh && sh.name && (!sh.startedAt || nowMs - sh.startedAt < SHIFT_TTL_MS))
+            .map(([sid, sh]) => ({
+              ...s,
+              staffUid,
+              sessionId: sid,
+              shiftKey: `${staffUid}_${sid}`,
+              activeShift: sh
+            }))
           : [];
       if (multi.length > 0) return multi;
       if (s.activeShift?.name && (!s.activeShift.startedAt || nowMs - s.activeShift.startedAt < SHIFT_TTL_MS)) {
@@ -1280,9 +1280,9 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
               const filteredHistory = showAllMetricsDates
                 ? history
                 : history.filter((tk) => {
-                    const refTs = tk.timestamps?.retrievedAt || tk.timestamps?.parkedAt;
-                    return refTs ? getLocalDateKey(refTs) === selectedPayoutDate : false;
-                  });
+                  const refTs = tk.timestamps?.retrievedAt || tk.timestamps?.parkedAt;
+                  return refTs ? getLocalDateKey(refTs) === selectedPayoutDate : false;
+                });
 
               let grossTipsTotal = 0;
               let grossWashTotal = 0;
@@ -1410,14 +1410,18 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                         {filteredHistory.map((tk) => {
                           const { date } = formatDateTime(tk.timestamps?.parkedAt);
                           const retrievedAt = tk.timestamps?.retrievedAt || 0;
+                          const readyAt = tk.timestamps?.readyAt || 0;
                           const requestedAt = tk.timestamps?.requestedAt || 0;
-                          const ms = retrievedAt > requestedAt && requestedAt > 0 ? retrievedAt - requestedAt : 0;
-                          const mins = Math.floor(ms / 60000);
-                          const secs = ((ms % 60000) / 1000).toFixed(0);
-                          const parkedName = tk.parkedByName || staffDirectory[tk.parkedByUserId]?.name || staffDirectory[tk.parkedByUserId]?.email || '-';
-                          const deliveredName = tk.retrievedByName || staffDirectory[tk.retrievedByUserId]?.name || '';
-                          const netTip = tk.tippedAmount ? +(Number(tk.tippedAmount) * (1 - tipFeePct / 100)).toFixed(2) : 0;
+                          const valetDoneAt = readyAt > requestedAt ? readyAt : retrievedAt;
+                          const ms = valetDoneAt > requestedAt && requestedAt > 0 ? valetDoneAt - requestedAt : 0;
+                          const totalSecs = Math.floor(ms / 1000);
+                          const mins = Math.floor(totalSecs / 60);
+                          const secs = totalSecs % 60;
+                          const guestWaitMs = readyAt > 0 && retrievedAt > readyAt ? retrievedAt - readyAt : 0;
+                          const guestWaitMins = Math.floor(guestWaitMs / 60000);
+                          const guestWaitSecs = Math.floor((guestWaitMs % 60000) / 1000);
                           const slaMins = Number(venueSettings.slaTargetMinutes ?? 5);
+                          const slaMs = slaMins * 60 * 1000;
 
                           return (
                             <tr key={tk.id}>
@@ -1452,7 +1456,16 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                                   <span style={{ color: 'var(--text-muted)' }}>-</span>
                                 )}
                               </td>
-                              <td style={{ color: mins > slaMins ? 'var(--danger-red)' : 'var(--accent-green)', fontWeight: 800 }}>{mins}m {secs}s</td>
+                              <td style={{ fontWeight: 800 }}>
+                                <div style={{ color: ms > slaMs ? 'var(--danger-red)' : 'var(--accent-green)' }}>
+                                  {ms > 0 ? `${mins}m ${secs}s` : '-'}
+                                </div>
+                                {guestWaitMs >= 30000 && (
+                                  <div style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+                                    Guest pickup +{guestWaitMins}m {guestWaitSecs}s
+                                  </div>
+                                )}
+                              </td>
                               <td>
                                 {tk.damagePhotos && Object.keys(tk.damagePhotos).length > 0 ? (() => {
                                   const refTime = tk.timestamps?.retrievedAt || tk.timestamps?.parkedAt || Date.now();
@@ -2193,8 +2206,8 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
             draftToEdit.id !== 'new' &&
             Boolean(
               draftToEdit.customerId ||
-                (draftToEdit.vehicle?.licensePlate &&
-                  registeredPlates.includes(draftToEdit.vehicle.licensePlate.trim().toUpperCase()))
+              (draftToEdit.vehicle?.licensePlate &&
+                registeredPlates.includes(draftToEdit.vehicle.licensePlate.trim().toUpperCase()))
             )
           }
         />

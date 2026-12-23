@@ -113,9 +113,12 @@ export default function EnterprisePortfolioView({
 
       completed.forEach((tk) => {
         const reqAt = tk.timestamps?.requestedAt || 0;
+        const readyAt = tk.timestamps?.readyAt || 0;
         const retAt = tk.timestamps?.retrievedAt || 0;
-        if (reqAt > 0 && retAt > reqAt) {
-          const dur = retAt - reqAt;
+        // Stop valet SLA clock once the car reaches the door; fall back to retrievedAt if readyAt wasn't logged
+        const valetDoneAt = readyAt > reqAt ? readyAt : retAt;
+        if (reqAt > 0 && valetDoneAt > reqAt) {
+          const dur = valetDoneAt - reqAt;
           vRetMs += dur;
           vRetCount += 1;
           if (dur <= slaMs) vWithinSla += 1;
