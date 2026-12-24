@@ -913,12 +913,36 @@ export default function CustomLotBlueprint({
                                         {/* Top-Down Sleek Car Silhouette when Occupied */}
                                         {mode === 'live' && tk ? (
                                             <g>
-                                                <rect x="-15" y="-27" width="30" height="58" rx="9" fill={carColor} stroke="#0f172a" strokeWidth="1.5" />
-                                                <rect x="-11" y="-13" width="22" height="12" rx="3" fill="rgba(15,23,42,0.55)" />
-                                                <rect x="-11" y="10" width="22" height="9" rx="3" fill="rgba(15,23,42,0.5)" />
+                                                {/* Ground shadow & subtle status aura */}
+                                                <ellipse cx="0" cy="4" rx="18" ry="33" fill="rgba(2, 6, 23, 0.65)" />
+                                                {/* Side mirrors */}
+                                                <path d="M -15 -11 L -20 -9 L -19 -5 L -15 -7 Z" fill={carColor} stroke="#0f172a" strokeWidth="0.9" />
+                                                <path d="M 15 -11 L 20 -9 L 19 -5 L 15 -7 Z" fill={carColor} stroke="#0f172a" strokeWidth="0.9" />
+                                                {/* Sculpted luxury sedan/coupe chassis */}
+                                                <path
+                                                    d="M -11 -30 C -6 -33 6 -33 11 -30 C 15 -27 16 -18 16 -4 L 16 14 C 16 25 14 31 9 32 C 4 33 -4 33 -9 32 C -14 31 -16 25 -16 14 L -16 -4 C -16 -18 -15 -27 -11 -30 Z"
+                                                    fill={carColor}
+                                                    stroke="#0f172a"
+                                                    strokeWidth="1.4"
+                                                />
+                                                {/* Sculpted hood crease lines */}
+                                                <path d="M -9 -26 L -7 -13 M 9 -26 L 7 -13" stroke="rgba(255,255,255,0.28)" strokeWidth="1.1" strokeLinecap="round" />
+                                                {/* Front wraparound windshield */}
+                                                <path d="M -12 -13 C -7 -16 7 -16 12 -13 L 10 -3 C 5 -5 -5 -5 -10 -3 Z" fill="#0b1220" opacity="0.88" />
+                                                {/* Panoramic glass roof */}
+                                                <rect x="-9.5" y="-2" width="19" height="14" rx="4" fill="#0f172a" opacity="0.72" />
+                                                <rect x="-7.5" y="0" width="15" height="9" rx="2.5" fill="rgba(148, 163, 184, 0.16)" />
+                                                {/* Rear tapered glass */}
+                                                <path d="M -10 13 C -5 14 5 14 10 13 L 11.5 22 C 6 24 -6 24 -11.5 22 Z" fill="#0b1220" opacity="0.85" />
+                                                {/* LED Headlights (front) */}
+                                                <path d="M -12 -28.5 Q -9 -31 -5.5 -29.5" fill="none" stroke="#e0f2fe" strokeWidth="2.2" strokeLinecap="round" />
+                                                <path d="M 12 -28.5 Q 9 -31 5.5 -29.5" fill="none" stroke="#e0f2fe" strokeWidth="2.2" strokeLinecap="round" />
+                                                {/* Full-width red LED taillight bar (rear) */}
+                                                <path d="M -11 29.5 Q 0 31.5 11 29.5" fill="none" stroke="#ef4444" strokeWidth="2.4" strokeLinecap="round" />
+                                                {/* Upright Spot Pill */}
                                                 <g transform={`rotate(${-(el.rot || 0)})`}>
-                                                    <rect x="-24" y="-8" width="48" height="16" rx="3" fill="rgba(15,23,42,0.9)" />
-                                                    <text x="0" y="4" textAnchor="middle" fill="#ffffff" fontSize="9.5" fontWeight="900" fontFamily="Outfit, sans-serif">
+                                                    <rect x="-22" y="-8.5" width="44" height="17" rx="8.5" fill="rgba(2, 6, 23, 0.92)" stroke={stroke} strokeWidth="1.1" />
+                                                    <text x="0" y="3.5" textAnchor="middle" fill="#ffffff" fontSize="9" fontWeight="900" fontFamily="Outfit, sans-serif">
                                                         {el.label}
                                                     </text>
                                                 </g>

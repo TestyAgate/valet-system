@@ -4,6 +4,7 @@ import { EXTRA_TRANSLATIONS } from '../i18n/extraTranslations';
 import { NEW_FEATURE_TRANSLATIONS } from '../i18n/newFeatureTranslations';
 import { STAFF_TRANSLATIONS } from '../i18n/staffTranslations';
 import { HOSPITALITY_OVERRIDES } from '../i18n/hospitalityOverrides';
+import { PHASE2_TRANSLATIONS } from '../i18n/phase2Translations';
 
 const LanguageContext = createContext(null);
 
@@ -41,11 +42,13 @@ export function LanguageProvider({ children }) {
 
   const t = (key, vars = {}) => {
     let text =
+      (PHASE2_TRANSLATIONS[lang] && PHASE2_TRANSLATIONS[lang][key]) ||
       (HOSPITALITY_OVERRIDES[lang] && HOSPITALITY_OVERRIDES[lang][key]) ||
       (TRANSLATIONS[lang] && TRANSLATIONS[lang][key]) ||
       (EXTRA_TRANSLATIONS[lang] && EXTRA_TRANSLATIONS[lang][key]) ||
       (NEW_FEATURE_TRANSLATIONS[lang] && NEW_FEATURE_TRANSLATIONS[lang][key]) ||
       (STAFF_TRANSLATIONS[lang] && STAFF_TRANSLATIONS[lang][key]) ||
+      (PHASE2_TRANSLATIONS.en && PHASE2_TRANSLATIONS.en[key]) ||
       (HOSPITALITY_OVERRIDES.en && HOSPITALITY_OVERRIDES.en[key]) ||
       TRANSLATIONS.en[key] ||
       EXTRA_TRANSLATIONS.en[key] ||

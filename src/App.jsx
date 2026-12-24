@@ -33,6 +33,7 @@ function App() {
   const [authLoading, setAuthLoading] = useState(true);
 
   const [activeTicketOverlay, setActiveTicketOverlay] = useState(null);
+  const [customerInitialTab, setCustomerInitialTab] = useState('garage');
   const [authScreenMode, setAuthScreenMode] = useState(null);
   const [globalParkingMap, setGlobalParkingMap] = useState([]);
   const [globalVenueName, setGlobalVenueName] = useState('');
@@ -103,6 +104,7 @@ function App() {
     window.history.pushState({ skyValetInternal: true }, '');
     const handlePopState = () => {
       if (activeTicketOverlay && !requestedTicketId) {
+        setCustomerInitialTab(isAppMode ? 'live' : 'garage');
         setActiveTicketOverlay(null);
         window.history.pushState({ skyValetInternal: true }, '');
       } else if (!userRole && authScreenMode) {
@@ -211,7 +213,14 @@ function App() {
       activeScreen = (
         <GuestTicketView
           ticketId={activeTicketOverlay}
-          onBack={!requestedTicketId ? () => setActiveTicketOverlay(null) : null}
+          onBack={
+            !requestedTicketId
+              ? () => {
+                setCustomerInitialTab(isAppMode ? 'live' : 'garage');
+                setActiveTicketOverlay(null);
+              }
+              : null
+          }
         />
       );
     } else if (!userRole) {
@@ -240,18 +249,19 @@ function App() {
         <CustomerGarageView
           userProfile={userProfile}
           uid={currentUid}
+          initialTab={customerInitialTab}
           onOpenLiveTicket={(id) => setActiveTicketOverlay(id)}
           isAppMode={isAppMode}
         />
       );
     } else if (userRole === "developer") {
       activeScreen = <DeveloperView userProfile={userProfile} />;
-    } else if (userRole === "master_admin") {
+    } else if (userRole === "master_admin" || userRole === "group_admin") {
       activeScreen = <MasterAdminView parkingMap={globalParkingMap} venueId={userVenueId} venueName={globalVenueName} userProfile={userProfile} />;
     } else if (userRole === "wash_team") {
       activeScreen = <WashBayView venueId={userVenueId} venueName={globalVenueName} userProfile={userProfile} />;
     } else if (userRole === "hostess") {
-      activeScreen = <HostessView venueId={userVenueId} venueName={globalVenueName} userProfile={userProfile} />;
+      activeScreen = <HostessView parkingMap={globalParkingMap} venueId={userVenueId} venueName={globalVenueName} userProfile={userProfile} />;
     } else {
       activeScreen = <ValetDashboardView parkingMap={globalParkingMap} venueId={userVenueId} venueName={globalVenueName} userProfile={userProfile} />;
     }

@@ -3,35 +3,35 @@ import { ref, push, set } from 'firebase/database';
 import { db } from '../../firebase';
 import { X, Building2, Send, CheckCircle2, ShieldCheck } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
-import { STARTUP_PLANS } from '../../config/planConfig';
+import { STARTUP_PLANS, getLocalizedPlan } from '../../config/planConfig';
 
 const PROPERTY_TYPES = [
-  '5-Star Hotel / Resort',
-  'Boutique Hotel',
-  'Fine Dining Restaurant',
-  'Private Club / Lounge',
-  'Luxury Mall / Commercial Complex',
-  'Hospital / Medical Center',
-  'Valet Operator / Multi-Property',
+  { value: '5-Star Hotel / Resort', key: 'propTypeHotel' },
+  { value: 'Boutique Hotel', key: 'propTypeBoutique' },
+  { value: 'Fine Dining Restaurant', key: 'propTypeRestaurant' },
+  { value: 'Private Club / Lounge', key: 'propTypeClub' },
+  { value: 'Luxury Mall / Commercial Complex', key: 'propTypeMall' },
+  { value: 'Hospital / Medical Center', key: 'propTypeHospital' },
+  { value: 'Valet Operator / Multi-Property', key: 'propTypeOperator' },
 ];
 
 const VOLUME_OPTIONS = [
-  'Under 50 vehicles / day',
-  '50 – 150 vehicles / day',
-  '150 – 400 vehicles / day',
-  '400+ vehicles / day',
+  { value: 'Under 50 vehicles / day', key: 'volUnder50' },
+  { value: '50 – 150 vehicles / day', key: 'vol50to150' },
+  { value: '150 – 400 vehicles / day', key: 'vol150to400' },
+  { value: '400+ vehicles / day', key: 'vol400Plus' },
 ];
 
 export default function HotelApplyModal({ isOpen, initialPlanId = 'signature', onClose }) {
-  const { isRtl } = useLanguage();
+  const { t, lang, isRtl } = useLanguage();
   const [form, setForm] = useState({
     venueName: '',
-    venueType: PROPERTY_TYPES[0],
+    venueType: PROPERTY_TYPES[0].value,
     contactName: '',
     email: '',
     phone: '',
     cityCountry: '',
-    dailyVolume: VOLUME_OPTIONS[1],
+    dailyVolume: VOLUME_OPTIONS[1].value,
     planId: initialPlanId || 'signature',
     notes: '',
   });
@@ -63,7 +63,7 @@ export default function HotelApplyModal({ isOpen, initialPlanId = 'signature', o
       form.email.trim().length < 5 ||
       form.phone.trim().length < 5
     ) {
-      setError('Please enter a valid property name, full name, work email, and phone number.');
+      setError(t('applyErrRequired'));
       return;
     }
 
@@ -90,7 +90,7 @@ export default function HotelApplyModal({ isOpen, initialPlanId = 'signature', o
       setSubmitted(true);
     } catch (err) {
       console.error('Partner application failed:', err);
-      setError('Could not submit your inquiry right now. Please try again or email support@tapbring.com.');
+      setError(t('applyErrSubmit'));
     } finally {
       setSubmitting(false);
     }
@@ -120,19 +120,19 @@ export default function HotelApplyModal({ isOpen, initialPlanId = 'signature', o
           maxWidth: '580px',
           maxHeight: '92vh',
           overflowY: 'auto',
-          background: 'var(--card-bg, #0f172a)',
-          border: '1px solid var(--card-border, rgba(255,255,255,0.12))',
+          background: 'var(--card-bg, #ffffff)',
+          border: '1px solid var(--card-border, #e2e8f0)',
           borderRadius: '22px',
           padding: '28px',
-          boxShadow: '0 24px 60px rgba(0,0,0,0.45)',
-          color: 'var(--text-main, #f8fafc)',
+          boxShadow: '0 24px 60px rgba(0,0,0,0.35)',
+          color: 'var(--text-main, #0f172a)',
           position: 'relative',
           textAlign: isRtl ? 'right' : 'left',
         }}
       >
         <button
           onClick={onClose}
-          aria-label="Close"
+          aria-label={t('close')}
           style={{
             position: 'absolute',
             top: '18px',
@@ -145,7 +145,7 @@ export default function HotelApplyModal({ isOpen, initialPlanId = 'signature', o
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            color: 'var(--text-muted, #94a3b8)',
+            color: 'var(--text-muted, #64748b)',
             cursor: 'pointer',
           }}
         >
@@ -170,14 +170,13 @@ export default function HotelApplyModal({ isOpen, initialPlanId = 'signature', o
               <CheckCircle2 size={34} />
             </div>
             <h3 style={{ margin: '0 0 10px 0', fontSize: '1.5rem', fontWeight: 900 }}>
-              Application Received
+              {t('applySuccessTitle')}
             </h3>
             <p style={{ margin: '0 0 24px 0', color: 'var(--text-muted)', lineHeight: 1.6 }}>
-              Thank you, <strong>{form.contactName}</strong>. Our hospitality team has received the request for{' '}
-              <strong>{form.venueName}</strong> and will reach out shortly to arrange your private walkthrough and 30-day pilot setup.
+              {t('applySuccessBody', { name: form.contactName, venue: form.venueName })}
             </p>
             <button onClick={onClose} className="btn-green" style={{ width: 'auto', padding: '12px 28px' }}>
-              Back to Tapbring
+              {t('backToApp')}
             </button>
           </div>
         ) : (
@@ -198,19 +197,19 @@ export default function HotelApplyModal({ isOpen, initialPlanId = 'signature', o
                 <Building2 size={19} />
               </div>
               <span style={{ fontSize: '0.78rem', fontWeight: 800, letterSpacing: '1.2px', textTransform: 'uppercase', color: 'var(--accent-green, #10b981)' }}>
-                Founding Partner Pilot
+                {t('applyEyebrow')}
               </span>
             </div>
 
             <h3 style={{ margin: '0 0 6px 0', fontSize: '1.5rem', fontWeight: 900 }}>
-              Bring Tapbring to Your Property
+              {t('applyTitle')}
             </h3>
             <p style={{ margin: '0 0 20px 0', fontSize: '0.92rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-              Share a few details about your hotel, restaurant, or destination. We’ll prepare a private live demo tailored to your entrances, parking layout, and guest standards.
+              {t('applySubtitle')}
             </p>
 
             {error && (
-              <div style={{ marginBottom: '16px', padding: '12px 14px', borderRadius: '12px', background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.35)', color: '#f87171', fontSize: '0.88rem', fontWeight: 600 }}>
+              <div style={{ marginBottom: '16px', padding: '12px 14px', borderRadius: '12px', background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.35)', color: '#dc2626', fontSize: '0.88rem', fontWeight: 600 }}>
                 {error}
               </div>
             )}
@@ -218,23 +217,23 @@ export default function HotelApplyModal({ isOpen, initialPlanId = 'signature', o
             <form onSubmit={handleSubmit} style={{ display: 'grid', gap: '14px' }}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
                 <div>
-                  <label style={labelStyle}>Property Name *</label>
+                  <label style={labelStyle}>{t('applyPropertyName')}</label>
                   <input
                     type="text"
                     required
                     minLength={2}
                     maxLength={120}
-                    placeholder="e.g., The Grand Palace Hotel"
+                    placeholder={t('applyPropertyNamePh')}
                     value={form.venueName}
                     onChange={handleChange('venueName')}
                     style={inputStyle}
                   />
                 </div>
                 <div>
-                  <label style={labelStyle}>Property Type</label>
+                  <label style={labelStyle}>{t('applyPropertyType')}</label>
                   <select value={form.venueType} onChange={handleChange('venueType')} style={inputStyle}>
                     {PROPERTY_TYPES.map((type) => (
-                      <option key={type} value={type}>{type}</option>
+                      <option key={type.value} value={type.value}>{t(type.key)}</option>
                     ))}
                   </select>
                 </div>
@@ -242,20 +241,20 @@ export default function HotelApplyModal({ isOpen, initialPlanId = 'signature', o
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
                 <div>
-                  <label style={labelStyle}>Your Full Name *</label>
+                  <label style={labelStyle}>{t('applyContactName')}</label>
                   <input
                     type="text"
                     required
                     minLength={2}
                     maxLength={100}
-                    placeholder="General Manager / Director"
+                    placeholder={t('applyContactNamePh')}
                     value={form.contactName}
                     onChange={handleChange('contactName')}
                     style={inputStyle}
                   />
                 </div>
                 <div>
-                  <label style={labelStyle}>Work Email *</label>
+                  <label style={labelStyle}>{t('applyWorkEmail')}</label>
                   <input
                     type="email"
                     required
@@ -271,7 +270,7 @@ export default function HotelApplyModal({ isOpen, initialPlanId = 'signature', o
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
                 <div>
-                  <label style={labelStyle}>Phone / WhatsApp *</label>
+                  <label style={labelStyle}>{t('applyPhoneWhatsapp')}</label>
                   <input
                     type="tel"
                     required
@@ -284,11 +283,11 @@ export default function HotelApplyModal({ isOpen, initialPlanId = 'signature', o
                   />
                 </div>
                 <div>
-                  <label style={labelStyle}>City & Country</label>
+                  <label style={labelStyle}>{t('applyCityCountry')}</label>
                   <input
                     type="text"
                     maxLength={120}
-                    placeholder="e.g., Tel Aviv, Israel"
+                    placeholder={t('applyCityCountryPh')}
                     value={form.cityCountry}
                     onChange={handleChange('cityCountry')}
                     style={inputStyle}
@@ -298,38 +297,40 @@ export default function HotelApplyModal({ isOpen, initialPlanId = 'signature', o
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
                 <div>
-                  <label style={labelStyle}>Preferred Plan</label>
+                  <label style={labelStyle}>{t('applyPreferredPlan')}</label>
                   <select value={form.planId} onChange={handleChange('planId')} style={inputStyle}>
-                    {STARTUP_PLANS.map((plan) => (
-                      <option key={plan.id} value={plan.id}>
-                        {plan.name} — {plan.price}{plan.period}
-                      </option>
-                    ))}
+                    {STARTUP_PLANS.map((rawPlan) => {
+                      const plan = getLocalizedPlan(rawPlan, lang);
+                      return (
+                        <option key={plan.id} value={plan.id}>
+                          {plan.name} — {plan.price}{plan.period}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
                 <div>
-                  <label style={labelStyle}>Estimated Daily Volume</label>
+                  <label style={labelStyle}>{t('applyDailyVolume')}</label>
                   <select value={form.dailyVolume} onChange={handleChange('dailyVolume')} style={inputStyle}>
                     {VOLUME_OPTIONS.map((vol) => (
-                      <option key={vol} value={vol}>{vol}</option>
+                      <option key={vol.value} value={vol.value}>{t(vol.key)}</option>
                     ))}
                   </select>
                 </div>
               </div>
 
               <div>
-                <label style={labelStyle}>Property Notes (Optional)</label>
+                <label style={labelStyle}>{t('applyNotes')}</label>
                 <textarea
                   rows={2}
                   maxLength={1000}
-                  placeholder="Number of entrances, wash bay or EV chargers, target launch date..."
+                  placeholder={t('applyNotesPh')}
                   value={form.notes}
                   onChange={handleChange('notes')}
                   style={{ ...inputStyle, resize: 'vertical', minHeight: '64px' }}
                 />
               </div>
 
-              {/* Privacy Policy Disclosure */}
               <div
                 style={{
                   display: 'flex',
@@ -338,7 +339,7 @@ export default function HotelApplyModal({ isOpen, initialPlanId = 'signature', o
                   padding: '12px 14px',
                   borderRadius: '12px',
                   background: 'rgba(148, 163, 184, 0.08)',
-                  border: '1px solid var(--card-border, rgba(255,255,255,0.08))',
+                  border: '1px solid var(--card-border, #e2e8f0)',
                   fontSize: '0.8rem',
                   color: 'var(--text-muted)',
                   lineHeight: 1.5,
@@ -346,9 +347,9 @@ export default function HotelApplyModal({ isOpen, initialPlanId = 'signature', o
               >
                 <ShieldCheck size={16} style={{ color: 'var(--accent-green, #10b981)', flexShrink: 0, marginTop: '2px' }} />
                 <span>
-                  By submitting this inquiry, you agree that Tapbring may contact you regarding private demos and property onboarding. We never sell or share partner contact information. View our{' '}
+                  {t('applyPrivacyConsent')}{' '}
                   <a href="https://tapbring.com/privacy" target="_blank" rel="noreferrer" style={{ color: 'var(--accent-green, #10b981)', fontWeight: 700, textDecoration: 'underline' }}>
-                    Privacy Policy
+                    {t('privacyPolicy')}
                   </a>.
                 </span>
               </div>
@@ -369,7 +370,7 @@ export default function HotelApplyModal({ isOpen, initialPlanId = 'signature', o
                 }}
               >
                 <Send size={17} />
-                <span>{submitting ? 'Submitting Request...' : 'Request Private Demo & 30-Day Pilot'}</span>
+                <span>{submitting ? t('applySubmitting') : t('applySubmitBtn')}</span>
               </button>
             </form>
           </>
@@ -392,9 +393,9 @@ const inputStyle = {
   boxSizing: 'border-box',
   padding: '11px 13px',
   borderRadius: '11px',
-  border: '1px solid var(--card-border, rgba(148,163,184,0.25))',
-  background: 'var(--bg-color, #020617)',
-  color: 'var(--text-main, #f8fafc)',
+  border: '1px solid var(--card-border, #cbd5e1)',
+  background: 'var(--bg-color, #ffffff)',
+  color: 'var(--text-main, #0f172a)',
   fontSize: '0.92rem',
   fontFamily: 'var(--font-ui)',
   outline: 'none',

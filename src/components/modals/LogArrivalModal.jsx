@@ -150,29 +150,39 @@ export default function LogArrivalModal({
 
     const normalizedPlate = formData.plate.trim().toUpperCase();
 
-    const activeSnap = await get(query(ref(db, 'tickets'), orderByChild('venueId'), equalTo(venueId)));
-    if (activeSnap.exists()) {
-      const allTickets = activeSnap.val();
-      const duplicateId = Object.keys(allTickets).find(id => {
-        const tk = allTickets[id];
-        const samePlate = tk.vehicle?.licensePlate?.trim().toUpperCase() === normalizedPlate;
-        const sameMake = (tk.vehicle?.make || '').trim().toUpperCase() === formData.make.trim().toUpperCase();
-        const sameModel = (tk.vehicle?.model || '').trim().toUpperCase() === formData.model.trim().toUpperCase();
-        const isStillParked = tk.status !== 'retrieved';
-        const isNotCurrentEdit = !editingTicket || id !== editingTicket.id;
-        return samePlate && sameMake && sameModel && isStillParked && isNotCurrentEdit;
-      });
+    const duplicateChecks = [
+      get(query(ref(db, 'tickets'), orderByChild('plateKey'), equalTo(normalizedPlate))),
+      get(query(ref(db, 'tickets'), orderByChild('venueId'), equalTo(venueId)))
+    ];
+    if (formData.customerId) {
+      duplicateChecks.push(
+        get(query(ref(db, 'tickets'), orderByChild('customerId'), equalTo(formData.customerId)))
+      );
+    }
 
-      if (duplicateId) {
-        const dup = allTickets[duplicateId];
-        const isSameVenue = dup.venueId === venueId;
-        setErrorMsg(
-          isSameVenue
-            ? t('errAlreadyParkedHere', { car: normalizedPlate, spot: dup.parkingSpot || 'Draft' })
-            : t('errParkedElsewhere', { car: normalizedPlate })
-        );
-        return;
-      }
+    const snaps = await Promise.all(duplicateChecks);
+    const combinedTickets = {};
+    snaps.forEach((snap) => {
+      if (snap.exists()) Object.assign(combinedTickets, snap.val());
+    });
+
+    const duplicateId = Object.keys(combinedTickets).find((id) => {
+      const tk = combinedTickets[id];
+      const samePlate = tk.vehicle?.licensePlate?.trim().toUpperCase() === normalizedPlate;
+      const isStillParked = tk.status !== 'retrieved';
+      const isNotCurrentEdit = !editingTicket || id !== editingTicket.id;
+      return samePlate && isStillParked && isNotCurrentEdit;
+    });
+
+    if (duplicateId) {
+      const dup = combinedTickets[duplicateId];
+      const isSameVenue = dup.venueId === venueId;
+      setErrorMsg(
+        isSameVenue
+          ? t('errAlreadyParkedHere', { car: normalizedPlate, spot: dup.parkingSpot || 'Draft' })
+          : t('errParkedElsewhere', { car: normalizedPlate })
+      );
+      return;
     }
 
     const fullPhone = `${formData.countryCode} ${formData.phone}`.trim();
@@ -190,18 +200,18 @@ export default function LogArrivalModal({
     if (editingTicket) {
       const baseUpdates = lockDetails
         ? {
-            parkingSpot: formData.spot,
-            keyHook: cleanedHook
-          }
+          parkingSpot: formData.spot,
+          keyHook: cleanedHook
+        }
         : {
-            guestPhone: fullPhone,
-            customerId: formData.customerId || null,
-            vehicle: { make: formData.make, model: formData.model, color: formData.color, licensePlate: normalizedPlate },
-            parkingSpot: formData.spot,
-            keyHook: cleanedHook,
-            status: editingTicket.status === 'draft' ? 'parked' : editingTicket.status,
-            'timestamps/parkedAt': editingTicket.status === 'draft' ? now : (editingTicket.timestamps?.parkedAt || now)
-          };
+          guestPhone: fullPhone,
+          customerId: formData.customerId || null,
+          vehicle: { make: formData.make, model: formData.model, color: formData.color, licensePlate: normalizedPlate },
+          parkingSpot: formData.spot,
+          keyHook: cleanedHook,
+          status: editingTicket.status === 'draft' ? 'parked' : editingTicket.status,
+          'timestamps/parkedAt': editingTicket.status === 'draft' ? now : (editingTicket.timestamps?.parkedAt || now)
+        };
 
       if (editingTicket.status === 'draft') {
         baseUpdates.parkedByUserId = auth.currentUser?.uid || editingTicket.parkedByUserId || null;
@@ -222,6 +232,7 @@ export default function LogArrivalModal({
       const ticketId = "tk_" + now.toString(36) + "_" + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "").slice(0, 12) : Math.random().toString(36).slice(2, 14));
       await set(ref(db, `tickets/${ticketId}`), {
         venueId: venueId,
+        plateKey: normalizedPlate,
         guestPhone: fullPhone,
         customerId: formData.customerId || null,
         isVipMember: Boolean(formData.isVipMember),

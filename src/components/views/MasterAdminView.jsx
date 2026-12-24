@@ -4,7 +4,8 @@ import {
   Droplets, Zap, BatteryCharging, ShieldCheck, Banknote, Lock, Unlock,
   X, Plus, FileText, Download, KeyRound, ShieldAlert, BarChart3, Map,
   Settings, User, Star, Sun, Moon, LayoutGrid, Menu, LogOut, Crown, Award,
-  MessageSquare, Radio, Palette, Building2, Sparkles, PanelLeftClose, PanelLeftOpen
+  MessageSquare, Radio, Palette, Building2, PanelLeftClose, PanelLeftOpen,
+  Clock, Search
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update, set, remove, query, orderByChild, equalTo } from 'firebase/database';
@@ -46,19 +47,22 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
   const { isDark, setTheme } = useTheme();
   const focusedTicketId = useFocusedTicket();
 
+  const isGroupAdmin = userProfile?.role === 'group_admin';
+  const portfolioId = isGroupAdmin ? (userProfile?.portfolioId || '') : '';
+
   const [activeSection, setActiveSection] = useState('operations');
   const [pendingSection, setPendingSection] = useState(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
-  // Enterprise multi-property switching state
-  const [activeVenueId, setActiveVenueId] = useState(venueId);
+  const [activeVenueId, setActiveVenueId] = useState(venueId || '');
   const [allVenuesMap, setAllVenuesMap] = useState({});
-  const [homePlanId, setHomePlanId] = useState('essential');
 
   useEffect(() => {
-    setActiveVenueId(venueId);
-  }, [venueId]);
+    if (!isGroupAdmin && venueId) {
+      setActiveVenueId(venueId);
+    }
+  }, [venueId, isGroupAdmin]);
 
   useEffect(() => {
     if (focusedTicketId) {
@@ -83,6 +87,11 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
   const [staffDirectory, setStaffDirectory] = useState({});
   const [selectedPayoutDate, setSelectedPayoutDate] = useState(() => getLocalDateKey(Date.now()));
   const [showAllMetricsDates, setShowAllMetricsDates] = useState(false);
+
+  // History tab filters
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyDate, setHistoryDate] = useState(() => getLocalDateKey(Date.now()));
+  const [showAllHistoryDates, setShowAllHistoryDates] = useState(true);
 
   // 6-Digit Manager Security PIN state
   const [managerPin, setManagerPin] = useState(DEFAULT_MANAGER_PIN);
@@ -130,60 +139,81 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
     );
   };
 
-  // Track home venue plan & portfolio venues (for Enterprise property switching)
   useEffect(() => {
-    const unsubHome = onValue(ref(db, `venues/${venueId}/settings`), (snap) => {
-      if (snap.exists()) {
-        const hs = snap.val();
-        setHomePlanId(hs.planId || (hs.tier === 2 ? 'signature' : 'essential'));
-      }
-    });
     const unsubVenues = onValue(ref(db, 'venues'), (snap) => {
       setAllVenuesMap(snap.exists() ? snap.val() : {});
     });
-    return () => {
-      unsubHome();
-      unsubVenues();
-    };
-  }, [venueId]);
+    return () => unsubVenues();
+  }, []);
+
+  const portfolioVenues = useMemo(() => {
+    const entries = Object.entries(allVenuesMap || {}).map(([id, v]) => ({ id, ...v }));
+    if (isGroupAdmin && portfolioId) {
+      return entries.filter((v) => v.portfolioId === portfolioId);
+    }
+    const home = entries.find((v) => v.id === venueId);
+    return home ? [home] : [{ id: venueId, name: venueName || venueId, parkingMap, settings: venueSettings }];
+  }, [allVenuesMap, isGroupAdmin, portfolioId, venueId, venueName, parkingMap, venueSettings]);
+
+  // Ensure group_admin always lands on a valid venue inside their portfolio
+  useEffect(() => {
+    if (isGroupAdmin && portfolioVenues.length > 0 && !portfolioVenues.some((v) => v.id === activeVenueId)) {
+      setActiveVenueId(portfolioVenues[0].id);
+    }
+  }, [isGroupAdmin, portfolioVenues, activeVenueId]);
 
   useEffect(() => {
-    const unsubscribeTickets = onValue(query(ref(db, 'tickets'), orderByChild('venueId'), equalTo(activeVenueId)), (snapshot) => {
-      if (snapshot.exists()) {
-        const data = snapshot.val();
-        const allTickets = Object.keys(data).map((key) => ({ id: key, ...data[key] })).filter((tk) => tk.venueId === activeVenueId);
+    if (!activeVenueId) return undefined;
 
-        setParkedCars(
-          allTickets
-            .filter((tk) => tk.status !== 'retrieved')
-            .sort((a, b) => ((b.timestamps && b.timestamps.parkedAt) || 0) - ((a.timestamps && a.timestamps.parkedAt) || 0))
-        );
-        setHistory(
-          allTickets
-            .filter((tk) => tk.status === 'retrieved')
-            .sort((a, b) => ((b.timestamps && b.timestamps.retrievedAt) || 0) - ((a.timestamps && a.timestamps.retrievedAt) || 0))
-        );
+    // Immediately clear previous venue's tickets so nothing leaks while switching
+    setParkedCars([]);
+    setHistory([]);
+    setSelectedMapTicket(null);
 
-        const memory = {};
-        allTickets.forEach((tk) => {
-          if (tk.vehicle?.licensePlate && typeof tk.vehicle.licensePlate === 'string') {
-            memory[tk.vehicle.licensePlate.toUpperCase()] = tk;
-          }
-        });
-        setKnownPlates(memory);
+    const unsubscribeTickets = onValue(
+      query(ref(db, 'tickets'), orderByChild('venueId'), equalTo(activeVenueId)),
+      (snapshot) => {
+        if (snapshot.exists()) {
+          const data = snapshot.val();
+          const allTickets = Object.keys(data).map((key) => ({ id: key, ...data[key] })).filter((tk) => tk.venueId === activeVenueId);
 
-        const now = Date.now();
-        allTickets.forEach((tk) => {
-          const refTime = tk.timestamps?.retrievedAt || tk.timestamps?.parkedAt || 0;
-          if (tk.status === 'retrieved' && tk.damagePhotos && refTime > 0 && now - refTime > PHOTO_RETENTION_MS) {
-            update(ref(db, `tickets/${tk.id}`), { damagePhotos: null });
-          }
-        });
-      } else {
+          setParkedCars(
+            allTickets
+              .filter((tk) => tk.status !== 'retrieved')
+              .sort((a, b) => ((b.timestamps && b.timestamps.parkedAt) || 0) - ((a.timestamps && a.timestamps.parkedAt) || 0))
+          );
+          setHistory(
+            allTickets
+              .filter((tk) => tk.status === 'retrieved')
+              .sort((a, b) => ((b.timestamps && b.timestamps.retrievedAt) || 0) - ((a.timestamps && a.timestamps.retrievedAt) || 0))
+          );
+
+          const memory = {};
+          allTickets.forEach((tk) => {
+            if (tk.vehicle?.licensePlate && typeof tk.vehicle.licensePlate === 'string') {
+              memory[tk.vehicle.licensePlate.toUpperCase()] = tk;
+            }
+          });
+          setKnownPlates(memory);
+
+          const now = Date.now();
+          allTickets.forEach((tk) => {
+            const refTime = tk.timestamps?.retrievedAt || tk.timestamps?.parkedAt || 0;
+            if (tk.status === 'retrieved' && tk.damagePhotos && refTime > 0 && now - refTime > PHOTO_RETENTION_MS) {
+              update(ref(db, `tickets/${tk.id}`), { damagePhotos: null });
+            }
+          });
+        } else {
+          setParkedCars([]);
+          setHistory([]);
+        }
+      },
+      (err) => {
+        console.error(`Ticket read error for ${activeVenueId}:`, err);
         setParkedCars([]);
         setHistory([]);
       }
-    });
+    );
 
     const unsubscribeSettings = onValue(ref(db, `venues/${activeVenueId}/settings`), (snapshot) => {
       if (snapshot.exists()) {
@@ -255,7 +285,6 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
   const activeVenueName = activeVenueObj?.name || (activeVenueId === venueId ? venueName : activeVenueId);
   const activeParkingMap = activeVenueObj?.parkingMap || (activeVenueId === venueId ? parkingMap : []);
 
-  // 5-Plan Feature Gates (mapped 1-to-1 with planConfig.js)
   const venuePlanId = venueSettings.planId || (venueSettings.tier === 2 ? 'signature' : 'essential');
   const planMeta = PLAN_LABELS[venuePlanId] || PLAN_LABELS.essential;
   const canLiveMap = hasPlanFeature(venuePlanId, 'liveParkingMap');
@@ -268,19 +297,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
   const canHostessSync = hasPlanFeature(venuePlanId, 'hostessSync');
   const canMultiEntrance = hasPlanFeature(venuePlanId, 'multiEntranceRouting');
   const canCustomBranding = hasPlanFeature(venuePlanId, 'customBranding');
-  const canMultiProperty = hasPlanFeature(venuePlanId, 'multiProperty') || hasPlanFeature(homePlanId, 'multiProperty');
-
-  const portfolioId = userProfile?.portfolioId || allVenuesMap[venueId]?.portfolioId || '';
-
-  const portfolioVenues = useMemo(() => {
-    const entries = Object.entries(allVenuesMap || {}).map(([id, v]) => ({ id, ...v }));
-    if (portfolioId) {
-      const matched = entries.filter((v) => v.portfolioId === portfolioId || v.id === venueId);
-      if (matched.length > 0) return matched;
-    }
-    const home = entries.find((v) => v.id === venueId);
-    return home ? [home] : [{ id: venueId, name: venueName || venueId, parkingMap, settings: venueSettings }];
-  }, [allVenuesMap, portfolioId, venueId, venueName, parkingMap, venueSettings]);
+  const canMultiProperty = isGroupAdmin && Boolean(portfolioId);
 
   const formatDateTime = (timestamp) => {
     if (!timestamp) return { date: '-', time: '-' };
@@ -314,14 +331,14 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
       const multi =
         s.activeShifts && typeof s.activeShifts === 'object'
           ? Object.entries(s.activeShifts)
-            .filter(([, sh]) => sh && sh.name && (!sh.startedAt || nowMs - sh.startedAt < SHIFT_TTL_MS))
-            .map(([sid, sh]) => ({
-              ...s,
-              staffUid,
-              sessionId: sid,
-              shiftKey: `${staffUid}_${sid}`,
-              activeShift: sh
-            }))
+              .filter(([, sh]) => sh && sh.name && (!sh.startedAt || nowMs - sh.startedAt < SHIFT_TTL_MS))
+              .map(([sid, sh]) => ({
+                ...s,
+                staffUid,
+                sessionId: sid,
+                shiftKey: `${staffUid}_${sid}`,
+                activeShift: sh
+              }))
           : [];
       if (multi.length > 0) return multi;
       if (s.activeShift?.name && (!s.activeShift.startedAt || nowMs - s.activeShift.startedAt < SHIFT_TTL_MS)) {
@@ -525,7 +542,8 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
       icon: LayoutGrid,
       badge: canLiveMap && totalMapSpots > 0 ? `${occupiedSpots.length}/${totalMapSpots}` : null,
       tierReq: canLiveMap ? null : 'Boutique'
-    }
+    },
+    { id: 'history', label: 'History', icon: Clock, badge: history.length > 0 ? history.length : null, tierReq: null }
   ];
 
   const managerNavItems = [
@@ -538,19 +556,21 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
       tierReq: canStaffRatings ? null : 'Boutique'
     },
     { id: 'map_editor', label: 'Lot Blueprint', icon: Map, badge: null, tierReq: canMapEditor ? null : 'Boutique' },
-    {
-      id: 'portfolio',
-      label: 'Portfolio HQ',
-      icon: Building2,
-      badge: canMultiProperty && portfolioVenues.length > 1 ? portfolioVenues.length : null,
-      tierReq: canMultiProperty ? null : 'Enterprise'
-    },
+    ...(isGroupAdmin
+      ? [{
+          id: 'portfolio',
+          label: 'Portfolio HQ',
+          icon: Building2,
+          badge: portfolioVenues.length > 0 ? portfolioVenues.length : null,
+          tierReq: null
+        }]
+      : []),
     { id: 'settings', label: t('settingsTab'), icon: Settings, badge: null, tierReq: null }
   ];
 
   const renderSidebarContent = () => (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      {/* Brand + Property + Enterprise Switcher */}
+      {/* Brand + Property + Group Admin Switcher */}
       <div style={{ padding: sidebarCollapsed ? '18px 10px 14px 10px' : '20px 18px 16px 18px', borderBottom: '1px solid var(--card-border)', flexShrink: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: sidebarCollapsed ? 'center' : 'space-between', marginBottom: sidebarCollapsed ? 0 : '14px', gap: '6px' }}>
           {!sidebarCollapsed && <TapbringWordmark size={26} dark={isDark} />}
@@ -574,7 +594,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
         </div>
         {!sidebarCollapsed && (
           <>
-            {canMultiProperty && portfolioVenues.length > 1 ? (
+            {canMultiProperty && portfolioVenues.length > 0 ? (
               <select
                 className="vibrant-input"
                 aria-label="Switch active property"
@@ -596,8 +616,8 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '6px', flexWrap: 'wrap' }}>
               <span
                 style={{
-                  background: planMeta.badgeBg,
-                  color: planMeta.badgeColor,
+                  background: isGroupAdmin ? '#ede9fe' : planMeta.badgeBg,
+                  color: isGroupAdmin ? '#6d28d9' : planMeta.badgeColor,
                   padding: '2px 8px',
                   borderRadius: '999px',
                   fontSize: '0.68rem',
@@ -610,7 +630,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                 }}
               >
                 <Crown size={11} />
-                <span>{planMeta.name} Plan</span>
+                <span>{isGroupAdmin ? `Group Admin • ${portfolioId}` : `${planMeta.name} Plan`}</span>
               </span>
             </div>
           </>
@@ -727,7 +747,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
         </div>
       </div>
 
-      {/* Bottom Controls: Theme + Language + Logout */}
+      {/* Bottom Controls */}
       <div style={{ padding: sidebarCollapsed ? '12px 8px' : '14px 12px', borderTop: '1px solid var(--card-border)', display: 'flex', flexDirection: 'column', gap: '8px', flexShrink: 0 }}>
         <div style={{ display: 'flex', flexDirection: sidebarCollapsed ? 'column' : 'row', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
           <button
@@ -926,6 +946,43 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
           border-radius: 16px;
           padding: 16px 18px;
         }
+        .ma-ops-split {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) 210px;
+          gap: 18px;
+          align-items: start;
+        }
+        .ma-shift-rail {
+          background: var(--card-bg);
+          border: 1px solid var(--card-border);
+          border-radius: 16px;
+          padding: 14px;
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+        }
+        .ma-shift-staff-card {
+          position: relative;
+          background: var(--bg-color);
+          border: 1px solid var(--card-border);
+          border-radius: 14px;
+          padding: 14px 10px 12px 10px;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          text-align: center;
+          gap: 6px;
+        }
+        @media (max-width: 1100px) {
+          .ma-ops-split {
+            grid-template-columns: 1fr;
+          }
+          .ma-shift-rail-list {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+            gap: 10px;
+          }
+        }
         @media (max-width: 920px) {
           .ma-sidebar {
             position: fixed;
@@ -985,6 +1042,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                 <h1 className="heading-dashboard" style={{ margin: 0, fontSize: '1.65rem' }}>
                   {activeSection === 'operations' && t('liveOperations')}
                   {activeSection === 'live_map' && 'Live Floor Map'}
+                  {activeSection === 'history' && 'Vehicle History'}
                   {activeSection === 'metrics' && t('metricsTab')}
                   {activeSection === 'ratings' && 'Staff & Valet Ratings'}
                   {activeSection === 'map_editor' && 'Lot Blueprint Studio'}
@@ -1000,7 +1058,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
             </button>
           </div>
 
-          {/* ===================== SECTION 1: LIVE OPERATIONS (ALL TIERS) ===================== */}
+          {/* ===================== SECTION 1: LIVE OPERATIONS + VERTICAL ON-SHIFT RAIL ===================== */}
           {activeSection === 'operations' && (
             <div className="animate-slide-up">
               <div className="ma-kpi-grid">
@@ -1030,187 +1088,222 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                 </div>
               </div>
 
-              {canMultiShift && onShiftStaff.length > 0 && (
-                <div style={{ background: 'var(--card-bg)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '12px 16px', marginBottom: '16px', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                  <span className="inline-icon-row" style={{ fontSize: '0.78rem', fontWeight: 900, color: 'var(--accent-green)', textTransform: 'uppercase', letterSpacing: '0.8px' }}>
-                    <User size={14} strokeWidth={2.5} />
-                    <span>{t('onShiftNow')}:</span>
-                  </span>
-                  {onShiftStaff.map((s) => (
-                    <span
-                      key={s.shiftKey}
-                      className="inline-icon-row"
-                      style={{ background: 'var(--bg-color)', border: '1px solid var(--card-border)', padding: '5px 11px', borderRadius: '999px', fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-main)' }}
-                    >
-                      <span>{s.activeShift.name}</span>
-                      {s.activeShift.phone && (
-                        <span style={{ color: 'var(--text-muted)', fontSize: '0.76rem' }} dir="ltr">• {s.activeShift.phone}</span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => handleClearStaffShift(s.staffUid, s.sessionId)}
-                        title="Remove from shift"
-                        aria-label="Remove from shift"
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: 'var(--text-muted)',
-                          padding: 0,
-                          marginInlineStart: '2px',
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center'
-                        }}
-                      >
-                        <X size={13} strokeWidth={2.5} />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              <div style={{ overflowX: 'auto' }}>
-                <table className="luxury-table">
-                  <thead>
-                    <tr>
-                      <th>{t('vehicle')}</th>
-                      <th>{t('plateCol')}</th>
-                      <th>{t('spot')}</th>
-                      <th>{t('valetStaffCol')}</th>
-                      <th>{t('valetStatus')}</th>
-                      {canUseWashEv && <th>{t('servicesCol')}</th>}
-                      <th>{t('timeParkedCol')}</th>
-                      <th>{t('actionsCol')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {parkedCars.map((tk) => {
-                      const { time } = formatDateTime(tk.timestamps?.parkedAt);
-                      return (
-                        <tr
-                          key={tk.id}
-                          data-ticket-id={tk.id}
-                          style={
-                            focusedTicketId === tk.id
-                              ? { background: 'rgba(52, 211, 153, 0.18)', outline: '2px solid #34d399', outlineOffset: '-2px' }
-                              : undefined
-                          }
-                        >
-                          <td style={{ color: 'var(--text-main)', fontWeight: 700 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                              <span>{tk.vehicle?.make || 'Waiting for details'} {tk.vehicle?.model || ''}</span>
-                              {canVipDesk && tk.isVipMember && (
-                                <span
-                                  className="inline-icon-row"
-                                  style={{ background: 'rgba(245, 158, 11, 0.16)', color: '#d97706', padding: '2px 7px', borderRadius: '999px', fontSize: '0.68rem', fontWeight: 900 }}
-                                >
-                                  <Crown size={11} />
-                                  <span>VIP</span>
-                                </span>
-                              )}
-                              {canHostessSync && (tk.tableNumber || tk.billSyncStatus) && (
-                                <span
-                                  style={{ background: 'rgba(139, 92, 246, 0.14)', color: '#8b5cf6', padding: '2px 7px', borderRadius: '999px', fontSize: '0.68rem', fontWeight: 900 }}
-                                >
-                                  {tk.tableNumber ? `Table ${tk.tableNumber}` : 'Pre-Staged'}
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td style={{ fontWeight: 600 }}>{tk.vehicle?.licensePlate || '-'}</td>
-                          <td style={{ fontWeight: 800 }}>{tk.parkingSpot || '-'}</td>
-                          <td>
-                            <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--text-main)' }}>
-                              {tk.parkedByName || staffDirectory[tk.parkedByUserId]?.name || staffDirectory[tk.parkedByUserId]?.email || '-'}
-                            </div>
-                            {tk.parkedByPhone && (
-                              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }} dir="ltr">
-                                {tk.parkedByPhone}
-                              </div>
-                            )}
-                          </td>
-                          <td>
-                            {tk.status === 'draft' && <span className="status-badge status-draft">Draft</span>}
-                            {tk.status === 'parked' && <span className="status-badge status-parked">Parked</span>}
-                            {tk.status === 'requested' && <span className="status-badge status-requested">Requested</span>}
-                            {tk.status === 'incoming' && <span className="status-badge status-incoming">Transit</span>}
-                            {tk.status === 'ready' && <span className="status-badge status-ready">Ready</span>}
-                          </td>
-                          {canUseWashEv && (
-                            <td>
-                              {!tk.wantsWash && !tk.wantsEvCharge && <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>{t('notOrdered')}</span>}
-                              {tk.wantsWash && tk.washStatus === 'queued' && <span className="status-badge wash-queued">Queued</span>}
-                              {tk.wantsWash && tk.washStatus === 'washing' && <span className="status-badge wash-washing">Washing</span>}
-                              {tk.wantsWash && tk.washStatus === 'completed' && <span className="status-badge wash-completed">Completed</span>}
-                              {tk.wantsEvCharge && (
-                                <div style={{ marginTop: tk.wantsWash ? '6px' : 0 }}>
-                                  <span className="status-badge" style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a', fontSize: '0.74rem', padding: '3px 8px' }}>
-                                    {tk.evStatus === 'completed' ? (
-                                      <><BatteryCharging size={13} strokeWidth={2.4} /><span>EV Done</span></>
-                                    ) : tk.evStatus === 'charging' ? (
-                                      <><Zap size={13} strokeWidth={2.4} /><span>Charging</span></>
-                                    ) : (
-                                      <><Zap size={13} strokeWidth={2.4} /><span>EV Queued</span></>
-                                    )}
+              <div className={canMultiShift ? 'ma-ops-split' : undefined}>
+                <div style={{ overflowX: 'auto', minWidth: 0 }}>
+                  <table className="luxury-table">
+                    <thead>
+                      <tr>
+                        <th>{t('vehicle')}</th>
+                        <th>{t('plateCol')}</th>
+                        <th>{t('spot')}</th>
+                        <th>{t('valetStaffCol')}</th>
+                        <th>{t('valetStatus')}</th>
+                        {canUseWashEv && <th>{t('servicesCol')}</th>}
+                        <th>{t('timeParkedCol')}</th>
+                        <th>{t('actionsCol')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {parkedCars.map((tk) => {
+                        const { time } = formatDateTime(tk.timestamps?.parkedAt);
+                        return (
+                          <tr
+                            key={tk.id}
+                            data-ticket-id={tk.id}
+                            style={
+                              focusedTicketId === tk.id
+                                ? { background: 'rgba(52, 211, 153, 0.18)', outline: '2px solid #34d399', outlineOffset: '-2px' }
+                                : undefined
+                            }
+                          >
+                            <td style={{ color: 'var(--text-main)', fontWeight: 700 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                <span>{tk.vehicle?.make || 'Waiting for details'} {tk.vehicle?.model || ''}</span>
+                                {canVipDesk && tk.isVipMember && (
+                                  <span
+                                    className="inline-icon-row"
+                                    style={{ background: 'rgba(245, 158, 11, 0.16)', color: '#d97706', padding: '2px 7px', borderRadius: '999px', fontSize: '0.68rem', fontWeight: 900 }}
+                                  >
+                                    <Crown size={11} />
+                                    <span>VIP</span>
                                   </span>
+                                )}
+                                {canHostessSync && (tk.tableNumber || tk.billSyncStatus) && (
+                                  <span
+                                    style={{ background: 'rgba(139, 92, 246, 0.14)', color: '#8b5cf6', padding: '2px 7px', borderRadius: '999px', fontSize: '0.68rem', fontWeight: 900 }}
+                                  >
+                                    {tk.tableNumber ? `Table ${tk.tableNumber}` : 'Pre-Staged'}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td style={{ fontWeight: 600 }}>{tk.vehicle?.licensePlate || '-'}</td>
+                            <td style={{ fontWeight: 800 }}>{tk.parkingSpot || '-'}</td>
+                            <td>
+                              <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--text-main)' }}>
+                                {tk.parkedByName || staffDirectory[tk.parkedByUserId]?.name || staffDirectory[tk.parkedByUserId]?.email || '-'}
+                              </div>
+                              {tk.parkedByPhone && (
+                                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }} dir="ltr">
+                                  {tk.parkedByPhone}
                                 </div>
                               )}
                             </td>
-                          )}
-                          <td style={{ fontWeight: 500 }}>{tk.status === 'draft' ? '-' : time}</td>
-                          <td>
-                            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                              <button onClick={() => setDraftToEdit(tk)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>{t('editBtn')}</button>
-                              {isRegisteredTicket(tk) ? (
-                                <button
-                                  onClick={() => setVerifyModalTicket(tk)}
-                                  className="btn-outline"
-                                  title="Registered Guest — Verify ID / Dead-Battery PIN Release"
-                                  style={{
-                                    padding: '6px 11px',
-                                    fontSize: '0.78rem',
-                                    boxShadow: 'none',
-                                    width: 'auto',
-                                    borderColor: '#f59e0b',
-                                    color: '#d97706',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px'
-                                  }}
-                                >
-                                  <Lock size={13} />
-                                  <span>Verify / PIN</span>
-                                </button>
-                              ) : (
-                                <button
-                                  onClick={() => setQrModalTicket(tk.id)}
-                                  className="btn-outline"
-                                  style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}
-                                >
-                                  QR
-                                </button>
-                              )}
-                              {tk.damagePhotos && Object.keys(tk.damagePhotos).length > 0 && (
-                                <button
-                                  onClick={() => setInspectTicket(tk)}
-                                  className="btn-outline"
-                                  title="View Arrival Inspection"
-                                  style={{ padding: '6px 10px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)', display: 'inline-flex', alignItems: 'center' }}
-                                >
-                                  <ShieldCheck size={15} strokeWidth={2.3} />
-                                </button>
-                              )}
-                              <button onClick={() => handleAdminDelete(tk)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>{t('delBtn')}</button>
+                            <td>
+                              {tk.status === 'draft' && <span className="status-badge status-draft">Draft</span>}
+                              {tk.status === 'parked' && <span className="status-badge status-parked">Parked</span>}
+                              {tk.status === 'requested' && <span className="status-badge status-requested">Requested</span>}
+                              {tk.status === 'incoming' && <span className="status-badge status-incoming">Transit</span>}
+                              {tk.status === 'ready' && <span className="status-badge status-ready">Ready</span>}
+                            </td>
+                            {canUseWashEv && (
+                              <td>
+                                {!tk.wantsWash && !tk.wantsEvCharge && <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>{t('notOrdered')}</span>}
+                                {tk.wantsWash && tk.washStatus === 'queued' && <span className="status-badge wash-queued">Queued</span>}
+                                {tk.wantsWash && tk.washStatus === 'washing' && <span className="status-badge wash-washing">Washing</span>}
+                                {tk.wantsWash && tk.washStatus === 'completed' && <span className="status-badge wash-completed">Completed</span>}
+                                {tk.wantsEvCharge && (
+                                  <div style={{ marginTop: tk.wantsWash ? '6px' : 0 }}>
+                                    <span className="status-badge" style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a', fontSize: '0.74rem', padding: '3px 8px' }}>
+                                      {tk.evStatus === 'completed' ? (
+                                        <><BatteryCharging size={13} strokeWidth={2.4} /><span>EV Done</span></>
+                                      ) : tk.evStatus === 'charging' ? (
+                                        <><Zap size={13} strokeWidth={2.4} /><span>Charging</span></>
+                                      ) : (
+                                        <><Zap size={13} strokeWidth={2.4} /><span>EV Queued</span></>
+                                      )}
+                                    </span>
+                                  </div>
+                                )}
+                              </td>
+                            )}
+                            <td style={{ fontWeight: 500 }}>{tk.status === 'draft' ? '-' : time}</td>
+                            <td>
+                              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                                <button onClick={() => setDraftToEdit(tk)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>{t('editBtn')}</button>
+                                {isRegisteredTicket(tk) ? (
+                                  <button
+                                    onClick={() => setVerifyModalTicket(tk)}
+                                    className="btn-outline"
+                                    title="Registered Guest — Verify ID / Dead-Battery PIN Release"
+                                    style={{
+                                      padding: '6px 11px',
+                                      fontSize: '0.78rem',
+                                      boxShadow: 'none',
+                                      width: 'auto',
+                                      borderColor: '#f59e0b',
+                                      color: '#d97706',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '4px'
+                                    }}
+                                  >
+                                    <Lock size={13} />
+                                    <span>Verify / PIN</span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    onClick={() => setQrModalTicket(tk.id)}
+                                    className="btn-outline"
+                                    style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}
+                                  >
+                                    QR
+                                  </button>
+                                )}
+                                {tk.damagePhotos && Object.keys(tk.damagePhotos).length > 0 && (
+                                  <button
+                                    onClick={() => setInspectTicket(tk)}
+                                    className="btn-outline"
+                                    title="View Arrival Inspection"
+                                    style={{ padding: '6px 10px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)', display: 'inline-flex', alignItems: 'center' }}
+                                  >
+                                    <ShieldCheck size={15} strokeWidth={2.3} />
+                                  </button>
+                                )}
+                                <button onClick={() => handleAdminDelete(tk)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>{t('delBtn')}</button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {parkedCars.length === 0 && (
+                        <tr><td colSpan={canUseWashEv ? 8 : 7} style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)' }}>{t('noCarsOnSite')}</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Vertical On-Shift Staff Side Panel */}
+                {canMultiShift && (
+                  <aside className="ma-shift-rail">
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', paddingBottom: '8px', borderBottom: '1px solid var(--card-border)' }}>
+                      <span className="inline-icon-row" style={{ fontSize: '0.72rem', fontWeight: 900, color: 'var(--accent-green)', textTransform: 'uppercase', letterSpacing: '0.8px' }}>
+                        <User size={13} strokeWidth={2.5} />
+                        <span>{t('onShiftNow')}</span>
+                      </span>
+                      <span className="ma-nav-badge">{onShiftStaff.length}</span>
+                    </div>
+
+                    {onShiftStaff.length === 0 ? (
+                      <div style={{ padding: '18px 8px', textAlign: 'center', fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                        No valets clocked in right now.
+                      </div>
+                    ) : (
+                      <div className="ma-shift-rail-list" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        {onShiftStaff.map((s) => (
+                          <div key={s.shiftKey} className="ma-shift-staff-card">
+                            <button
+                              type="button"
+                              onClick={() => handleClearStaffShift(s.staffUid, s.sessionId)}
+                              title="Remove from shift"
+                              aria-label="Remove from shift"
+                              style={{
+                                position: 'absolute',
+                                top: '6px',
+                                insetInlineEnd: '6px',
+                                background: 'transparent',
+                                border: 'none',
+                                color: 'var(--text-muted)',
+                                cursor: 'pointer',
+                                padding: '2px',
+                                display: 'inline-flex',
+                                alignItems: 'center'
+                              }}
+                            >
+                              <X size={13} strokeWidth={2.5} />
+                            </button>
+
+                            <div
+                              style={{
+                                width: '44px',
+                                height: '44px',
+                                borderRadius: '999px',
+                                background: 'rgba(16, 185, 129, 0.14)',
+                                border: '1.5px solid rgba(16, 185, 129, 0.45)',
+                                color: 'var(--accent-green)',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center'
+                              }}
+                            >
+                              <User size={21} strokeWidth={2.3} />
                             </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {parkedCars.length === 0 && (
-                      <tr><td colSpan={canUseWashEv ? 8 : 7} style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)' }}>{t('noCarsOnSite')}</td></tr>
+
+                            <div style={{ fontWeight: 800, fontSize: '0.88rem', color: 'var(--text-main)', lineHeight: 1.25, wordBreak: 'break-word' }}>
+                              {s.activeShift.name}
+                            </div>
+
+                            {s.activeShift.phone && (
+                              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }} dir="ltr">
+                                {s.activeShift.phone}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
                     )}
-                  </tbody>
-                </table>
+                  </aside>
+                )}
               </div>
             </div>
           )}
@@ -1257,6 +1350,159 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
             )
           )}
 
+          {/* ===================== SECTION 2B: COMPLETED VEHICLE HISTORY (ALL PLANS) ===================== */}
+          {activeSection === 'history' && (() => {
+            const q = historySearch.trim().toLowerCase();
+            const slaMins = Number(venueSettings.slaTargetMinutes ?? 5);
+            const slaMs = slaMins * 60 * 1000;
+
+            const filteredList = history.filter((tk) => {
+              if (!showAllHistoryDates) {
+                const refTs = tk.timestamps?.retrievedAt || tk.timestamps?.parkedAt;
+                if (!refTs || getLocalDateKey(refTs) !== historyDate) return false;
+              }
+              if (!q) return true;
+              const parkedName = (tk.parkedByName || staffDirectory[tk.parkedByUserId]?.name || '').toLowerCase();
+              const deliveredName = (tk.retrievedByName || staffDirectory[tk.retrievedByUserId]?.name || '').toLowerCase();
+              return (
+                (tk.vehicle?.licensePlate || '').toLowerCase().includes(q) ||
+                (tk.vehicle?.make || '').toLowerCase().includes(q) ||
+                (tk.vehicle?.model || '').toLowerCase().includes(q) ||
+                (tk.parkingSpot || '').toLowerCase().includes(q) ||
+                parkedName.includes(q) ||
+                deliveredName.includes(q)
+              );
+            });
+
+            return (
+              <div className="animate-slide-up" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div className="editor-card" style={{ marginBottom: 0, display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <div style={{ position: 'relative', flex: '1 1 240px', maxWidth: '400px' }}>
+                    <Search size={15} style={{ position: 'absolute', top: '50%', insetInlineStart: '12px', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                    <input
+                      type="text"
+                      className="vibrant-input"
+                      style={{ marginBottom: 0, paddingInlineStart: '34px' }}
+                      placeholder="Search plate, car, spot, or valet..."
+                      value={historySearch}
+                      onChange={(e) => setHistorySearch(e.target.value)}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <input
+                      type="date"
+                      className="vibrant-input"
+                      style={{ width: 'auto', marginBottom: 0, padding: '8px 12px' }}
+                      value={historyDate}
+                      onChange={(e) => { setHistoryDate(e.target.value); setShowAllHistoryDates(false); }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowAllHistoryDates((prev) => !prev)}
+                      className={showAllHistoryDates ? 'btn-green' : 'btn-outline'}
+                      style={{ width: 'auto', padding: '9px 14px', fontSize: '0.82rem', boxShadow: 'none' }}
+                    >
+                      {showAllHistoryDates ? t('showingAllTime') : t('viewAllDates')}
+                    </button>
+                  </div>
+                </div>
+
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="luxury-table">
+                    <thead>
+                      <tr>
+                        <th>{t('vehicle')}</th>
+                        <th>{t('plateCol')}</th>
+                        <th>{t('spot')}</th>
+                        <th>{t('valetStaffCol')}</th>
+                        <th>{t('date')}</th>
+                        <th>Delivered</th>
+                        <th>{t('retrievalTimeCol')}</th>
+                        <th>Rating</th>
+                        <th>{t('inspectionCol')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredList.map((tk) => {
+                        const arrivedDt = formatDateTime(tk.timestamps?.parkedAt);
+                        const deliveredDt = formatDateTime(tk.timestamps?.retrievedAt);
+                        const retrievedAt = tk.timestamps?.retrievedAt || 0;
+                        const readyAt = tk.timestamps?.readyAt || 0;
+                        const requestedAt = tk.timestamps?.requestedAt || 0;
+                        const valetDoneAt = readyAt > requestedAt ? readyAt : retrievedAt;
+                        const ms = valetDoneAt > requestedAt && requestedAt > 0 ? valetDoneAt - requestedAt : 0;
+                        const totalSecs = Math.floor(ms / 1000);
+                        const mins = Math.floor(totalSecs / 60);
+                        const secs = totalSecs % 60;
+                        const guestWaitMs = readyAt > 0 && retrievedAt > readyAt ? retrievedAt - readyAt : 0;
+                        const guestWaitMins = Math.floor(guestWaitMs / 60000);
+                        const guestWaitSecs = Math.floor((guestWaitMs % 60000) / 1000);
+                        const parkedName = tk.parkedByName || staffDirectory[tk.parkedByUserId]?.name || staffDirectory[tk.parkedByUserId]?.email || '-';
+                        const deliveredName = tk.retrievedByName || staffDirectory[tk.retrievedByUserId]?.name || '';
+
+                        return (
+                          <tr key={tk.id}>
+                            <td style={{ fontWeight: 700, color: 'var(--text-main)' }}>
+                              {tk.vehicle?.make || 'Unknown'} {tk.vehicle?.model || ''}
+                            </td>
+                            <td style={{ fontWeight: 700 }}>{tk.vehicle?.licensePlate || '-'}</td>
+                            <td style={{ fontWeight: 700 }}>{tk.parkingSpot || '-'}</td>
+                            <td style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                              <div><strong style={{ color: 'var(--text-main)' }}>{parkedName}</strong></div>
+                              {deliveredName && deliveredName !== parkedName && (
+                                <div style={{ fontSize: '0.74rem' }}>{t('deliveredByLabel')}: {deliveredName}</div>
+                              )}
+                            </td>
+                            <td style={{ fontWeight: 500, fontSize: '0.84rem' }}>{arrivedDt.date}</td>
+                            <td style={{ fontWeight: 600, fontSize: '0.84rem' }}>{deliveredDt.time}</td>
+                            <td style={{ fontWeight: 800 }}>
+                              <div style={{ color: ms > slaMs ? 'var(--danger-red)' : 'var(--accent-green)' }}>
+                                {ms > 0 ? `${mins}m ${secs}s` : '-'}
+                              </div>
+                              {guestWaitMs >= 30000 && (
+                                <div style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+                                  Guest pickup +{guestWaitMins}m {guestWaitSecs}s
+                                </div>
+                              )}
+                            </td>
+                            <td>
+                              {tk.valetRating ? (
+                                <span className="inline-icon-row" style={{ color: '#f59e0b', fontWeight: 800, fontSize: '0.84rem' }}>
+                                  <Star size={14} fill="#f59e0b" color="#f59e0b" />
+                                  <span>{tk.valetRating.stars}.0</span>
+                                </span>
+                              ) : (
+                                <span style={{ color: 'var(--text-muted)' }}>-</span>
+                              )}
+                            </td>
+                            <td>
+                              {tk.damagePhotos && Object.keys(tk.damagePhotos).length > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setInspectTicket(tk)}
+                                  className="btn-outline"
+                                  style={{ padding: '5px 10px', fontSize: '0.76rem', boxShadow: 'none', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                                >
+                                  <ShieldCheck size={14} strokeWidth={2.3} />
+                                  <span>{Object.keys(tk.damagePhotos).length}/4</span>
+                                </button>
+                              ) : (
+                                <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>-</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {filteredList.length === 0 && (
+                        <tr><td colSpan="9" style={{ textAlign: 'center', padding: '48px', color: 'var(--text-muted)' }}>{t('noCompletedRetrievals')}</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* ===================== SECTION 3: EXECUTIVE ANALYTICS & PAYOUTS (SIGNATURE+) ===================== */}
           {activeSection === 'metrics' && isManagerUnlocked && (
             !canAnalytics ? (
@@ -1280,9 +1526,9 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
               const filteredHistory = showAllMetricsDates
                 ? history
                 : history.filter((tk) => {
-                  const refTs = tk.timestamps?.retrievedAt || tk.timestamps?.parkedAt;
-                  return refTs ? getLocalDateKey(refTs) === selectedPayoutDate : false;
-                });
+                    const refTs = tk.timestamps?.retrievedAt || tk.timestamps?.parkedAt;
+                    return refTs ? getLocalDateKey(refTs) === selectedPayoutDate : false;
+                  });
 
               let grossTipsTotal = 0;
               let grossWashTotal = 0;
@@ -1420,6 +1666,9 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                           const guestWaitMs = readyAt > 0 && retrievedAt > readyAt ? retrievedAt - readyAt : 0;
                           const guestWaitMins = Math.floor(guestWaitMs / 60000);
                           const guestWaitSecs = Math.floor((guestWaitMs % 60000) / 1000);
+                          const parkedName = tk.parkedByName || staffDirectory[tk.parkedByUserId]?.name || staffDirectory[tk.parkedByUserId]?.email || '-';
+                          const deliveredName = tk.retrievedByName || staffDirectory[tk.retrievedByUserId]?.name || '';
+                          const netTip = tk.tippedAmount ? +(Number(tk.tippedAmount) * (1 - tipFeePct / 100)).toFixed(2) : 0;
                           const slaMins = Number(venueSettings.slaTargetMinutes ?? 5);
                           const slaMs = slaMins * 60 * 1000;
 
@@ -1665,40 +1914,23 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
             )
           )}
 
-          {/* ===================== SECTION 6: ENTERPRISE PORTFOLIO HQ (ENTERPRISE ONLY) ===================== */}
-          {activeSection === 'portfolio' && isManagerUnlocked && (
-            !canMultiProperty ? (
-              <PlanGateCard
-                currentPlanId={venuePlanId}
-                requiredPlanId="enterprise"
-                featureTitle="Enterprise Multi-Property Portfolio HQ"
-                featureDescription="Command multiple hotels, resorts, or restaurant venues from a single executive portal with group-wide SLA compliance and instant property switching."
-                highlights={[
-                  '1-click switcher across all properties in your group',
-                  'Group-wide live fleet, speed, ratings & revenue rollups',
-                  'Property-by-property SLA health & comparison table',
-                  'Bespoke concierge arrival protocols & SLA thresholds'
-                ]}
-              />
-            ) : (
-              <EnterprisePortfolioView
-                portfolioVenues={portfolioVenues}
-                activeVenueId={activeVenueId}
-                activeVenueName={activeVenueName}
-                activeVenueSettings={venueSettings}
-                portfolioId={portfolioId}
-                onSwitchVenue={(nextId) => {
-                  setActiveVenueId(nextId);
-                  setActiveSection('operations');
-                }}
-              />
-            )
+          {/* ===================== SECTION 6: ENTERPRISE PORTFOLIO HQ (GROUP ADMIN ONLY) ===================== */}
+          {activeSection === 'portfolio' && isManagerUnlocked && isGroupAdmin && (
+            <EnterprisePortfolioView
+              portfolioVenues={portfolioVenues}
+              activeVenueId={activeVenueId}
+              activeVenueName={activeVenueName}
+              activeVenueSettings={venueSettings}
+              portfolioId={portfolioId}
+              onSwitchVenue={(nextId) => {
+                setActiveVenueId(nextId);
+              }}
+            />
           )}
 
           {/* ===================== SECTION 7: SETTINGS (PIN PROTECTED + 5-PLAN GATING) ===================== */}
           {activeSection === 'settings' && isManagerUnlocked && (
             <div style={{ maxWidth: '820px' }} className="animate-slide-up">
-              {/* Car Wash & EV Pipeline (Signature+) */}
               <div className="editor-card" style={{ borderColor: canUseWashEv ? 'var(--accent-green)' : 'var(--card-border)', borderWidth: canUseWashEv ? '2px' : '1px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
                   <h3 style={{ margin: 0, fontWeight: 800, fontSize: '1.45rem' }}>{t('serviceOptions')}</h3>
@@ -1762,7 +1994,6 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                 </div>
               </div>
 
-              {/* 6-DIGIT MANAGER SECURITY PIN */}
               <div className="editor-card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '8px' }}>
                   <h3 className="inline-icon-row" style={{ margin: 0, fontWeight: 800, fontSize: '1.4rem' }}>
@@ -1776,7 +2007,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                   )}
                 </div>
                 <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginTop: 0, marginBottom: '16px', fontWeight: 500 }}>
-                  Locks the Manager Suite (Metrics, Valet Ratings, Lot Blueprint, Portfolio HQ, Settings) and active ticket deletion.
+                  Locks the Manager Suite (Metrics, Valet Ratings, Lot Blueprint, Settings) and active ticket deletion.
                 </p>
 
                 {pinUpdateMsg.text && (
@@ -1833,7 +2064,6 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                 </form>
               </div>
 
-              {/* Return Locations / Multi-Entrance Routing (Elite+ for 2+ entrances) */}
               <div className="editor-card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
                   <h3 style={{ margin: 0, fontWeight: 800, fontSize: '1.4rem' }}>{t('returnLocationsTitle')}</h3>
@@ -1882,7 +2112,6 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                 </div>
               </div>
 
-              {/* Elite & Enterprise Custom Property Branding */}
               <div className="editor-card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
                   <h3 className="inline-icon-row" style={{ margin: 0, fontWeight: 800, fontSize: '1.3rem' }}>

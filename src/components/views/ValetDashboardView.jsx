@@ -7,7 +7,7 @@ import {
   Phone, Lock, Bell, Clock, Search, LayoutGrid, LogOut, Sun, Moon
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
-import { ref, onValue, update, set, remove, onDisconnect, query, orderByChild, equalTo } from 'firebase/database';
+import { ref, get, onValue, update, set, remove, onDisconnect, query, orderByChild, equalTo } from 'firebase/database';
 import {
   triggerPushNotification,
   dispatchNotificationAction,
@@ -45,6 +45,8 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
   const [scanInputCode, setScanInputCode] = useState('');
   const [scanError, setScanError] = useState('');
   const [scanMatches, setScanMatches] = useState([]);
+  const [scanParkedMap, setScanParkedMap] = useState({});
+  const scanBusyRef = useRef(false);
   const [registeredVipCars, setRegisteredVipCars] = useState([]);
   const [scannedVipPrefill, setScannedVipPrefill] = useState(null);
 
@@ -111,12 +113,12 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
     setActiveShift(shiftRecord);
     try {
       sessionStorage.setItem(shiftStorageKey, JSON.stringify(shiftRecord));
-    } catch {}
+    } catch { }
     if (auth.currentUser?.uid) {
       await update(ref(db, `users/${auth.currentUser.uid}`), {
         activeShift: null,
         [`activeShifts/${sessionId}`]: shiftRecord
-      }).catch(() => {});
+      }).catch(() => { });
     }
   };
 
@@ -124,7 +126,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
     const mySessionId = activeShift?.sessionId;
     try {
       sessionStorage.removeItem(shiftStorageKey);
-    } catch {}
+    } catch { }
     if (auth.currentUser?.uid) {
       const updates = {};
       if (mySessionId) {
@@ -134,7 +136,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
         updates.activeShift = null;
       }
       if (Object.keys(updates).length > 0) {
-        await update(ref(db, `users/${auth.currentUser.uid}`), updates).catch(() => {});
+        await update(ref(db, `users/${auth.currentUser.uid}`), updates).catch(() => { });
       }
     }
     await signOutAndUnbindPush();
@@ -150,13 +152,13 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
 
     const unsubConn = onValue(connectedRef, (snap) => {
       if (snap.val() === true) {
-        onDisconnect(shiftRef).remove().catch(() => {});
-        set(shiftRef, activeShift).catch(() => {});
+        onDisconnect(shiftRef).remove().catch(() => { });
+        set(shiftRef, activeShift).catch(() => { });
       }
     });
 
     const handlePageExit = () => {
-      remove(shiftRef).catch(() => {});
+      remove(shiftRef).catch(() => { });
     };
     window.addEventListener('pagehide', handlePageExit);
 
@@ -169,9 +171,9 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
   const getFocusStyle = (id) =>
     focusedTicketId === id
       ? {
-          boxShadow: '0 0 0 3px #34d399, 0 0 28px rgba(52, 211, 153, 0.5)',
-          transition: 'box-shadow 0.3s ease'
-        }
+        boxShadow: '0 0 0 3px #34d399, 0 0 28px rgba(52, 211, 153, 0.5)',
+        transition: 'box-shadow 0.3s ease'
+      }
       : {};
 
   const currentDomain = window.Capacitor?.isNativePlatform?.() ? 'https://tapbring.com' : window.location.origin;
@@ -294,24 +296,82 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
 
   const videoRef = useRef(null);
 
-  const selectMatchedCar = (match) => {
-    const targetPlate = (match.licensePlate || '').replace(/\s+/g, '').toUpperCase();
-    const targetMake = (match.make || '').trim().toUpperCase();
-    const targetModel = (match.model || '').trim().toUpperCase();
+  const getCarMatchKey = (car) =>
+    `${car.customerId || ''}_${(car.licensePlate || '').replace(/\s+/g, '').toUpperCase()}_${(car.make || '').trim().toUpperCase()}_${(car.model || '').trim().toUpperCase()}`;
 
-    const alreadyParked = activeTicketsRef.current.find(tk => {
-      const samePlate = tk.vehicle?.licensePlate && tk.vehicle.licensePlate.replace(/\s+/g, '').toUpperCase() === targetPlate;
-      const sameMake = (tk.vehicle?.make || '').trim().toUpperCase() === targetMake;
-      const sameModel = (tk.vehicle?.model || '').trim().toUpperCase() === targetModel;
-      return samePlate && sameMake && sameModel;
+  const findActiveTicketsForCars = async (cars) => {
+    const combined = {};
+    activeTicketsRef.current.forEach((tk) => {
+      combined[tk.id] = tk;
     });
 
+    const uniquePlates = [...new Set(cars.map((c) => (c.licensePlate || '').trim().toUpperCase()).filter(Boolean))];
+    const uniqueCustomers = [...new Set(cars.map((c) => c.customerId).filter(Boolean))];
+
+    const queries = [
+      ...uniquePlates.map((plate) =>
+        get(query(ref(db, 'tickets'), orderByChild('plateKey'), equalTo(plate))).catch(() => null)
+      ),
+      ...uniqueCustomers.map((cid) =>
+        get(query(ref(db, 'tickets'), orderByChild('customerId'), equalTo(cid))).catch(() => null)
+      )
+    ];
+
+    const snaps = await Promise.all(queries);
+    snaps.forEach((snap) => {
+      if (snap && snap.exists()) {
+        const val = snap.val();
+        Object.keys(val).forEach((id) => {
+          if (val[id]?.status !== 'retrieved') {
+            combined[id] = { id, ...val[id] };
+          }
+        });
+      }
+    });
+
+    const activeList = Object.values(combined).filter((tk) => tk.status !== 'retrieved');
+    const parkedMap = {};
+
+    cars.forEach((car) => {
+      const targetPlate = (car.licensePlate || '').replace(/\s+/g, '').toUpperCase();
+      const targetMake = (car.make || '').trim().toUpperCase();
+      const targetModel = (car.model || '').trim().toUpperCase();
+
+      const hit = activeList.find((tk) => {
+        const samePlate =
+          tk.vehicle?.licensePlate &&
+          tk.vehicle.licensePlate.replace(/\s+/g, '').toUpperCase() === targetPlate;
+        if (!samePlate) return false;
+        const tkMake = (tk.vehicle?.make || '').trim().toUpperCase();
+        const tkModel = (tk.vehicle?.model || '').trim().toUpperCase();
+        if (tkMake && targetMake && tkMake !== targetMake) return false;
+        if (tkModel && targetModel && tkModel !== targetModel) return false;
+        return true;
+      });
+
+      if (hit) {
+        parkedMap[getCarMatchKey(car)] = {
+          ticketId: hit.id,
+          venueId: hit.venueId,
+          isSameVenue: hit.venueId === venueId,
+          spot: hit.parkingSpot || 'Draft'
+        };
+      }
+    });
+
+    return parkedMap;
+  };
+
+  const selectMatchedCar = async (match, precheckedMap = null) => {
+    const map = precheckedMap || (await findActiveTicketsForCars([match]));
+    const alreadyParked = map[getCarMatchKey(match)];
+
     if (alreadyParked) {
-      const isSameVenue = alreadyParked.venueId === venueId;
       const carDesc = `${match.make} ${match.model || ''} (${match.licensePlate})`;
+      setScanParkedMap((prev) => ({ ...prev, ...map }));
       setScanError(
-        isSameVenue
-          ? t('errAlreadyParkedHere', { car: carDesc, spot: alreadyParked.parkingSpot || 'Draft' })
+        alreadyParked.isSameVenue
+          ? t('errAlreadyParkedHere', { car: carDesc, spot: alreadyParked.spot })
           : t('errParkedElsewhere', { car: carDesc })
       );
       return;
@@ -320,37 +380,56 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
     setShowScannerModal(false);
     setScanInputCode('');
     setScanMatches([]);
+    setScanParkedMap({});
     setScanError('');
     setScannedVipPrefill(match);
   };
 
-  const matchScannedCode = (rawText) => {
+  const matchScannedCode = async (rawText) => {
+    if (scanBusyRef.current) return false;
     const qStr = String(rawText || '').trim().toUpperCase();
     if (!qStr) return false;
     const cleanQuery = qStr.replace(/\s+/g, '');
 
-    const codeMatches = registeredVipCars.filter(c =>
+    const codeMatches = registeredVipCars.filter((c) =>
       (c.vipCode && c.vipCode.toUpperCase() === qStr) ||
       (c.rawCode && c.rawCode === cleanQuery)
     );
-    const plateMatches = registeredVipCars.filter(c =>
+    const plateMatches = registeredVipCars.filter((c) =>
       c.licensePlate && c.licensePlate.replace(/\s+/g, '').toUpperCase() === cleanQuery
     );
 
     const matches = codeMatches.length > 0 ? codeMatches : plateMatches;
+    if (matches.length === 0) return false;
 
-    if (matches.length === 1) {
-      selectMatchedCar(matches[0]);
-      return true;
-    }
+    scanBusyRef.current = true;
+    try {
+      const parkedMap = await findActiveTicketsForCars(matches);
+      setScanParkedMap(parkedMap);
 
-    if (matches.length > 1) {
+      if (matches.length === 1) {
+        const onlyCar = matches[0];
+        const hit = parkedMap[getCarMatchKey(onlyCar)];
+        if (hit) {
+          const carDesc = `${onlyCar.make} ${onlyCar.model || ''} (${onlyCar.licensePlate})`;
+          setScanMatches(matches);
+          setScanError(
+            hit.isSameVenue
+              ? t('errAlreadyParkedHere', { car: carDesc, spot: hit.spot })
+              : t('errParkedElsewhere', { car: carDesc })
+          );
+          return true;
+        }
+        await selectMatchedCar(onlyCar, parkedMap);
+        return true;
+      }
+
       setScanError('');
       setScanMatches(matches);
       return true;
+    } finally {
+      scanBusyRef.current = false;
     }
-
-    return false;
   };
 
   useEffect(() => {
@@ -423,10 +502,11 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
     };
   }, [showScannerModal, registeredVipCars]);
 
-  const handleVipScanLookup = (e) => {
+  const handleVipScanLookup = async (e) => {
     e.preventDefault();
     setScanError('');
-    if (!matchScannedCode(scanInputCode)) {
+    const found = await matchScannedCode(scanInputCode);
+    if (!found) {
       setScanError(t('errNoCarFound'));
     }
   };
@@ -498,10 +578,10 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
         x.billSyncStatus === 'prestage_requested'
           ? 3
           : x.wantsEvCharge && x.evStatus === 'queued'
-          ? 2
-          : x.billSyncStatus === 'prestaged'
-          ? 1
-          : 0;
+            ? 2
+            : x.billSyncStatus === 'prestaged'
+              ? 1
+              : 0;
       return rank(b) - rank(a);
     });
   const evQueuedCount = allParked.filter(tk => tk.wantsEvCharge && tk.evStatus === 'queued').length;
@@ -688,8 +768,8 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
               verifyType === 'pin'
                 ? tk.handoverPin
                 : verifyType === 'phone'
-                ? last4Phone
-                : (tk.vehicle?.licensePlate || '');
+                  ? last4Phone
+                  : (tk.vehicle?.licensePlate || '');
 
             setPromptConfig({
               isOpen: true,
@@ -744,13 +824,12 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
       data-ticket-id={tk.id}
       className="ticket-card"
       style={{
-        borderInlineStart: `6px solid ${
-          tk.billSyncStatus === 'prestage_requested' || (tk.wantsEvCharge && tk.evStatus === 'queued')
-            ? '#f59e0b'
-            : tk.billSyncStatus === 'prestaged'
+        borderInlineStart: `6px solid ${tk.billSyncStatus === 'prestage_requested' || (tk.wantsEvCharge && tk.evStatus === 'queued')
+          ? '#f59e0b'
+          : tk.billSyncStatus === 'prestaged'
             ? 'var(--accent-green)'
             : 'var(--accent-blue)'
-        }`,
+          }`,
         marginBottom: 0,
         animationDelay: `${i * 0.04}s`,
         ...getFocusStyle(tk.id)
@@ -971,7 +1050,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
         {/* QUICK ACTIONS BAR */}
         <div className="valet-actions-bar">
           <button
-            onClick={() => { setScanError(''); setScanMatches([]); setShowScannerModal(true); }}
+            onClick={() => { setScanError(''); setScanMatches([]); setScanParkedMap({}); setShowScannerModal(true); }}
             className="btn-green"
             style={{ padding: '13px 14px', fontSize: '0.92rem' }}
           >
@@ -1063,7 +1142,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
             <SelectArrow size={18} strokeWidth={2.6} />
           </button>
         )}
-        
+
         {activeQueue !== 'parked' && activeQueue !== 'all' && evQueuedCount > 0 && (
           <button
             type="button"
@@ -1358,29 +1437,29 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
           promptConfig.verifyType === 'pin'
             ? t('verifySecretPinTitle')
             : promptConfig.verifyType === 'phone'
-            ? t('verifyPhoneTitle')
-            : t('verifyHandoverTitle')
+              ? t('verifyPhoneTitle')
+              : t('verifyHandoverTitle')
         }
         message={
           promptConfig.verifyType === 'pin'
             ? t('verifyPinMsg')
             : promptConfig.verifyType === 'phone'
-            ? t('verifyPhoneMsg')
-            : t('verifyPlateMsg')
+              ? t('verifyPhoneMsg')
+              : t('verifyPlateMsg')
         }
         placeholder={
           promptConfig.verifyType === 'pin'
             ? t('pinPlaceholder')
             : promptConfig.verifyType === 'phone'
-            ? t('last4PhonePlaceholder')
-            : t('typePlatePlaceholder')
+              ? t('last4PhonePlaceholder')
+              : t('typePlatePlaceholder')
         }
         mismatchMessage={
           promptConfig.verifyType === 'pin'
             ? t('errPinMismatch')
             : promptConfig.verifyType === 'phone'
-            ? t('errPhoneMismatch')
-            : t('errPlateMismatch')
+              ? t('errPhoneMismatch')
+              : t('errPlateMismatch')
         }
         isNumericPin={promptConfig.verifyType === 'pin' || promptConfig.verifyType === 'phone'}
         expectedValue={promptConfig.expectedPlate || 'N/A'}
@@ -1466,60 +1545,87 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
                 className="vibrant-input"
                 style={{ textTransform: 'uppercase', fontWeight: 700 }}
                 value={scanInputCode}
-                onChange={(e) => { setScanInputCode(e.target.value); setScanMatches([]); setScanError(''); }}
+                onChange={(e) => { setScanInputCode(e.target.value); setScanMatches([]); setScanParkedMap({}); setScanError(''); }}
               />
               <button type="submit" className="btn-green" style={{ width: 'auto', padding: '0 20px' }}>{t('loadBtn')}</button>
             </form>
 
-            {scanMatches.length > 1 && (
+            {scanMatches.length > 0 && (
               <div style={{ textAlign: isRtl ? 'right' : 'left', marginBottom: '16px' }}>
-                <p className="inline-icon-row" style={{ margin: '0 0 8px 0', fontSize: '0.82rem', fontWeight: 800, color: 'var(--warning-yellow)', textTransform: 'uppercase' }}>
-                  <AlertTriangle size={14} strokeWidth={2.4} />
-                  <span>{t('multiMatchPrompt', { count: scanMatches.length })}</span>
-                </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '210px', overflowY: 'auto' }}>
-                  {scanMatches.map((car, idx) => (
-                    <button
-                      key={car.id || `${car.customerId}_${idx}`}
-                      type="button"
-                      onClick={() => selectMatchedCar(car)}
-                      style={{
-                        width: '100%',
-                        textAlign: isRtl ? 'right' : 'left',
-                        padding: '12px 14px',
-                        borderRadius: '12px',
-                        border: '1.5px solid var(--card-border)',
-                        background: 'var(--bg-color)',
-                        color: 'var(--text-main)',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        gap: '10px',
-                        fontFamily: 'var(--font-ui)'
-                      }}
-                    >
-                      <div>
-                        <div className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.96rem' }}>
-                          <Car size={15} strokeWidth={2.2} color="var(--accent-green)" />
-                          <span>{car.make} {car.model}</span>
-                          {car.isVipMember && <Crown size={14} strokeWidth={2.4} color="#f59e0b" />}
+                {scanMatches.length > 1 && (
+                  <p className="inline-icon-row" style={{ margin: '0 0 8px 0', fontSize: '0.82rem', fontWeight: 800, color: 'var(--warning-yellow)', textTransform: 'uppercase' }}>
+                    <AlertTriangle size={14} strokeWidth={2.4} />
+                    <span>{t('multiMatchPrompt', { count: scanMatches.length })}</span>
+                  </p>
+                )}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '220px', overflowY: 'auto' }}>
+                  {scanMatches.map((car, idx) => {
+                    const parkedInfo = scanParkedMap[getCarMatchKey(car)];
+                    const isParked = Boolean(parkedInfo);
+                    return (
+                      <button
+                        key={car.id || `${car.customerId}_${idx}`}
+                        type="button"
+                        onClick={() => selectMatchedCar(car, scanParkedMap)}
+                        style={{
+                          width: '100%',
+                          textAlign: isRtl ? 'right' : 'left',
+                          padding: '12px 14px',
+                          borderRadius: '12px',
+                          border: isParked ? '1.5px solid rgba(239, 68, 68, 0.55)' : '1.5px solid var(--card-border)',
+                          background: isParked ? 'rgba(239, 68, 68, 0.1)' : 'var(--bg-color)',
+                          color: 'var(--text-main)',
+                          cursor: isParked ? 'not-allowed' : 'pointer',
+                          opacity: isParked ? 0.92 : 1,
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '10px',
+                          fontFamily: 'var(--font-ui)'
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.96rem' }}>
+                            <Car size={15} strokeWidth={2.2} color={isParked ? 'var(--danger-red)' : 'var(--accent-green)'} />
+                            <span>{car.make} {car.model}</span>
+                            {car.isVipMember && <Crown size={14} strokeWidth={2.4} color="#f59e0b" />}
+                          </div>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                            {car.color || '-'} • {car.ownerName} • {car.vipCode}
+                          </div>
                         </div>
-                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                          {car.color || '-'} • {car.ownerName} • {car.vipCode}
-                        </div>
-                      </div>
-                      <span className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.82rem', color: 'var(--accent-green)', whiteSpace: 'nowrap' }}>
-                        <span>{t('selectBtn')}</span>
-                        <SelectArrow size={14} strokeWidth={2.4} />
-                      </span>
-                    </button>
-                  ))}
+                        {isParked ? (
+                          <span
+                            className="inline-icon-row"
+                            style={{
+                              background: 'rgba(239, 68, 68, 0.18)',
+                              border: '1px solid rgba(239, 68, 68, 0.45)',
+                              color: '#f87171',
+                              padding: '5px 9px',
+                              borderRadius: '999px',
+                              fontWeight: 900,
+                              fontSize: '0.7rem',
+                              whiteSpace: 'nowrap',
+                              flexShrink: 0
+                            }}
+                          >
+                            <AlertTriangle size={12} strokeWidth={2.5} />
+                            <span>{parkedInfo.isSameVenue ? t('parkedAtSpotBadge', { spot: parkedInfo.spot }) : t('alreadyParkedBadge')}</span>
+                          </span>
+                        ) : (
+                          <span className="inline-icon-row" style={{ fontWeight: 800, fontSize: '0.82rem', color: 'var(--accent-green)', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                            <span>{t('selectBtn')}</span>
+                            <SelectArrow size={14} strokeWidth={2.4} />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
 
-            <button onClick={() => { setShowScannerModal(false); setScanMatches([]); }} className="btn-outline" style={{ width: '100%', padding: '14px' }}>{t('closeScanner')}</button>
+            <button onClick={() => { setShowScannerModal(false); setScanMatches([]); setScanParkedMap({}); setScanError(''); }} className="btn-outline" style={{ width: '100%', padding: '14px' }}>{t('closeScanner')}</button>
           </div>
         </div>
       )}

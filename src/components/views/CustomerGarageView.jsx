@@ -29,11 +29,15 @@ import { BRAND_CONFIG } from '../../config/brandConfig';
 import { TapbringWordmark } from '../common/TapbringMark';
 
 
-export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket, isAppMode = false }) {
+export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket, isAppMode = false, initialTab = 'garage' }) {
   const { t, currentLanguage, isRtl } = useLanguage();
   const { isDark, themeMode, setTheme } = useTheme();
   const paymentsEnabled = BRAND_CONFIG.enableInAppPayments;
-  const [activeTab, setActiveTab] = useState('garage');
+  const [activeTab, setActiveTab] = useState(initialTab);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
   const [myTickets, setMyTickets] = useState([]);
   const [allVenues, setAllVenues] = useState({});
   const [venueOccupiedCounts, setVenueOccupiedCounts] = useState({});
@@ -77,7 +81,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
     }
     const currentUser = auth.currentUser;
     if (!currentUser || !currentUser.email) {
-      setDeleteError('Unable to verify your session. Please sign in again.');
+      setDeleteError(t('errVerifySession'));
       return;
     }
     setDeletingAccount(true);
@@ -88,9 +92,9 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
       await deleteUser(currentUser);
     } catch (err) {
       if (err?.code === 'auth/wrong-password' || err?.code === 'auth/invalid-credential') {
-        setDeleteError('Incorrect password. Please try again.');
+        setDeleteError(t('errWrongPassword'));
       } else {
-        setDeleteError(err?.message || 'Could not delete account. Please sign out, log back in, and try again.');
+        setDeleteError(err?.message || t('errDeleteAccount'));
       }
       setDeletingAccount(false);
     }
@@ -1089,7 +1093,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                           }}
                         >
                           <Star size={12} />
-                          <span>Rate Valet</span>
+                          <span>{t('rateValetBtn')}</span>
                         </button>
                       )}
                     </div>

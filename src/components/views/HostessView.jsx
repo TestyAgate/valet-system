@@ -1,8 +1,8 @@
 import { signOutAndUnbindPush } from '../../utils/fcm';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import {
-  UtensilsCrossed, Crown, QrCode, Car, ShieldCheck, Sparkles, ReceiptText,
-  Bell, Sun, Moon, LogOut, X, Lock
+  UtensilsCrossed, Crown, Car, Sparkles, ReceiptText,
+  Bell, Sun, Moon, LogOut, X, Lock, LayoutGrid, Clock, MapPin
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update, query, orderByChild, equalTo } from 'firebase/database';
@@ -17,18 +17,27 @@ import {
 import { useLanguage } from '../../context/LanguageContext';
 import { useTheme } from '../../context/ThemeContext';
 import LanguageSwitcher from '../common/LanguageSwitcher';
+import CustomLotBlueprint from '../admin/CustomLotBlueprint';
 import { useFocusedTicket } from '../../hooks/useFocusedTicket';
 
-export default function HostessView({ venueId, venueName, userProfile }) {
+const getLocalDateKey = (ts) => {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+export default function HostessView({ parkingMap = [], venueId, venueName, userProfile }) {
   const { t, isRtl } = useLanguage();
   const { isDark, setTheme } = useTheme();
   const focusedTicketId = useFocusedTicket();
   const currentUid = auth.currentUser?.uid || null;
 
+  const [activeTab, setActiveTab] = useState('stand'); // 'stand' | 'map'
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'parked' | 'prestaged' | 'leaving'
   const [tickets, setTickets] = useState([]);
+  const [todayCompleted, setTodayCompleted] = useState([]);
   const [search, setSearch] = useState('');
   const [tableDrafts, setTableDrafts] = useState({});
-  const [qrTicket, setQrTicket] = useState(null);
+  const [selectedMapTicketId, setSelectedMapTicketId] = useState(null);
   const [showNotifModal, setShowNotifModal] = useState(false);
   const [notifHistory, setNotifHistory] = useState(() => getNotificationInbox(currentUid));
   const unreadNotifs = notifHistory.filter((n) => !n.read).length;
@@ -36,17 +45,20 @@ export default function HostessView({ venueId, venueName, userProfile }) {
   const prevHostessTicketsRef = useRef({});
   const hostessInitRef = useRef(true);
 
-  const currentDomain = window.Capacitor?.isNativePlatform?.() ? 'https://tapbring.com' : window.location.origin;
-
-  const isRegisteredGuest = (tk) => Boolean(tk?.customerId || tk?.isVipMember);
-
   const getFocusStyle = (id) =>
     focusedTicketId === id
       ? {
-          boxShadow: '0 0 0 3px #34d399, 0 0 28px rgba(52, 211, 153, 0.5)',
-          transition: 'box-shadow 0.3s ease'
-        }
+        boxShadow: '0 0 0 3px #34d399, 0 0 28px rgba(52, 211, 153, 0.5)',
+        transition: 'box-shadow 0.3s ease'
+      }
       : {};
+
+  useEffect(() => {
+    if (focusedTicketId) {
+      setActiveTab('stand');
+      setStatusFilter('all');
+    }
+  }, [focusedTicketId]);
 
   useEffect(() => {
     const syncInbox = () => setNotifHistory(getNotificationInbox(currentUid));
@@ -65,6 +77,7 @@ export default function HostessView({ venueId, venueName, userProfile }) {
     const unsub = onValue(query(ref(db, 'tickets'), orderByChild('venueId'), equalTo(venueId)), (snap) => {
       if (!snap.exists()) {
         setTickets([]);
+        setTodayCompleted([]);
         hostessInitRef.current = false;
         return;
       }
@@ -105,10 +118,18 @@ export default function HostessView({ venueId, venueName, userProfile }) {
       });
       hostessInitRef.current = false;
 
+      const todayKey = getLocalDateKey(Date.now());
       const active = all
         .filter((tk) => tk.venueId === venueId && tk.status !== 'retrieved' && tk.status !== 'draft')
         .sort((a, b) => (b.timestamps?.parkedAt || 0) - (a.timestamps?.parkedAt || 0));
+      const doneToday = all.filter((tk) => {
+        if (tk.venueId !== venueId || tk.status !== 'retrieved') return false;
+        const ts = tk.timestamps?.retrievedAt || tk.timestamps?.parkedAt;
+        return ts ? getLocalDateKey(ts) === todayKey : false;
+      });
+
       setTickets(active);
+      setTodayCompleted(doneToday);
     });
     return () => unsub();
   }, [venueId]);
@@ -152,24 +173,186 @@ export default function HostessView({ venueId, venueName, userProfile }) {
     await update(ref(db, `tickets/${ticket.id}`), updates);
   };
 
+  const spotTicketMap = useMemo(() => {
+    const map = {};
+    tickets.forEach((tk) => {
+      if (tk.parkingSpot) map[tk.parkingSpot] = tk;
+    });
+    return map;
+  }, [tickets]);
+
+  const totalMapSpots = useMemo(
+    () => (Array.isArray(parkingMap) ? parkingMap.reduce((sum, z) => sum + (Array.isArray(z.spots) ? z.spots.length : 0), 0) : 0),
+    [parkingMap]
+  );
+
+  const avgPaceLabel = useMemo(() => {
+    let totalMs = 0;
+    let cnt = 0;
+    todayCompleted.forEach((tk) => {
+      const req = tk.timestamps?.requestedAt || 0;
+      const ready = tk.timestamps?.readyAt || 0;
+      const ret = tk.timestamps?.retrievedAt || 0;
+      const done = ready > req ? ready : ret;
+      if (req > 0 && done > req) {
+        totalMs += done - req;
+        cnt += 1;
+      }
+    });
+    if (cnt === 0) return '—';
+    const avgSec = Math.round(totalMs / cnt / 1000);
+    return `${Math.floor(avgSec / 60)}m ${avgSec % 60}s`;
+  }, [todayCompleted]);
+
+  const parkedCount = tickets.filter((tk) => tk.status === 'parked').length;
+  const preStagedCount = tickets.filter((tk) => tk.billSyncStatus === 'prestage_requested' || tk.billSyncStatus === 'prestaged').length;
+  const leavingCount = tickets.filter((tk) => tk.status === 'requested' || tk.status === 'incoming' || tk.status === 'ready').length;
+  const freeSpotsCount = Math.max(0, totalMapSpots - Object.keys(spotTicketMap).length);
+
+  const selectedMapTicket = useMemo(
+    () => (selectedMapTicketId ? tickets.find((tk) => tk.id === selectedMapTicketId) || null : null),
+    [selectedMapTicketId, tickets]
+  );
+
   const q = search.trim().toLowerCase();
   const filtered = tickets.filter((tk) => {
+    const isLeaving = tk.status === 'requested' || tk.status === 'incoming' || tk.status === 'ready';
+    const isPre = tk.billSyncStatus === 'prestage_requested' || tk.billSyncStatus === 'prestaged';
+    if (statusFilter === 'parked' && tk.status !== 'parked') return false;
+    if (statusFilter === 'prestaged' && !isPre) return false;
+    if (statusFilter === 'leaving' && !isLeaving) return false;
     if (!q) return true;
     return (
       (tk.vehicle?.licensePlate || '').toLowerCase().includes(q) ||
       (tk.vehicle?.make || '').toLowerCase().includes(q) ||
       (tk.vehicle?.model || '').toLowerCase().includes(q) ||
-      (tk.guestPhone || '').toLowerCase().includes(q) ||
-      (tk.tableNumber || '').toLowerCase().includes(q)
+      (tk.tableNumber || '').toLowerCase().includes(q) ||
+      (tk.parkingSpot || '').toLowerCase().includes(q)
     );
   });
 
-  const parkedCount = tickets.filter((tk) => tk.status === 'parked').length;
-  const preStagedCount = tickets.filter((tk) => tk.billSyncStatus === 'prestage_requested' || tk.billSyncStatus === 'prestaged').length;
+  const renderTicketControls = (tk) => {
+    const isPreStageRequested = tk.billSyncStatus === 'prestage_requested';
+    const isPreStaged = tk.billSyncStatus === 'prestaged';
+    const isAlreadyLeaving = tk.status === 'requested' || tk.status === 'incoming' || tk.status === 'ready';
+    const tableInputVal = tableDrafts[tk.id] !== undefined ? tableDrafts[tk.id] : (tk.tableNumber || '');
+
+    return (
+      <>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <input
+            type="text"
+            placeholder={t('tagTablePlaceholder')}
+            className="vibrant-input"
+            style={{ marginBottom: 0, padding: '8px 10px', fontSize: '0.85rem' }}
+            value={tableInputVal}
+            onChange={(e) => setTableDrafts((prev) => ({ ...prev, [tk.id]: e.target.value }))}
+            onBlur={() => handleSaveTable(tk.id)}
+          />
+          <button
+            type="button"
+            onClick={() => handleSaveTable(tk.id)}
+            className="btn-outline"
+            style={{ width: 'auto', padding: '8px 12px', fontSize: '0.8rem', boxShadow: 'none' }}
+          >
+            {t('save')}
+          </button>
+        </div>
+
+        {isAlreadyLeaving ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div className="inline-icon-row" style={{ justifyContent: 'center', padding: '10px', borderRadius: '10px', background: '#ecfdf5', color: 'var(--accent-green)', fontWeight: 800, fontSize: '0.84rem', border: '1px solid #a7f3d0' }}>
+              <Car size={15} strokeWidth={2.3} />
+              <span>{t('retrievalActive', { status: tk.status.toUpperCase() })}</span>
+            </div>
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: '10px',
+                background: 'var(--bg-color)',
+                color: 'var(--text-muted)',
+                textAlign: 'center',
+                border: '1px dashed var(--card-border)'
+              }}
+            >
+              <div className="inline-icon-row" style={{ justifyContent: 'center', fontSize: '0.76rem', fontWeight: 800, color: '#0284c7' }}>
+                <Lock size={13} strokeWidth={2.4} />
+                <span>{t('pinSentPrivately')}</span>
+              </div>
+              <div style={{ fontSize: '0.72rem', fontWeight: 600, marginTop: '3px', lineHeight: 1.35 }}>
+                {t('lostTicketDirectManager')}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {isPreStaged ? (
+              <div className="inline-icon-row" style={{ justifyContent: 'center', padding: '9px 10px', borderRadius: '10px', background: '#ecfdf5', color: 'var(--accent-green)', fontWeight: 800, fontSize: '0.82rem', border: '1px solid #a7f3d0' }}>
+                <Sparkles size={14} strokeWidth={2.4} />
+                <span>{t('preStagedByValet')}</span>
+              </div>
+            ) : isPreStageRequested ? (
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <div className="inline-icon-row" style={{ flex: 1, justifyContent: 'center', padding: '9px 10px', borderRadius: '10px', background: '#fffbeb', color: '#b45309', fontWeight: 800, fontSize: '0.8rem', border: '1px solid #fde68a' }}>
+                  <ReceiptText size={14} strokeWidth={2.3} />
+                  <span>{t('preStagingEllipsis')}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCancelPreStage(tk.id)}
+                  className="btn-outline"
+                  style={{ width: 'auto', padding: '9px 12px', fontSize: '0.78rem', color: 'var(--text-muted)', boxShadow: 'none' }}
+                >
+                  {t('cancel')}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleTriggerPreStage(tk)}
+                className="btn-green"
+                style={{
+                  background: '#f59e0b',
+                  color: '#0f172a',
+                  boxShadow: '0 4px 14px rgba(245, 158, 11, 0.35)',
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  whiteSpace: 'normal',
+                  lineHeight: 1.25,
+                  padding: '10px 12px',
+                  fontSize: '0.86rem'
+                }}
+              >
+                <ReceiptText size={16} strokeWidth={2.3} />
+                <span>{t('checkRequestedPreStage')}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => handleRequestCarNow(tk)}
+              className="btn-green"
+              style={{
+                width: '100%',
+                boxSizing: 'border-box',
+                whiteSpace: 'normal',
+                lineHeight: 1.25,
+                padding: '10px 12px',
+                fontSize: '0.86rem'
+              }}
+            >
+              <Car size={16} strokeWidth={2.3} />
+              <span>{t('requestCarNow')}</span>
+            </button>
+          </div>
+        )}
+      </>
+    );
+  };
 
   return (
     <div className="app-container">
-      <div className="dashboard-wrapper" style={{ maxWidth: '1050px' }}>
+      <div className="dashboard-wrapper" style={{ maxWidth: '1120px' }}>
         {/* TOP HEADER BAR */}
         <div
           dir={isRtl ? 'rtl' : 'ltr'}
@@ -179,7 +362,7 @@ export default function HostessView({ venueId, venueName, userProfile }) {
             alignItems: 'center',
             flexWrap: 'nowrap',
             gap: '10px',
-            marginBottom: '22px',
+            marginBottom: '20px',
             width: '100%',
             boxSizing: 'border-box'
           }}
@@ -246,238 +429,236 @@ export default function HostessView({ venueId, venueName, userProfile }) {
           </div>
         </div>
 
-        <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: isRtl ? 'right' : 'left', marginBottom: '22px', padding: '20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '14px' }}>
-            <div>
-              <h3 style={{ margin: 0, fontWeight: 800 }}>{t('billSyncControl')}</h3>
-              <p style={{ margin: '4px 0 0 0', fontSize: '0.88rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                {t('billSyncDesc')}
-              </p>
+        {/* LIVE CONCIERGE PACING KPI STRIP */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: '12px', marginBottom: '18px' }}>
+          <div style={{ background: 'var(--card-bg)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '14px 16px' }}>
+            <div className="inline-icon-row" style={{ fontSize: '0.7rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+              <Car size={13} color="var(--accent-blue)" />
+              <span>{t('parked')}</span>
             </div>
-            <div style={{ display: 'flex', gap: '10px' }}>
-              <div style={{ background: 'var(--bg-color)', border: '1px solid var(--card-border)', borderRadius: '12px', padding: '8px 14px', textAlign: 'center' }}>
-                <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('parked')}</div>
-                <div style={{ fontSize: '1.2rem', fontWeight: 900 }}>{parkedCount}</div>
-              </div>
-              <div style={{ background: '#fef3c7', border: '1px solid #fde68a', borderRadius: '12px', padding: '8px 14px', textAlign: 'center' }}>
-                <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#b45309', textTransform: 'uppercase' }}>{t('preStaging')}</div>
-                <div style={{ fontSize: '1.2rem', fontWeight: 900, color: '#b45309' }}>{preStagedCount}</div>
-              </div>
+            <div style={{ fontSize: '1.5rem', fontWeight: 900, marginTop: '4px' }}>{parkedCount}</div>
+          </div>
+
+          <div style={{ background: 'var(--card-bg)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '14px 16px' }}>
+            <div className="inline-icon-row" style={{ fontSize: '0.7rem', fontWeight: 800, color: 'var(--accent-green)', textTransform: 'uppercase' }}>
+              <MapPin size={13} />
+              <span>{t('openSpots')}</span>
+            </div>
+            <div style={{ fontSize: '1.5rem', fontWeight: 900, color: 'var(--accent-green)', marginTop: '4px' }}>
+              {freeSpotsCount}{' '}
+              {totalMapSpots > 0 && (
+                <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 700 }}>/ {totalMapSpots}</span>
+              )}
             </div>
           </div>
 
-          <input
-            type="text"
-            placeholder={t('hostessSearchPlaceholder')}
-            className="vibrant-input"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            autoComplete="off"
-          />
+          <div style={{ background: 'var(--card-bg)', border: '1px solid rgba(245, 158, 11, 0.45)', borderRadius: '14px', padding: '14px 16px' }}>
+            <div className="inline-icon-row" style={{ fontSize: '0.7rem', fontWeight: 800, color: '#d97706', textTransform: 'uppercase' }}>
+              <ReceiptText size={13} />
+              <span>{t('preStaging')}</span>
+            </div>
+            <div style={{ fontSize: '1.5rem', fontWeight: 900, color: '#d97706', marginTop: '4px' }}>{preStagedCount}</div>
+          </div>
+
+          <div style={{ background: 'var(--card-bg)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '14px 16px' }}>
+            <div className="inline-icon-row" style={{ fontSize: '0.7rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+              <Clock size={13} color="#8b5cf6" />
+              <span>{t('todaysValetPace')}</span>
+            </div>
+            <div style={{ fontSize: '1.45rem', fontWeight: 900, marginTop: '4px' }}>{avgPaceLabel}</div>
+          </div>
         </div>
 
-        {filtered.length === 0 ? (
-          <div className="editor-card" style={{ textAlign: 'center', padding: '44px 20px', color: 'var(--text-muted)' }}>
-            {t('noParkedMatch')}
-          </div>
-        ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 310px), 1fr))', gap: '16px' }}>
-            {filtered.map((tk) => {
-              const isRegistered = isRegisteredGuest(tk);
-              const isPreStageRequested = tk.billSyncStatus === 'prestage_requested';
-              const isPreStaged = tk.billSyncStatus === 'prestaged';
-              const isAlreadyLeaving = tk.status === 'requested' || tk.status === 'incoming' || tk.status === 'ready';
-              const tableInputVal = tableDrafts[tk.id] !== undefined ? tableDrafts[tk.id] : (tk.tableNumber || '');
+        {/* 2-TAB CONCIERGE SWITCHER */}
+        <div className="segmented-tabs" style={{ marginBottom: '18px' }}>
+          <button
+            type="button"
+            onClick={() => setActiveTab('stand')}
+            className={`segmented-tab-btn ${activeTab === 'stand' ? 'active' : ''}`}
+          >
+            <ReceiptText size={16} strokeWidth={2.2} />
+            <span>{t('billSyncControl')} ({tickets.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('map')}
+            className={`segmented-tab-btn ${activeTab === 'map' ? 'active' : ''}`}
+          >
+            <LayoutGrid size={16} strokeWidth={2.2} />
+            <span>{t('liveFloorMap')} ({Object.keys(spotTicketMap).length}/{totalMapSpots})</span>
+          </button>
+        </div>
 
-              return (
-                <div
-                  key={tk.id}
-                  data-ticket-id={tk.id}
-                  className="ticket-card"
-                  style={{
-                    marginBottom: 0,
-                    borderInlineStart: `6px solid ${
-                      isAlreadyLeaving ? 'var(--accent-green)'
-                        : isPreStaged ? '#10b981'
-                        : isPreStageRequested ? '#f59e0b'
-                        : '#cbd5e1'
-                    }`,
-                    ...getFocusStyle(tk.id)
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <span className="plate-pill" style={{ fontSize: '0.88rem', padding: '4px 10px' }}>
-                      {tk.vehicle?.licensePlate || t('noPlate')}
-                    </span>
-                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                      {tk.isVipMember && (
-                        <span className="status-badge" style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b', fontSize: '0.7rem', padding: '3px 8px' }}>
-                          <Crown size={12} strokeWidth={2.4} />
-                          <span>VIP</span>
-                        </span>
-                      )}
-                      <span className="status-badge status-parked" style={{ fontSize: '0.72rem', padding: '4px 8px' }}>
-                        {tk.parkingSpot || `${t('spot')} -`}
-                      </span>
-                      {isRegistered ? (
-                        <span
-                          className="inline-icon-row"
-                          title="Registered member — QR pass & PIN are protected in their Tapbring app. Manager verification required for lost/dead phones."
-                          style={{
-                            padding: '4px 8px',
-                            borderRadius: '8px',
-                            fontSize: '0.72rem',
-                            fontWeight: 800,
-                            background: 'rgba(245, 158, 11, 0.14)',
-                            color: '#d97706',
-                            border: '1px solid rgba(245, 158, 11, 0.35)'
-                          }}
-                        >
-                          <Lock size={11} strokeWidth={2.5} />
-                          <span>App Guest</span>
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setQrTicket(tk)}
-                          className="btn-outline"
-                          style={{ width: 'auto', padding: '4px 9px', fontSize: '0.74rem', boxShadow: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                          title="QR"
-                        >
-                          <QrCode size={13} strokeWidth={2.3} />
-                          <span>QR</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
+        {/* TAB 1: BILL-SYNC STAND */}
+        {activeTab === 'stand' && (
+          <div className="animate-slide-up">
+            <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: isRtl ? 'right' : 'left', marginBottom: '20px', padding: '18px 20px' }}>
+              <p style={{ margin: '0 0 12px 0', fontSize: '0.88rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+                {t('billSyncDesc')}
+              </p>
 
-                  <div>
-                    <h3 style={{ margin: '4px 0 2px 0', fontWeight: 800, fontSize: '1.1rem' }}>
-                      {tk.vehicle?.make || t('vehicle')} {tk.vehicle?.model || ''}
-                    </h3>
-                    <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                      {tk.vehicle?.color || '-'}{!isRegistered && tk.guestPhone ? ` • ${tk.guestPhone}` : ''}
-                    </p>
-                  </div>
-
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                    <input
-                      type="text"
-                      placeholder={t('tagTablePlaceholder')}
-                      className="vibrant-input"
-                      style={{ marginBottom: 0, padding: '8px 10px', fontSize: '0.85rem' }}
-                      value={tableInputVal}
-                      onChange={(e) => setTableDrafts((prev) => ({ ...prev, [tk.id]: e.target.value }))}
-                      onBlur={() => handleSaveTable(tk.id)}
-                    />
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}>
+                {[
+                  { id: 'all', label: `${t('filterAll')} (${tickets.length})` },
+                  { id: 'parked', label: `${t('parked')} (${parkedCount})` },
+                  { id: 'prestaged', label: `${t('preStaging')} (${preStagedCount})` },
+                  { id: 'leaving', label: `${t('leavingReady')} (${leavingCount})` }
+                ].map((pill) => {
+                  const active = statusFilter === pill.id;
+                  return (
                     <button
+                      key={pill.id}
                       type="button"
-                      onClick={() => handleSaveTable(tk.id)}
-                      className="btn-outline"
-                      style={{ width: 'auto', padding: '8px 12px', fontSize: '0.8rem', boxShadow: 'none' }}
+                      onClick={() => setStatusFilter(pill.id)}
+                      style={{
+                        padding: '6px 13px',
+                        borderRadius: '999px',
+                        border: active ? '1.5px solid var(--accent-green)' : '1.5px solid var(--card-border)',
+                        background: active ? 'rgba(16, 185, 129, 0.14)' : 'var(--bg-color)',
+                        color: active ? 'var(--accent-green)' : 'var(--text-muted)',
+                        fontWeight: 800,
+                        fontSize: '0.78rem',
+                        cursor: 'pointer',
+                        fontFamily: 'var(--font-ui)'
+                      }}
                     >
-                      {t('save')}
+                      {pill.label}
                     </button>
-                  </div>
+                  );
+                })}
+              </div>
 
-                  {isAlreadyLeaving ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      <div className="inline-icon-row" style={{ justifyContent: 'center', padding: '10px', borderRadius: '10px', background: '#ecfdf5', color: 'var(--accent-green)', fontWeight: 800, fontSize: '0.84rem', border: '1px solid #a7f3d0' }}>
-                        <Car size={15} strokeWidth={2.3} />
-                        <span>{t('retrievalActive', { status: tk.status.toUpperCase() })}</span>
+              <input
+                type="text"
+                placeholder={t('hostessSearchSafe')}
+                className="vibrant-input"
+                style={{ marginBottom: 0 }}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                autoComplete="off"
+              />
+            </div>
+
+            {filtered.length === 0 ? (
+              <div className="editor-card" style={{ textAlign: 'center', padding: '44px 20px', color: 'var(--text-muted)' }}>
+                {t('noParkedMatch')}
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 310px), 1fr))', gap: '16px' }}>
+                {filtered.map((tk) => {
+                  const isPreStageRequested = tk.billSyncStatus === 'prestage_requested';
+                  const isPreStaged = tk.billSyncStatus === 'prestaged';
+                  const isAlreadyLeaving = tk.status === 'requested' || tk.status === 'incoming' || tk.status === 'ready';
+
+                  return (
+                    <div
+                      key={tk.id}
+                      data-ticket-id={tk.id}
+                      className="ticket-card"
+                      style={{
+                        marginBottom: 0,
+                        borderInlineStart: `6px solid ${isAlreadyLeaving ? 'var(--accent-green)'
+                            : isPreStaged ? '#10b981'
+                              : isPreStageRequested ? '#f59e0b'
+                                : '#cbd5e1'
+                          }`,
+                        ...getFocusStyle(tk.id)
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <span className="plate-pill" style={{ fontSize: '0.88rem', padding: '4px 10px' }}>
+                          {tk.vehicle?.licensePlate || t('noPlate')}
+                        </span>
+                        <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                          {tk.isVipMember && (
+                            <span className="status-badge" style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b', fontSize: '0.7rem', padding: '3px 8px' }}>
+                              <Crown size={12} strokeWidth={2.4} />
+                              <span>VIP</span>
+                            </span>
+                          )}
+                          <span className="status-badge status-parked" style={{ fontSize: '0.72rem', padding: '4px 8px' }}>
+                            {tk.parkingSpot || `${t('spot')} -`}
+                          </span>
+                        </div>
                       </div>
-                      {tk.handoverPin && (
-                        isRegistered ? (
-                          <div style={{ padding: '10px 12px', borderRadius: '10px', background: 'var(--bg-color)', color: 'var(--text-muted)', textAlign: 'center', border: '1px dashed var(--card-border)' }}>
-                            <div className="inline-icon-row" style={{ justifyContent: 'center', fontSize: '0.76rem', fontWeight: 800, color: '#d97706' }}>
-                              <Lock size={13} strokeWidth={2.4} />
-                              <span>PIN sent privately to guest&apos;s Tapbring app</span>
-                            </div>
-                            <div style={{ fontSize: '0.72rem', fontWeight: 600, marginTop: '3px' }}>
-                              Lost or dead phone? Direct guest to Manager Desk for ID verification.
-                            </div>
-                          </div>
-                        ) : (
-                          <div style={{ padding: '10px 12px', borderRadius: '10px', background: '#0f172a', color: '#ffffff', textAlign: 'center', border: '1.5px solid #10b981' }}>
-                            <div className="inline-icon-row" style={{ justifyContent: 'center', fontSize: '0.68rem', fontWeight: 800, color: '#34d399', textTransform: 'uppercase', letterSpacing: '1px' }}>
-                              <ShieldCheck size={13} strokeWidth={2.4} />
-                              <span>{t('tellGuestPin')}</span>
-                            </div>
-                            <div style={{ fontSize: '1.45rem', fontWeight: 900, fontFamily: 'monospace', letterSpacing: '6px', marginTop: '2px' }}>
-                              {tk.handoverPin}
-                            </div>
-                          </div>
-                        )
-                      )}
-                    </div>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      {isPreStaged ? (
-                        <div className="inline-icon-row" style={{ justifyContent: 'center', padding: '9px 10px', borderRadius: '10px', background: '#ecfdf5', color: 'var(--accent-green)', fontWeight: 800, fontSize: '0.82rem', border: '1px solid #a7f3d0' }}>
-                          <Sparkles size={14} strokeWidth={2.4} />
-                          <span>{t('preStagedByValet')}</span>
-                        </div>
-                      ) : isPreStageRequested ? (
-                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                          <div className="inline-icon-row" style={{ flex: 1, justifyContent: 'center', padding: '9px 10px', borderRadius: '10px', background: '#fffbeb', color: '#b45309', fontWeight: 800, fontSize: '0.8rem', border: '1px solid #fde68a' }}>
-                            <ReceiptText size={14} strokeWidth={2.3} />
-                            <span>{t('preStagingEllipsis')}</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleCancelPreStage(tk.id)}
-                            className="btn-outline"
-                            style={{ width: 'auto', padding: '9px 12px', fontSize: '0.78rem', color: 'var(--text-muted)', boxShadow: 'none' }}
-                          >
-                            {t('cancel')}
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleTriggerPreStage(tk)}
-                          className="btn-green"
-                          style={{
-                            background: '#f59e0b',
-                            color: '#0f172a',
-                            boxShadow: '0 4px 14px rgba(245, 158, 11, 0.35)',
-                            width: '100%',
-                            boxSizing: 'border-box',
-                            whiteSpace: 'normal',
-                            lineHeight: 1.25,
-                            padding: '10px 12px',
-                            fontSize: '0.86rem'
-                          }}
-                        >
-                          <ReceiptText size={16} strokeWidth={2.3} />
-                          <span>{t('checkRequestedPreStage')}</span>
-                        </button>
-                      )}
 
-                      <button
-                        type="button"
-                        onClick={() => handleRequestCarNow(tk)}
-                        className="btn-green"
-                        style={{
-                          width: '100%',
-                          boxSizing: 'border-box',
-                          whiteSpace: 'normal',
-                          lineHeight: 1.25,
-                          padding: '10px 12px',
-                          fontSize: '0.86rem'
-                        }}
-                      >
-                        <Car size={16} strokeWidth={2.3} />
-                        <span>{t('requestCarNow')}</span>
-                      </button>
+                      <div>
+                        <h3 style={{ margin: '4px 0 2px 0', fontWeight: 800, fontSize: '1.1rem' }}>
+                          {tk.vehicle?.make || t('vehicle')} {tk.vehicle?.model || ''}
+                        </h3>
+                        <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                          {tk.vehicle?.color || '-'}{tk.tableNumber ? ` • ${t('table')} ${tk.tableNumber}` : ''}
+                        </p>
+                      </div>
+
+                      {renderTicketControls(tk)}
                     </div>
-                  )}
-                </div>
-              );
-            })}
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 2: READ-ONLY LIVE FLOOR MAP FOR HOSTESS */}
+        {activeTab === 'map' && (
+          <div className="animate-slide-up" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', background: 'var(--card-bg)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '12px 16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', fontSize: '0.8rem', fontWeight: 700 }}>
+                <span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#94a3b8' }} /> {t('mapLegendFree')} ({freeSpotsCount})</span>
+<span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#10b981' }} /> {t('parked')}</span>
+<span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#ef4444' }} /> {t('requested')}</span>
+<span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#f59e0b' }} /> {t('transitReady')}</span>
+              </div>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                {t('mapTapHostessHint')}
+              </span>
+            </div>
+
+            <CustomLotBlueprint
+              mode="live"
+              parkingMap={parkingMap}
+              spotTicketMap={spotTicketMap}
+              onSelectOccupiedSpot={(tk) => setSelectedMapTicketId(tk.id)}
+            />
           </div>
         )}
       </div>
+
+      {/* HOSTESS LIVE MAP QUICK-ACTION MODAL */}
+      {selectedMapTicket && (
+        <div className="modal-overlay" onClick={() => setSelectedMapTicketId(null)}>
+          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '420px', textAlign: isRtl ? 'right' : 'left', padding: '22px', display: 'flex', flexDirection: 'column', gap: '12px' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+              <span style={{ fontSize: '0.76rem', fontWeight: 900, color: 'var(--accent-green)', textTransform: 'uppercase', letterSpacing: '1px' }}>
+                Spot {selectedMapTicket.parkingSpot} • {selectedMapTicket.status}
+              </span>
+              <button type="button" onClick={() => setSelectedMapTicketId(null)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex' }}>
+                <X size={19} strokeWidth={2.4} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <div>
+                <h3 style={{ margin: 0, fontWeight: 900, fontSize: '1.2rem' }}>
+                  {selectedMapTicket.vehicle?.make} {selectedMapTicket.vehicle?.model}
+                </h3>
+                <p style={{ margin: '2px 0 0 0', fontSize: '0.84rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                  {selectedMapTicket.vehicle?.licensePlate} • {selectedMapTicket.vehicle?.color || '-'}
+                </p>
+              </div>
+              {selectedMapTicket.isVipMember && (
+                <span className="status-badge" style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b', fontSize: '0.72rem', padding: '4px 9px' }}>
+                  <Crown size={12} strokeWidth={2.4} />
+                  <span>VIP</span>
+                </span>
+              )}
+            </div>
+
+            {renderTicketControls(selectedMapTicket)}
+          </div>
+        </div>
+      )}
 
       {/* 24-HOUR NOTIFICATION BELL MODAL */}
       {showNotifModal && (
@@ -570,32 +751,6 @@ export default function HostessView({ venueId, venueName, userProfile }) {
                 })}
               </div>
             )}
-          </div>
-        </div>
-      )}
-
-      {qrTicket && !isRegisteredGuest(qrTicket) && (
-        <div className="modal-overlay" onClick={() => setQrTicket(null)}>
-          <div className="vibrant-card animate-scale-in" style={{ width: '90%', maxWidth: '380px' }} onClick={(e) => e.stopPropagation()}>
-            <h2 className="heading-brand" style={{ color: 'var(--accent-green)', fontSize: '1.45rem' }}>
-              {t('guestDigitalTicket')}
-            </h2>
-            <p style={{ margin: '4px 0 0 0', fontWeight: 700, color: 'var(--text-main)' }}>
-              {qrTicket.vehicle?.make} {qrTicket.vehicle?.model} ({qrTicket.vehicle?.licensePlate})
-            </p>
-            <p style={{ margin: '6px 0 0 0', fontSize: '0.86rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-              {t('guestQrScanDesc')}
-            </p>
-            <div style={{ background: '#fff', padding: '18px', borderRadius: '14px', display: 'inline-block', margin: '20px 0', border: '2px solid var(--card-border)', boxShadow: 'var(--shadow-lg)' }}>
-              <img
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=230x230&data=${encodeURIComponent(`${currentDomain}/?ticket=${qrTicket.id}`)}`}
-                alt="Guest Ticket QR Code"
-                style={{ display: 'block' }}
-              />
-            </div>
-            <button type="button" onClick={() => setQrTicket(null)} className="btn-outline" style={{ width: '100%', padding: '14px' }}>
-              {t('closeTicketQr')}
-            </button>
           </div>
         </div>
       )}

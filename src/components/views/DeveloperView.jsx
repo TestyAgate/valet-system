@@ -336,7 +336,15 @@ export default function DeveloperView({ userProfile }) {
 
   const handleProvisionUser = async (e) => {
     e.preventDefault();
-    if (!newUserVenue) return showNotice('Venue Required', 'Please select a venue to assign this staff account to.', true);
+    const isGroupAdmin = newUserRole === 'group_admin';
+    const cleanPortfolio = isGroupAdmin ? sanitizePortfolioId(newStaffPortfolioId) : '';
+
+    if (isGroupAdmin && !cleanPortfolio) {
+      return showNotice('Group ID Required', 'Enter or pick a Portfolio / Group ID for this Enterprise Group Admin.', true);
+    }
+    if (!isGroupAdmin && !newUserVenue) {
+      return showNotice('Venue Required', 'Please select a venue to assign this staff account to.', true);
+    }
 
     const strength = evaluatePasswordStrength(newPassword);
     if (!strength.isAcceptable) {
@@ -347,6 +355,10 @@ export default function DeveloperView({ userProfile }) {
       );
     }
 
+    const resolvedVenueId = isGroupAdmin
+      ? (allVenues.find((v) => v.portfolioId === cleanPortfolio)?.id || '')
+      : newUserVenue;
+
     try {
       const appOptions = auth.app.options;
       const secondaryApp = getApps().find((app) => app.name === 'StaffCreator') || initializeApp(appOptions, 'StaffCreator');
@@ -354,11 +366,10 @@ export default function DeveloperView({ userProfile }) {
 
       const userCredential = await createUserWithEmailAndPassword(secondaryAuth, newEmail, newPassword);
       const newUid = userCredential.user.uid;
-      const cleanPortfolio = newUserRole === 'master_admin' ? sanitizePortfolioId(newStaffPortfolioId) : '';
 
       await set(ref(db, `users/${newUid}`), {
         role: newUserRole,
-        venueId: newUserVenue,
+        venueId: resolvedVenueId,
         email: newEmail,
         name: newStaffName.trim(),
         phone: newStaffPhone.trim(),
@@ -376,7 +387,9 @@ export default function DeveloperView({ userProfile }) {
       setNewStaffPortfolioId('');
       showNotice(
         'Account Created',
-        `Staff login for ${createdEmail} has been provisioned and linked to ${newUserVenue}${cleanPortfolio ? ` (Group: ${cleanPortfolio})` : ''}.`,
+        isGroupAdmin
+          ? `Enterprise Group Admin login for ${createdEmail} is ready for group "${cleanPortfolio}".`
+          : `Staff login for ${createdEmail} has been provisioned and linked to ${resolvedVenueId}.`,
         false
       );
     } catch (error) {
@@ -388,16 +401,22 @@ export default function DeveloperView({ userProfile }) {
     e.preventDefault();
     if (!editingStaff) return;
     const cleanPhone = (editingStaff.phone || '').trim();
-    const cleanPortfolio = editingStaff.role === 'master_admin' ? sanitizePortfolioId(editingStaff.portfolioId) : '';
+    const isGroupAdmin = editingStaff.role === 'group_admin';
+    const cleanPortfolio = isGroupAdmin ? sanitizePortfolioId(editingStaff.portfolioId) : '';
+
+    if (isGroupAdmin && !cleanPortfolio) {
+      return showNotice('Group ID Required', 'Enter or pick a Portfolio / Group ID for an Enterprise Group Admin.', true);
+    }
 
     await update(ref(db, `users/${editingStaff.uid}`), {
       name: (editingStaff.name || '').trim(),
       phone: cleanPhone,
       phoneLocked: Boolean(editingStaff.phoneLocked && cleanPhone),
+      role: editingStaff.role,
       portfolioId: cleanPortfolio || null
     });
     setEditingStaff(null);
-    showNotice('Staff Updated', 'Staff profile, phone lock, and portfolio group saved.', false);
+    showNotice('Staff Updated', 'Staff profile, role, phone lock, and portfolio group saved.', false);
   };
 
   const promptDeleteTicket = (ticket) => {
@@ -1532,6 +1551,7 @@ export default function DeveloperView({ userProfile }) {
               wash_team: staffUsers.filter((u) => u.role === 'wash_team').length,
               hostess: staffUsers.filter((u) => u.role === 'hostess').length,
               master_admin: staffUsers.filter((u) => u.role === 'master_admin').length,
+              group_admin: staffUsers.filter((u) => u.role === 'group_admin').length,
               developer: staffUsers.filter((u) => u.role === 'developer').length
             };
 
@@ -1561,44 +1581,41 @@ export default function DeveloperView({ userProfile }) {
                       <span>Lock Phone Number</span>
                     </label>
 
-                    <select className="vibrant-input dev-focus" value={newUserRole} onChange={(e) => setNewUserRole(e.target.value)} style={{ flex: 1, minWidth: '200px' }}>
+                    <select className="vibrant-input dev-focus" value={newUserRole} onChange={(e) => setNewUserRole(e.target.value)} style={{ flex: 1, minWidth: '215px' }}>
                       <option value="valet_runner">Valet Runner</option>
                       <option value="wash_team">Wash Team</option>
                       <option value="hostess">Restaurant Hostess (Bill-Sync)</option>
-                      <option value="master_admin">Master Admin (Hotel Mgr)</option>
+                      <option value="master_admin">Master Admin (Single Venue)</option>
+                      <option value="group_admin">Enterprise Group Admin (Multi-Property)</option>
                       <option value="developer">SaaS Developer (Super Admin)</option>
                     </select>
 
-                    <select
-                      className="vibrant-input dev-focus"
-                      value={newUserVenue}
-                      onChange={(e) => {
-                        const nextVid = e.target.value;
-                        setNewUserVenue(nextVid);
-                        const matchedVenue = allVenues.find((v) => v.id === nextVid);
-                        setNewStaffPortfolioId(matchedVenue?.portfolioId || '');
-                      }}
-                      required
-                      style={{ flex: 1, minWidth: '200px' }}
-                    >
-                      <option value="" disabled>Assign to Venue...</option>
-                      {allVenues.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.name || v.id}{v.portfolioId ? ` [${v.portfolioId}]` : ''}
-                        </option>
-                      ))}
-                    </select>
-
-                    {newUserRole === 'master_admin' && (
+                    {newUserRole === 'group_admin' ? (
                       <input
                         list="dev-portfolio-options"
-                        placeholder="Portfolio Group ID (multi-property access)"
+                        required
+                        placeholder="Portfolio Group ID (e.g. westerere)"
                         className="vibrant-input dev-focus"
                         value={newStaffPortfolioId}
                         onChange={(e) => setNewStaffPortfolioId(e.target.value)}
                         style={{ flex: 1, minWidth: '210px' }}
                         autoComplete="off"
                       />
+                    ) : (
+                      <select
+                        className="vibrant-input dev-focus"
+                        value={newUserVenue}
+                        onChange={(e) => setNewUserVenue(e.target.value)}
+                        required
+                        style={{ flex: 1, minWidth: '200px' }}
+                      >
+                        <option value="" disabled>Assign to Venue...</option>
+                        {allVenues.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.name || v.id}{v.portfolioId ? ` [${v.portfolioId}]` : ''}
+                          </option>
+                        ))}
+                      </select>
                     )}
 
                     <button
@@ -1636,6 +1653,9 @@ export default function DeveloperView({ userProfile }) {
                     </button>
                     <button type="button" style={lightPillStyle(staffRoleFilter === 'developer')} onClick={() => setStaffRoleFilter('developer')}>
                       <Zap size={14} strokeWidth={2.2} /><span>Developers ({roleCounts.developer})</span>
+                    </button>
+                    <button type="button" style={lightPillStyle(staffRoleFilter === 'group_admin')} onClick={() => setStaffRoleFilter('group_admin')}>
+                      <Layers size={14} strokeWidth={2.2} /><span>Group Admins ({roleCounts.group_admin})</span>
                     </button>
                   </div>
                   <input
@@ -1727,12 +1747,12 @@ export default function DeveloperView({ userProfile }) {
                                           })
                                         }
                                         className="btn-outline"
-                                        style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto' }}
+                                        style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}
                                       >
                                         Edit Profile
                                       </button>
-                                      <button onClick={() => handleResetPassword(u.email)} className="btn-outline" style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto' }}>Reset Pass</button>
-                                      <button onClick={() => promptDeleteStaff(u.uid, u.email)} className="btn-action" style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto' }}>Delete</button>
+                                      <button onClick={() => handleResetPassword(u.email)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>Reset Pass</button>
+                                      <button onClick={() => promptDeleteStaff(u.uid, u.email)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>Delete</button>
                                     </div>
                                   </td>
                                 </tr>
@@ -1757,7 +1777,8 @@ export default function DeveloperView({ userProfile }) {
                           {unassignedStaff.map((u) => (
                             <tr key={u.uid}>
                               <td>
-                                <div style={{ fontWeight: '800', color: 'var(--dev-black)' }}>{u.email || 'Unknown Email'}</div>
+                                <div style={{ fontWeight: '800', color: 'var(--dev-black)' }}>{u.name || u.email || 'Unknown Email'}</div>
+                                {u.name && <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--accent-blue)' }}>{u.email}</div>}
                                 <div style={{ fontFamily: 'monospace', color: 'var(--text-muted)', fontSize: '0.8rem' }}>{u.uid}</div>
                               </td>
                               <td style={{ fontWeight: '700', textTransform: 'capitalize', color: 'var(--dev-black)' }}>
@@ -1782,7 +1803,25 @@ export default function DeveloperView({ userProfile }) {
                                 )}
                               </td>
                               <td>
-                                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                                  <button
+                                    onClick={() =>
+                                      setEditingStaff({
+                                        uid: u.uid,
+                                        email: u.email || '',
+                                        role: u.role || '',
+                                        venueId: u.venueId || '',
+                                        name: u.name || '',
+                                        phone: u.phone || '',
+                                        phoneLocked: Boolean(u.phoneLocked),
+                                        portfolioId: u.portfolioId || ''
+                                      })
+                                    }
+                                    className="btn-outline"
+                                    style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}
+                                  >
+                                    Edit Profile
+                                  </button>
                                   <button onClick={() => handleResetPassword(u.email)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>Reset Pass</button>
                                   <button onClick={() => promptDeleteStaff(u.uid, u.email)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>Delete</button>
                                 </div>
@@ -2273,7 +2312,9 @@ export default function DeveloperView({ userProfile }) {
 
           {/* ===================== 4. CUSTOMERS & SUPPORT ===================== */}
           {activeTab === 'customers' && (() => {
-            const customerList = allUsers.filter((u) => u.role === 'customer' || (!u.venueId && u.role !== 'developer'));
+            const customerList = allUsers.filter(
+              (u) => u.role === 'customer' || (!u.venueId && u.role !== 'developer' && u.role !== 'group_admin')
+            );
             const getLiveTicket = (c) => {
               const cars = c.garage ? Object.values(c.garage) : [];
               const cPlates = cars.map((car) => (car.licensePlate || '').toUpperCase()).filter(Boolean);
@@ -2682,7 +2723,18 @@ export default function DeveloperView({ userProfile }) {
                 />
                 <span>Lock this venue phone number so valets on shift cannot edit or replace it.</span>
               </label>
-              {editingStaff.role === 'master_admin' && (() => {
+              {(editingStaff.role === 'master_admin' || editingStaff.role === 'group_admin') && (
+                <select
+                  className="vibrant-input"
+                  value={editingStaff.role}
+                  onChange={(e) => setEditingStaff({ ...editingStaff, role: e.target.value })}
+                >
+                  <option value="master_admin">Master Admin (Single Venue)</option>
+                  <option value="group_admin">Enterprise Group Admin (Multi-Property)</option>
+                </select>
+              )}
+
+              {editingStaff.role === 'group_admin' && (() => {
                 const assignedVenue = allVenues.find((v) => v.id === editingStaff.venueId);
                 return (
                   <div style={{ padding: '12px', borderRadius: '12px', background: '#f5f3ff', border: '1px solid #ddd6fe' }}>
@@ -2694,7 +2746,7 @@ export default function DeveloperView({ userProfile }) {
                       list="dev-portfolio-options"
                       className="vibrant-input"
                       style={{ marginBottom: assignedVenue?.portfolioId && editingStaff.portfolioId !== assignedVenue.portfolioId ? '8px' : 0 }}
-                      placeholder="e.g. waldorf_group (leave empty for single venue)"
+                      placeholder="e.g. westerere"
                       value={editingStaff.portfolioId || ''}
                       onChange={(e) => setEditingStaff({ ...editingStaff, portfolioId: e.target.value })}
                       autoComplete="off"
