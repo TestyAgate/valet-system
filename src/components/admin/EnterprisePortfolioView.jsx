@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { db } from '../../firebase';
 import { ref, onValue, update, query, orderByChild, equalTo } from 'firebase/database';
+import { useLanguage } from '../../context/LanguageContext';
 
 const getLocalDateKey = (ts) => {
   const d = new Date(ts);
@@ -19,6 +20,7 @@ export default function EnterprisePortfolioView({
   portfolioId,
   onSwitchVenue
 }) {
+  const { t, isRtl } = useLanguage();
   const [ticketsByVenue, setTicketsByVenue] = useState({});
   const [dateScope, setDateScope] = useState('today'); // 'today' | 'all'
 
@@ -115,7 +117,6 @@ export default function EnterprisePortfolioView({
         const reqAt = tk.timestamps?.requestedAt || 0;
         const readyAt = tk.timestamps?.readyAt || 0;
         const retAt = tk.timestamps?.retrievedAt || 0;
-        // Stop valet SLA clock once the car reaches the door; fall back to retrievedAt if readyAt wasn't logged
         const valetDoneAt = readyAt > reqAt ? readyAt : retAt;
         if (reqAt > 0 && valetDoneAt > reqAt) {
           const dur = valetDoneAt - reqAt;
@@ -201,12 +202,17 @@ export default function EnterprisePortfolioView({
         conciergeWorkflowNote: conciergeNote.trim().slice(0, 300)
       });
       setSlaTarget(clampedSla);
-      setWorkflowSavedMsg(`Saved SLA (${clampedSla}m) & concierge workflow for ${activeVenueName || activeVenueId}.`);
+      setWorkflowSavedMsg(
+        t('epSlaSaved', { mins: clampedSla, venue: activeVenueName || activeVenueId })
+      );
       setTimeout(() => setWorkflowSavedMsg(''), 3500);
     } finally {
       setSavingWorkflow(false);
     }
   };
+
+  const propertyCountLabel =
+    portfolioVenues.length === 1 ? t('epPropertySingular') : t('epPropertyPlural');
 
   return (
     <div className="animate-slide-up" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -241,18 +247,15 @@ export default function EnterprisePortfolioView({
           >
             <Sparkles size={12} />
             <span>
-              Enterprise Portfolio • {portfolioVenues.length}{' '}
-              {portfolioVenues.length === 1 ? 'Property' : 'Properties'}
-              {portfolioId ? ` • Group: ${portfolioId}` : ''}
+              {t('epGroupBadge', { count: portfolioVenues.length, label: propertyCountLabel })}
+              {portfolioId ? t('epGroupSuffix', { group: portfolioId }) : ''}
             </span>
           </span>
           <h3 style={{ margin: '4px 0 4px 0', fontWeight: 900, fontSize: '1.35rem' }}>
-            Group-Wide Executive Command &amp; SLA
+            {t('epTitle')}
           </h3>
           <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-            {portfolioId
-              ? 'Real-time occupancy, retrieval SLA compliance, guest ratings, and net revenue rolled up across your linked properties.'
-              : 'Link additional branches by assigning the same portfolioId to your manager profile and partner venues in Firebase / Developer HQ.'}
+            {portfolioId ? t('epDescLinked') : t('epDescUnlinked')}
           </p>
         </div>
 
@@ -263,7 +266,7 @@ export default function EnterprisePortfolioView({
             className={dateScope === 'today' ? 'btn-green' : 'btn-outline'}
             style={{ width: 'auto', padding: '7px 14px', fontSize: '0.8rem', boxShadow: 'none', border: 'none' }}
           >
-            Today
+            {t('epToday')}
           </button>
           <button
             type="button"
@@ -271,7 +274,7 @@ export default function EnterprisePortfolioView({
             className={dateScope === 'all' ? 'btn-green' : 'btn-outline'}
             style={{ width: 'auto', padding: '7px 14px', fontSize: '0.8rem', boxShadow: 'none', border: 'none' }}
           >
-            All Time
+            {t('epAllTime')}
           </button>
         </div>
       </div>
@@ -281,12 +284,12 @@ export default function EnterprisePortfolioView({
         <div className="ma-kpi-card">
           <div className="inline-icon-row" style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
             <Car size={13} color="var(--accent-green)" />
-            <span>Group Active Fleet</span>
+            <span>{t('epActiveFleet')}</span>
           </div>
           <div style={{ fontSize: '1.65rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>
             {stats.totalActiveCars}{' '}
             <span style={{ fontSize: '0.88rem', color: 'var(--text-muted)', fontWeight: 700 }}>
-              ({stats.occupancyPct}% occ)
+              {t('epOccSuffix', { pct: stats.occupancyPct })}
             </span>
           </div>
         </div>
@@ -294,39 +297,39 @@ export default function EnterprisePortfolioView({
         <div className="ma-kpi-card">
           <div className="inline-icon-row" style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
             <Clock size={13} color="#8b5cf6" />
-            <span>Group Speed &amp; SLA</span>
+            <span>{t('epSpeedSla')}</span>
           </div>
           <div style={{ fontSize: '1.65rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>
             {formatDuration(stats.avgRetrievalSec)}
           </div>
           <div style={{ fontSize: '0.74rem', fontWeight: 800, color: stats.slaPct !== null && stats.slaPct < 85 ? 'var(--danger-red)' : 'var(--accent-green)' }}>
-            {stats.slaPct !== null ? `${stats.slaPct}% within SLA target` : 'No retrievals in range'}
+            {stats.slaPct !== null ? t('epWithinSla', { pct: stats.slaPct }) : t('epNoRetrievals')}
           </div>
         </div>
 
         <div className="ma-kpi-card">
           <div className="inline-icon-row" style={{ fontSize: '0.72rem', fontWeight: 800, color: '#d97706', textTransform: 'uppercase' }}>
             <Star size={13} fill="#f59e0b" color="#f59e0b" />
-            <span>Group Guest Score</span>
+            <span>{t('epGuestScore')}</span>
           </div>
           <div style={{ fontSize: '1.65rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>
             {stats.avgRating !== null ? stats.avgRating.toFixed(2) : '—'}
           </div>
           <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-            {stats.totalRatings} rated visits
+            {t('epRatedVisits', { count: stats.totalRatings })}
           </div>
         </div>
 
         <div className="ma-kpi-card">
           <div className="inline-icon-row" style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--accent-blue)', textTransform: 'uppercase' }}>
             <Banknote size={13} />
-            <span>Group Net Wash &amp; EV</span>
+            <span>{t('epNetWashEv')}</span>
           </div>
           <div style={{ fontSize: '1.65rem', fontWeight: 900, color: 'var(--accent-blue)', marginTop: '4px' }}>
             ${stats.totalNetServiceRev.toFixed(2)}
           </div>
           <div style={{ fontSize: '0.74rem', color: 'var(--accent-green)', fontWeight: 700 }}>
-            Net Valet Tips: ${stats.totalNetTips.toFixed(2)}
+            {t('epNetValetTips', { amount: stats.totalNetTips.toFixed(2) })}
           </div>
         </div>
       </div>
@@ -335,20 +338,20 @@ export default function EnterprisePortfolioView({
       <div className="editor-card" style={{ marginBottom: 0 }}>
         <h3 className="inline-icon-row" style={{ margin: '0 0 16px 0', fontWeight: 900, fontSize: '1.2rem' }}>
           <Building2 size={19} color="#8b5cf6" />
-          <span>Properties Performance &amp; Live SLA</span>
+          <span>{t('epPerfTitle')}</span>
         </h3>
         <div style={{ overflowX: 'auto' }}>
           <table className="luxury-table" style={{ boxShadow: 'none' }}>
             <thead>
               <tr>
-                <th>Property</th>
-                <th>Live Fleet</th>
-                <th>Occupancy</th>
-                <th>Avg Retrieval</th>
-                <th>SLA Health</th>
-                <th>Rating</th>
-                <th>Net Wash/EV</th>
-                <th>Action</th>
+                <th>{t('epColProperty')}</th>
+                <th>{t('epColFleet')}</th>
+                <th>{t('epColOcc')}</th>
+                <th>{t('epColAvgRet')}</th>
+                <th>{t('epColSla')}</th>
+                <th>{t('epColRating')}</th>
+                <th>{t('epColNetService')}</th>
+                <th>{t('epColAction')}</th>
               </tr>
             </thead>
             <tbody>
@@ -365,7 +368,7 @@ export default function EnterprisePortfolioView({
                         <span>{r.name}</span>
                         {isCurrent && (
                           <span style={{ background: '#ede9fe', color: '#6d28d9', padding: '2px 7px', borderRadius: '999px', fontSize: '0.66rem', fontWeight: 900 }}>
-                            ACTIVE
+                            {t('epActiveBadge')}
                           </span>
                         )}
                       </div>
@@ -398,7 +401,7 @@ export default function EnterprisePortfolioView({
                     <td>
                       {r.slaPct === null ? (
                         <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                          Target ≤ {r.slaTargetMins}m
+                          ≤ {r.slaTargetMins}m
                         </span>
                       ) : (
                         <span
@@ -433,7 +436,7 @@ export default function EnterprisePortfolioView({
                     <td>
                       {isCurrent ? (
                         <span style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--accent-green)' }}>
-                          Viewing
+                          {t('epViewing')}
                         </span>
                       ) : (
                         <button
@@ -452,8 +455,8 @@ export default function EnterprisePortfolioView({
                             gap: '5px'
                           }}
                         >
-                          <span>Switch</span>
-                          <ArrowRight size={13} />
+                          <span>{t('epSwitch')}</span>
+                          <ArrowRight size={13} style={{ transform: isRtl ? 'scaleX(-1)' : 'none' }} />
                         </button>
                       )}
                     </td>
@@ -469,10 +472,10 @@ export default function EnterprisePortfolioView({
       <div className="editor-card" style={{ marginBottom: 0 }}>
         <h3 className="inline-icon-row" style={{ margin: '0 0 6px 0', fontWeight: 900, fontSize: '1.2rem' }}>
           <Sliders size={18} color="#8b5cf6" />
-          <span>Bespoke Concierge &amp; SLA Standards ({activeVenueName || activeVenueId})</span>
+          <span>{t('epSlaTitle', { venue: activeVenueName || activeVenueId })}</span>
         </h3>
         <p style={{ margin: '0 0 16px 0', fontSize: '0.86rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-          Set the guaranteed retrieval SLA threshold and arrival protocol for this property.
+          {t('epSlaDesc')}
         </p>
 
         {workflowSavedMsg && (
@@ -484,7 +487,7 @@ export default function EnterprisePortfolioView({
         <form onSubmit={handleSaveWorkflow} style={{ display: 'flex', flexDirection: 'column', gap: '14px', maxWidth: '640px' }}>
           <div>
             <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: '6px' }}>
-              Target Retrieval SLA (Minutes)
+              {t('epSlaLabel')}
             </label>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               {[3, 5, 7, 10].map((mins) => (
@@ -495,7 +498,7 @@ export default function EnterprisePortfolioView({
                   className={Number(slaTarget) === mins ? 'btn-green' : 'btn-outline'}
                   style={{ width: 'auto', padding: '7px 14px', fontSize: '0.82rem', boxShadow: 'none' }}
                 >
-                  {mins} min
+                  {mins}m
                 </button>
               ))}
               <input
@@ -512,7 +515,7 @@ export default function EnterprisePortfolioView({
 
           <div>
             <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: '6px' }}>
-              Bespoke Concierge / Arrival Protocol Note
+              {t('epNoteLabel')}
             </label>
             <textarea
               rows={2}
@@ -527,7 +530,7 @@ export default function EnterprisePortfolioView({
 
           <button type="submit" disabled={savingWorkflow} className="btn-green" style={{ width: 'auto', alignSelf: 'flex-start', padding: '10px 22px' }}>
             <Check size={16} />
-            <span>{savingWorkflow ? 'Saving...' : 'Save SLA & Workflow'}</span>
+            <span>{savingWorkflow ? t('epSaving') : t('epSaveSla')}</span>
           </button>
         </form>
       </div>

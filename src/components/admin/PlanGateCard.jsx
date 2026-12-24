@@ -1,6 +1,7 @@
 import { Lock, Crown, Check, Sparkles } from 'lucide-react';
-import { getPlanById } from '../../config/planConfig';
+import { getPlanById, getLocalizedPlan } from '../../config/planConfig';
 import { BRAND_CONFIG } from '../../config/brandConfig';
+import { useLanguage } from '../../context/LanguageContext';
 
 export default function PlanGateCard({
   currentPlanId,
@@ -9,8 +10,9 @@ export default function PlanGateCard({
   featureDescription,
   highlights = []
 }) {
-  const currentPlan = getPlanById(currentPlanId);
-  const requiredPlan = getPlanById(requiredPlanId);
+  const { t, lang } = useLanguage();
+  const currentPlan = getLocalizedPlan(getPlanById(currentPlanId), lang);
+  const requiredPlan = getLocalizedPlan(getPlanById(requiredPlanId), lang);
 
   return (
     <div
@@ -56,8 +58,11 @@ export default function PlanGateCard({
         >
           <Crown size={12} />
           <span>
-            Available on {requiredPlan.name} ({requiredPlan.price}
-            {requiredPlan.period}) &amp; above
+            {t('planGateBadge', {
+              plan: requiredPlan.name,
+              price: requiredPlan.price,
+              period: requiredPlan.period
+            })}
           </span>
         </span>
       </div>
@@ -115,8 +120,11 @@ export default function PlanGateCard({
       >
         <Sparkles size={14} color="var(--accent-green)" />
         <span>
-          Your property is currently on <strong>{currentPlan.name}</strong>. Contact {BRAND_CONFIG.appName} HQ to unlock{' '}
-          <strong>{requiredPlan.name}</strong>.
+          {t('planGateCurrent', {
+            current: currentPlan.name,
+            app: BRAND_CONFIG.appName,
+            required: requiredPlan.name
+          })}
         </span>
       </div>
     </div>

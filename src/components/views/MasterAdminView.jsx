@@ -35,6 +35,13 @@ const PLAN_LABELS = {
   enterprise: { name: 'Enterprise', badgeBg: '#ede9fe', badgeColor: '#6d28d9' }
 };
 
+const COMPLIMENT_KEY_MAP = {
+  'Fast Retrieval': 'complimentFast',
+  'Polite & Courteous': 'complimentPolite',
+  'Careful Driving': 'complimentCareful',
+  'Spotless Handover': 'complimentSpotless'
+};
+
 const MANAGER_PROTECTED_SECTIONS = new Set(['metrics', 'ratings', 'map_editor', 'portfolio', 'settings']);
 
 const getLocalDateKey = (ts) => {
@@ -155,7 +162,6 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
     return home ? [home] : [{ id: venueId, name: venueName || venueId, parkingMap, settings: venueSettings }];
   }, [allVenuesMap, isGroupAdmin, portfolioId, venueId, venueName, parkingMap, venueSettings]);
 
-  // Ensure group_admin always lands on a valid venue inside their portfolio
   useEffect(() => {
     if (isGroupAdmin && portfolioVenues.length > 0 && !portfolioVenues.some((v) => v.id === activeVenueId)) {
       setActiveVenueId(portfolioVenues[0].id);
@@ -165,7 +171,6 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
   useEffect(() => {
     if (!activeVenueId) return undefined;
 
-    // Immediately clear previous venue's tickets so nothing leaks while switching
     setParkedCars([]);
     setHistory([]);
     setSelectedMapTicket(null);
@@ -425,7 +430,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
   const handleUnlockManagerPanel = (e) => {
     e.preventDefault();
     if (managerPinInput.trim() !== managerPin) {
-      setManagerPinError('Incorrect 6-digit Manager PIN.');
+      setManagerPinError(t('verifyErrPin'));
       return;
     }
     setIsManagerUnlocked(true);
@@ -473,7 +478,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
     e.preventDefault();
     if (!ticketPendingDelete) return;
     if (deletePinInput.trim() !== managerPin) {
-      setDeletePinError('Incorrect 6-digit Manager PIN. Deletion blocked.');
+      setDeletePinError(t('verifyErrPin'));
       return;
     }
     await set(ref(db, `tickets/${ticketPendingDelete.id}`), null);
@@ -486,17 +491,17 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
     e.preventDefault();
     setPinUpdateMsg({ type: '', text: '' });
     if (currentPinForm.trim() !== managerPin) {
-      setPinUpdateMsg({ type: 'error', text: 'Current PIN is incorrect.' });
+      setPinUpdateMsg({ type: 'error', text: t('verifyErrPin') });
       return;
     }
     if (!/^\d{6}$/.test(newPinForm.trim())) {
-      setPinUpdateMsg({ type: 'error', text: 'New PIN must be exactly 6 numeric digits.' });
+      setPinUpdateMsg({ type: 'error', text: t('verifyErrPin') });
       return;
     }
     await set(ref(db, `venueSecrets/${activeVenueId}/managerPin`), newPinForm.trim());
     setCurrentPinForm('');
     setNewPinForm('');
-    setPinUpdateMsg({ type: 'success', text: '6-digit Manager PIN updated and secured.' });
+    setPinUpdateMsg({ type: 'success', text: t('cadSaved') });
   };
 
   const handleSaveBranding = async (e) => {
@@ -507,7 +512,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
       logoUrl: brandLogoUrl.trim(),
       tagline: brandTagline.trim()
     });
-    setBrandingSavedMsg('Property branding updated live on all guest passes.');
+    setBrandingSavedMsg(t('maBrandingSaved'));
     setTimeout(() => setBrandingSavedMsg(''), 3000);
   };
 
@@ -538,28 +543,28 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
     { id: 'operations', label: t('liveOperations'), icon: Radio, badge: parkedCars.length, tierReq: null },
     {
       id: 'live_map',
-      label: 'Live Floor Map',
+      label: t('liveFloorMap'),
       icon: LayoutGrid,
       badge: canLiveMap && totalMapSpots > 0 ? `${occupiedSpots.length}/${totalMapSpots}` : null,
       tierReq: canLiveMap ? null : 'Boutique'
     },
-    { id: 'history', label: 'History', icon: Clock, badge: history.length > 0 ? history.length : null, tierReq: null }
+    { id: 'history', label: t('maHistoryTab'), icon: Clock, badge: history.length > 0 ? history.length : null, tierReq: null }
   ];
 
   const managerNavItems = [
     { id: 'metrics', label: t('metricsTab'), icon: BarChart3, badge: null, tierReq: canAnalytics ? null : 'Signature' },
     {
       id: 'ratings',
-      label: 'Valet Ratings',
+      label: t('maValetRatingsTab'),
       icon: Star,
       badge: canStaffRatings && ratingStats.totalRatings > 0 ? ratingStats.avgRating.toFixed(1) : null,
       tierReq: canStaffRatings ? null : 'Boutique'
     },
-    { id: 'map_editor', label: 'Lot Blueprint', icon: Map, badge: null, tierReq: canMapEditor ? null : 'Boutique' },
+    { id: 'map_editor', label: t('maLotBlueprintTab'), icon: Map, badge: null, tierReq: canMapEditor ? null : 'Boutique' },
     ...(isGroupAdmin
       ? [{
           id: 'portfolio',
-          label: 'Portfolio HQ',
+          label: t('maPortfolioHqTab'),
           icon: Building2,
           badge: portfolioVenues.length > 0 ? portfolioVenues.length : null,
           tierReq: null
@@ -587,7 +592,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
             type="button"
             className="ma-mobile-close"
             onClick={() => setMobileNavOpen(false)}
-            aria-label="Close navigation"
+            aria-label={t('close')}
           >
             <X size={18} />
           </button>
@@ -597,7 +602,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
             {canMultiProperty && portfolioVenues.length > 0 ? (
               <select
                 className="vibrant-input"
-                aria-label="Switch active property"
+                aria-label={t('epSwitch')}
                 value={activeVenueId}
                 onChange={(e) => setActiveVenueId(e.target.value)}
                 style={{ padding: '7px 10px', marginBottom: '8px', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer' }}
@@ -630,7 +635,11 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                 }}
               >
                 <Crown size={11} />
-                <span>{isGroupAdmin ? `Group Admin • ${portfolioId}` : `${planMeta.name} Plan`}</span>
+                <span>
+                  {isGroupAdmin
+                    ? t('maGroupAdminTag', { group: portfolioId })
+                    : t('maPlanTag', { plan: planMeta.name })}
+                </span>
               </span>
             </div>
           </>
@@ -640,7 +649,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
       {/* Navigation Links */}
       <div style={{ padding: sidebarCollapsed ? '14px 8px' : '16px 12px', flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
         <div>
-          {!sidebarCollapsed && <div className="ma-nav-section-label">Floor Operations</div>}
+          {!sidebarCollapsed && <div className="ma-nav-section-label">{t('maFloorOps')}</div>}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
             {floorNavItems.map(({ id, label, icon: Icon, badge, tierReq }) => (
               <button
@@ -754,7 +763,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
             type="button"
             onClick={() => setTheme(isDark ? 'light' : 'dark')}
             className="btn-outline"
-            title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            title={isDark ? t('lightMode') : t('darkMode')}
             style={{
               flex: sidebarCollapsed ? 'none' : 1,
               width: sidebarCollapsed ? '44px' : undefined,
@@ -769,7 +778,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
             }}
           >
             {isDark ? <Sun size={15} color="#f59e0b" /> : <Moon size={15} color="#6366f1" />}
-            {!sidebarCollapsed && <span>{isDark ? 'Light' : 'Dark'}</span>}
+            {!sidebarCollapsed && <span>{isDark ? t('themeLight') : t('themeDark')}</span>}
           </button>
           {!sidebarCollapsed && <LanguageSwitcher />}
         </div>
@@ -1041,12 +1050,12 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                 </span>
                 <h1 className="heading-dashboard" style={{ margin: 0, fontSize: '1.65rem' }}>
                   {activeSection === 'operations' && t('liveOperations')}
-                  {activeSection === 'live_map' && 'Live Floor Map'}
-                  {activeSection === 'history' && 'Vehicle History'}
+                  {activeSection === 'live_map' && t('liveFloorMap')}
+                  {activeSection === 'history' && t('maHistoryTab')}
                   {activeSection === 'metrics' && t('metricsTab')}
-                  {activeSection === 'ratings' && 'Staff & Valet Ratings'}
-                  {activeSection === 'map_editor' && 'Lot Blueprint Studio'}
-                  {activeSection === 'portfolio' && 'Enterprise Portfolio HQ'}
+                  {activeSection === 'ratings' && t('maValetRatingsTab')}
+                  {activeSection === 'map_editor' && t('maLotBlueprintTab')}
+                  {activeSection === 'portfolio' && t('maPortfolioHqTab')}
                   {activeSection === 'settings' && t('settingsTab')}
                 </h1>
               </div>
@@ -1063,27 +1072,27 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
             <div className="animate-slide-up">
               <div className="ma-kpi-grid">
                 <div className="ma-kpi-card">
-                  <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Active Vehicles</div>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('maActiveVehicles')}</div>
                   <div style={{ fontSize: '1.7rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>{parkedCars.length}</div>
                 </div>
                 <div className="ma-kpi-card">
-                  <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--danger-red)', textTransform: 'uppercase' }}>Requested / Ready</div>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--danger-red)', textTransform: 'uppercase' }}>{t('maRequestedReady')}</div>
                   <div style={{ fontSize: '1.7rem', fontWeight: 900, color: requestedOrReadyCount > 0 ? 'var(--danger-red)' : 'var(--text-main)', marginTop: '4px' }}>
                     {requestedOrReadyCount}
                   </div>
                 </div>
                 <div className="ma-kpi-card">
-                  <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--accent-green)', textTransform: 'uppercase' }}>Available Spots</div>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--accent-green)', textTransform: 'uppercase' }}>{t('maAvailableSpots')}</div>
                   <div style={{ fontSize: '1.7rem', fontWeight: 900, color: 'var(--accent-green)', marginTop: '4px' }}>
                     {freeSpotsCount} <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 700 }}>/ {totalMapSpots}</span>
                   </div>
                 </div>
                 <div className="ma-kpi-card">
                   <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--accent-blue)', textTransform: 'uppercase' }}>
-                    {canMultiShift ? t('onShiftNow') : 'Valet Stand'}
+                    {canMultiShift ? t('onShiftNow') : t('maValetStand')}
                   </div>
                   <div style={{ fontSize: '1.7rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>
-                    {canMultiShift ? onShiftStaff.length : '1 Active'}
+                    {canMultiShift ? onShiftStaff.length : t('maActiveCount')}
                   </div>
                 </div>
               </div>
@@ -1118,7 +1127,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                           >
                             <td style={{ color: 'var(--text-main)', fontWeight: 700 }}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                                <span>{tk.vehicle?.make || 'Waiting for details'} {tk.vehicle?.model || ''}</span>
+                                <span>{tk.vehicle?.make || t('draftTicket')} {tk.vehicle?.model || ''}</span>
                                 {canVipDesk && tk.isVipMember && (
                                   <span
                                     className="inline-icon-row"
@@ -1132,7 +1141,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                                   <span
                                     style={{ background: 'rgba(139, 92, 246, 0.14)', color: '#8b5cf6', padding: '2px 7px', borderRadius: '999px', fontSize: '0.68rem', fontWeight: 900 }}
                                   >
-                                    {tk.tableNumber ? `Table ${tk.tableNumber}` : 'Pre-Staged'}
+                                    {tk.tableNumber ? `${t('table')} ${tk.tableNumber}` : t('preStaging')}
                                   </span>
                                 )}
                               </div>
@@ -1150,27 +1159,27 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                               )}
                             </td>
                             <td>
-                              {tk.status === 'draft' && <span className="status-badge status-draft">Draft</span>}
-                              {tk.status === 'parked' && <span className="status-badge status-parked">Parked</span>}
-                              {tk.status === 'requested' && <span className="status-badge status-requested">Requested</span>}
-                              {tk.status === 'incoming' && <span className="status-badge status-incoming">Transit</span>}
-                              {tk.status === 'ready' && <span className="status-badge status-ready">Ready</span>}
+                              {tk.status === 'draft' && <span className="status-badge status-draft">{t('draftTicket')}</span>}
+                              {tk.status === 'parked' && <span className="status-badge status-parked">{t('parked')}</span>}
+                              {tk.status === 'requested' && <span className="status-badge status-requested">{t('requested')}</span>}
+                              {tk.status === 'incoming' && <span className="status-badge status-incoming">{t('onTheWayShort')}</span>}
+                              {tk.status === 'ready' && <span className="status-badge status-ready">{t('waitingAtDoor')}</span>}
                             </td>
                             {canUseWashEv && (
                               <td>
                                 {!tk.wantsWash && !tk.wantsEvCharge && <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>{t('notOrdered')}</span>}
-                                {tk.wantsWash && tk.washStatus === 'queued' && <span className="status-badge wash-queued">Queued</span>}
-                                {tk.wantsWash && tk.washStatus === 'washing' && <span className="status-badge wash-washing">Washing</span>}
-                                {tk.wantsWash && tk.washStatus === 'completed' && <span className="status-badge wash-completed">Completed</span>}
+                                {tk.wantsWash && tk.washStatus === 'queued' && <span className="status-badge wash-queued">{t('washQueued')}</span>}
+                                {tk.wantsWash && tk.washStatus === 'washing' && <span className="status-badge wash-washing">{t('washingInProgress')}</span>}
+                                {tk.wantsWash && tk.washStatus === 'completed' && <span className="status-badge wash-completed">{t('washCompleted')}</span>}
                                 {tk.wantsEvCharge && (
                                   <div style={{ marginTop: tk.wantsWash ? '6px' : 0 }}>
                                     <span className="status-badge" style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a', fontSize: '0.74rem', padding: '3px 8px' }}>
                                       {tk.evStatus === 'completed' ? (
-                                        <><BatteryCharging size={13} strokeWidth={2.4} /><span>EV Done</span></>
+                                        <><BatteryCharging size={13} strokeWidth={2.4} /><span>{t('evChargeCompleted')}</span></>
                                       ) : tk.evStatus === 'charging' ? (
-                                        <><Zap size={13} strokeWidth={2.4} /><span>Charging</span></>
+                                        <><Zap size={13} strokeWidth={2.4} /><span>{t('chargingNow')}</span></>
                                       ) : (
-                                        <><Zap size={13} strokeWidth={2.4} /><span>EV Queued</span></>
+                                        <><Zap size={13} strokeWidth={2.4} /><span>{t('evChargeQueued')}</span></>
                                       )}
                                     </span>
                                   </div>
@@ -1185,7 +1194,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                                   <button
                                     onClick={() => setVerifyModalTicket(tk)}
                                     className="btn-outline"
-                                    title="Registered Guest — Verify ID / Dead-Battery PIN Release"
+                                    title={t('maVerifyPinTitle')}
                                     style={{
                                       padding: '6px 11px',
                                       fontSize: '0.78rem',
@@ -1199,7 +1208,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                                     }}
                                   >
                                     <Lock size={13} />
-                                    <span>Verify / PIN</span>
+                                    <span>{t('maVerifyPinBtn')}</span>
                                   </button>
                                 ) : (
                                   <button
@@ -1214,7 +1223,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                                   <button
                                     onClick={() => setInspectTicket(tk)}
                                     className="btn-outline"
-                                    title="View Arrival Inspection"
+                                    title={t('arrivalInspectionTitle')}
                                     style={{ padding: '6px 10px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)', display: 'inline-flex', alignItems: 'center' }}
                                   >
                                     <ShieldCheck size={15} strokeWidth={2.3} />
@@ -1246,7 +1255,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
 
                     {onShiftStaff.length === 0 ? (
                       <div style={{ padding: '18px 8px', textAlign: 'center', fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                        No valets clocked in right now.
+                        {t('maNoShiftStaff')}
                       </div>
                     ) : (
                       <div className="ma-shift-rail-list" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -1255,8 +1264,8 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                             <button
                               type="button"
                               onClick={() => handleClearStaffShift(s.staffUid, s.sessionId)}
-                              title="Remove from shift"
-                              aria-label="Remove from shift"
+                              title={t('maRemoveFromShift')}
+                              aria-label={t('maRemoveFromShift')}
                               style={{
                                 position: 'absolute',
                                 top: '6px',
@@ -1314,27 +1323,18 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
               <PlanGateCard
                 currentPlanId={venuePlanId}
                 requiredPlanId="boutique"
-                featureTitle="Live Visual Parking Map"
-                featureDescription="See your exact hotel garage or restaurant lot layout in real time — driving lanes, VIP bays, EV chargers, and live car occupancy at a glance."
-                highlights={[
-                  'Custom spatial layout per property',
-                  'Color-coded Free, Parked, Requested & Ready bays',
-                  'Click any vehicle to inspect photos or QR pass',
-                  'Multi-floor & zone occupancy counters'
-                ]}
+                featureTitle={t('gateLiveMapTitle')}
+                featureDescription={t('gateLiveMapDesc')}
               />
             ) : (
               <div className="animate-slide-up" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', background: 'var(--card-bg)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '12px 16px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', fontSize: '0.8rem', fontWeight: 700 }}>
-                    <span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#94a3b8' }} /> Free ({freeSpotsCount})</span>
-                    <span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#10b981' }} /> Parked</span>
-                    <span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#ef4444' }} /> Requested</span>
-                    <span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#f59e0b' }} /> Transit / Ready</span>
+                    <span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#94a3b8' }} /> {t('mapLegendFree')} ({freeSpotsCount})</span>
+                    <span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#10b981' }} /> {t('parked')}</span>
+                    <span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#ef4444' }} /> {t('requested')}</span>
+                    <span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#f59e0b' }} /> {t('transitReady')}</span>
                   </div>
-                  <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                    Click any bay to inspect or park a vehicle
-                  </span>
                 </div>
 
                 <CustomLotBlueprint
@@ -1383,7 +1383,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                       type="text"
                       className="vibrant-input"
                       style={{ marginBottom: 0, paddingInlineStart: '34px' }}
-                      placeholder="Search plate, car, spot, or valet..."
+                      placeholder={t('maSearchHistoryPh')}
                       value={historySearch}
                       onChange={(e) => setHistorySearch(e.target.value)}
                     />
@@ -1416,9 +1416,9 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                         <th>{t('spot')}</th>
                         <th>{t('valetStaffCol')}</th>
                         <th>{t('date')}</th>
-                        <th>Delivered</th>
+                        <th>{t('maDeliveredCol')}</th>
                         <th>{t('retrievalTimeCol')}</th>
-                        <th>Rating</th>
+                        <th>{t('epColRating')}</th>
                         <th>{t('inspectionCol')}</th>
                       </tr>
                     </thead>
@@ -1443,7 +1443,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                         return (
                           <tr key={tk.id}>
                             <td style={{ fontWeight: 700, color: 'var(--text-main)' }}>
-                              {tk.vehicle?.make || 'Unknown'} {tk.vehicle?.model || ''}
+                              {tk.vehicle?.make || '-'} {tk.vehicle?.model || ''}
                             </td>
                             <td style={{ fontWeight: 700 }}>{tk.vehicle?.licensePlate || '-'}</td>
                             <td style={{ fontWeight: 700 }}>{tk.parkingSpot || '-'}</td>
@@ -1461,7 +1461,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                               </div>
                               {guestWaitMs >= 30000 && (
                                 <div style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-                                  Guest pickup +{guestWaitMins}m {guestWaitSecs}s
+                                  {t('maGuestPickupWait', { m: guestWaitMins, s: guestWaitSecs })}
                                 </div>
                               )}
                             </td>
@@ -1509,14 +1509,8 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
               <PlanGateCard
                 currentPlanId={venuePlanId}
                 requiredPlanId="signature"
-                featureTitle="Executive Analytics, Speed & Tip Payouts"
-                featureDescription="Monitor daily retrieval speeds, net valet tip distributions, and car wash & EV charging revenue across every shift."
-                highlights={[
-                  'Daily net tip payout breakdown per valet',
-                  'Retrieval speed tracking & SLA flags',
-                  'Car Wash & EV Charging net revenue reports',
-                  '14-day arrival inspection archive'
-                ]}
+                featureTitle={t('gateAnalyticsTitle')}
+                featureDescription={t('gateAnalyticsDesc')}
               />
             ) : (() => {
               const tipFeePct = Number(venueSettings.tipFeePercent ?? 5);
@@ -1571,9 +1565,6 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                           <Banknote size={22} strokeWidth={2.2} color="var(--accent-green)" />
                           <span>{t('dailyTipPayouts')}</span>
                         </h3>
-                        <p style={{ margin: '4px 0 0 0', fontSize: '0.88rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                          Net tip amounts ready to distribute to your valets ({tipFeePct}% platform processing fee already deducted).
-                        </p>
                       </div>
                       <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                         <input
@@ -1598,7 +1589,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                       <div style={{ background: 'var(--bg-color)', border: '1.5px solid var(--accent-green)', borderRadius: '14px', padding: '14px' }}>
                         <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--accent-green)', textTransform: 'uppercase' }}>{t('totalNetTipsToPay')}</div>
                         <div style={{ fontSize: '1.55rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>${netTipsTotal.toFixed(2)}</div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Gross: ${grossTipsTotal.toFixed(2)}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>{t('grossTipsCol')}: ${grossTipsTotal.toFixed(2)}</div>
                       </div>
                       <div style={{ background: 'var(--bg-color)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '14px' }}>
                         <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('carsDelivered')}</div>
@@ -1607,7 +1598,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                       <div style={{ background: 'var(--bg-color)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '14px' }}>
                         <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('venueNetWashEv')}</div>
                         <div style={{ fontSize: '1.55rem', fontWeight: 900, color: 'var(--accent-blue)', marginTop: '4px' }}>${(netWashRev + netEvRev).toFixed(2)}</div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Wash ${netWashRev.toFixed(2)} • EV ${netEvRev.toFixed(2)}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>{t('wash')} ${netWashRev.toFixed(2)} • EV ${netEvRev.toFixed(2)}</div>
                       </div>
                     </div>
 
@@ -1647,7 +1638,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                           <th>{t('date')}</th>
                           <th>{t('servicesCol')}</th>
                           <th>{t('netTipCol')}</th>
-                          <th>Rating</th>
+                          <th>{t('epColRating')}</th>
                           <th>{t('retrievalTimeCol')}</th>
                           <th>{t('inspectionCol')}</th>
                         </tr>
@@ -1674,7 +1665,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
 
                           return (
                             <tr key={tk.id}>
-                              <td style={{ color: 'var(--text-main)', fontWeight: 700 }}>{tk.vehicle?.make || 'Unknown'} {tk.vehicle?.model || ''}</td>
+                              <td style={{ color: 'var(--text-main)', fontWeight: 700 }}>{tk.vehicle?.make || '-'} {tk.vehicle?.model || ''}</td>
                               <td style={{ fontWeight: 600 }}>{tk.vehicle?.licensePlate || ''}</td>
                               <td style={{ fontWeight: 600, color: 'var(--text-muted)', fontSize: '0.82rem' }}>
                                 <div><strong style={{ color: 'var(--text-main)' }}>{parkedName}</strong></div>
@@ -1684,9 +1675,9 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                               </td>
                               <td style={{ fontWeight: 500 }}>{date}</td>
                               <td style={{ fontWeight: 700, color: tk.washPaid || tk.wantsWash || tk.evPaid || tk.wantsEvCharge ? '#0ea5e9' : 'var(--text-muted)' }}>
-                                {!(tk.washPaid || tk.wantsWash) && !(tk.evPaid || tk.wantsEvCharge) ? 'No' : (
+                                {!(tk.washPaid || tk.wantsWash) && !(tk.evPaid || tk.wantsEvCharge) ? '-' : (
                                   <span className="inline-icon-row" style={{ gap: '6px' }}>
-                                    {(tk.washPaid || tk.wantsWash) && <><Droplets size={13} /><span>Wash</span></>}
+                                    {(tk.washPaid || tk.wantsWash) && <><Droplets size={13} /><span>{t('wash')}</span></>}
                                     {(tk.washPaid || tk.wantsWash) && (tk.evPaid || tk.wantsEvCharge) && <span>+</span>}
                                     {(tk.evPaid || tk.wantsEvCharge) && <><Zap size={13} color="#f59e0b" /><span style={{ color: '#d97706' }}>EV</span></>}
                                   </span>
@@ -1711,7 +1702,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                                 </div>
                                 {guestWaitMs >= 30000 && (
                                   <div style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-                                    Guest pickup +{guestWaitMins}m {guestWaitSecs}s
+                                    {t('maGuestPickupWait', { m: guestWaitMins, s: guestWaitSecs })}
                                   </div>
                                 )}
                               </td>
@@ -1754,31 +1745,25 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
               <PlanGateCard
                 currentPlanId={venuePlanId}
                 requiredPlanId="boutique"
-                featureTitle="Guest Valet Ratings & Staff Leaderboard"
-                featureDescription="Measure hospitality service standards with 5-star guest scores, top compliment badges, and real-time valet performance rankings."
-                highlights={[
-                  'Property-wide hospitality score KPIs',
-                  'Individual valet leaderboard & 5-star rate',
-                  'Guest compliment tags & written notes feed',
-                  'Multi-shift attendant accountability'
-                ]}
+                featureTitle={t('gateRatingsTitle')}
+                featureDescription={t('gateRatingsDesc')}
               />
             ) : (
               <div className="animate-slide-up" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
                 <div className="ma-kpi-grid" style={{ marginBottom: 0 }}>
                   <div className="ma-kpi-card" style={{ borderColor: '#f59e0b' }}>
-                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#d97706', textTransform: 'uppercase' }}>Property Average</div>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#d97706', textTransform: 'uppercase' }}>{t('maPropertyAvg')}</div>
                     <div className="inline-icon-row" style={{ fontSize: '1.75rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px', gap: '8px' }}>
                       <Star size={24} fill="#f59e0b" color="#f59e0b" />
                       <span>{ratingStats.totalRatings > 0 ? ratingStats.avgRating.toFixed(2) : '—'}</span>
                     </div>
                   </div>
                   <div className="ma-kpi-card">
-                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total Guest Reviews</div>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('maTotalReviews')}</div>
                     <div style={{ fontSize: '1.75rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>{ratingStats.totalRatings}</div>
                   </div>
                   <div className="ma-kpi-card">
-                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--accent-green)', textTransform: 'uppercase' }}>5-Star Excellence</div>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--accent-green)', textTransform: 'uppercase' }}>{t('maFiveStarPct')}</div>
                     <div style={{ fontSize: '1.75rem', fontWeight: 900, color: 'var(--accent-green)', marginTop: '4px' }}>{ratingStats.fiveStarPct}%</div>
                   </div>
                 </div>
@@ -1786,22 +1771,22 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                 <div className="editor-card" style={{ marginBottom: 0 }}>
                   <h3 className="inline-icon-row" style={{ margin: '0 0 16px 0', fontWeight: 900, fontSize: '1.25rem' }}>
                     <Award size={20} color="#f59e0b" />
-                    <span>Valet Performance Leaderboard</span>
+                    <span>{t('maLeaderboardTitle')}</span>
                   </h3>
                   {ratingStats.leaderboard.length === 0 ? (
                     <p style={{ color: 'var(--text-muted)', margin: 0, padding: '20px 0', textAlign: 'center', fontWeight: 500 }}>
-                      No guest ratings recorded yet. Ratings appear automatically once guests score their delivery.
+                      {t('maNoRatingsYet')}
                     </p>
                   ) : (
                     <div style={{ overflowX: 'auto' }}>
                       <table className="luxury-table" style={{ boxShadow: 'none' }}>
                         <thead>
                           <tr>
-                            <th>Valet</th>
-                            <th>Avg Rating</th>
-                            <th>Reviews</th>
-                            <th>5-Star Rate</th>
-                            <th>Top Guest Compliments</th>
+                            <th>{t('valetStaffCol')}</th>
+                            <th>{t('epColRating')}</th>
+                            <th>{t('maTotalReviews')}</th>
+                            <th>{t('maFiveStarPct')}</th>
+                            <th>{t('maRecentFeedback')}</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1822,7 +1807,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                                   {v.topCompliments.length > 0 ? v.topCompliments.map(([tag, cnt]) => (
                                     <span key={tag} style={{ background: 'rgba(16, 185, 129, 0.12)', color: 'var(--accent-green)', padding: '3px 9px', borderRadius: '999px', fontSize: '0.73rem', fontWeight: 800 }}>
-                                      {tag} ({cnt})
+                                      {COMPLIMENT_KEY_MAP[tag] ? t(COMPLIMENT_KEY_MAP[tag]) : tag} ({cnt})
                                     </span>
                                   )) : <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>-</span>}
                                 </div>
@@ -1839,7 +1824,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                   <div className="editor-card" style={{ marginBottom: 0 }}>
                     <h3 className="inline-icon-row" style={{ margin: '0 0 16px 0', fontWeight: 900, fontSize: '1.2rem' }}>
                       <MessageSquare size={19} color="var(--accent-blue)" />
-                      <span>Recent Guest Feedback</span>
+                      <span>{t('maRecentFeedback')}</span>
                     </h3>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '12px' }}>
                       {ratingStats.recentReviews.map((tk) => {
@@ -1847,7 +1832,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                         return (
                           <div key={tk.id} style={{ background: 'var(--bg-color)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '14px' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                              <strong style={{ fontSize: '0.92rem' }}>{tk.valetRating?.valetName || tk.retrievedByName || tk.parkedByName || 'Valet Team'}</strong>
+                              <strong style={{ fontSize: '0.92rem' }}>{tk.valetRating?.valetName || tk.retrievedByName || tk.parkedByName || t('teamMember')}</strong>
                               <span className="inline-icon-row" style={{ color: '#f59e0b', fontWeight: 900, fontSize: '0.86rem' }}>
                                 <Star size={14} fill="#f59e0b" color="#f59e0b" />
                                 <span>{tk.valetRating?.stars}.0</span>
@@ -1860,7 +1845,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', marginBottom: tk.valetRating?.comment ? '8px' : 0 }}>
                                 {tk.valetRating.compliments.map((c) => (
                                   <span key={c} style={{ background: 'rgba(16, 185, 129, 0.12)', color: 'var(--accent-green)', padding: '2px 8px', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 800 }}>
-                                    {c}
+                                    {COMPLIMENT_KEY_MAP[c] ? t(COMPLIMENT_KEY_MAP[c]) : c}
                                   </span>
                                 ))}
                               </div>
@@ -1886,19 +1871,13 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
               <PlanGateCard
                 currentPlanId={venuePlanId}
                 requiredPlanId="boutique"
-                featureTitle="Custom Lot Blueprint Studio"
-                featureDescription="Design a true-to-life map of your hotel garage or restaurant parking lot with driving lanes, entrances, exits, VIP bays, EV chargers, and wash stations."
-                highlights={[
-                  '1-click Restaurant, Underground & Resort templates',
-                  'Paint Standard, VIP, EV, Lane, Lobby & Pillar tiles',
-                  'Click any bay to rename its spot number',
-                  'Syncs live to every valet device instantly'
-                ]}
+                featureTitle={t('gateMapEditorTitle')}
+                featureDescription={t('gateMapEditorDesc')}
               />
             ) : (
               <div className="animate-slide-up">
                 <p style={{ color: 'var(--text-muted)', marginTop: 0, marginBottom: '18px', fontSize: '0.94rem', fontWeight: 500 }}>
-                  Select a tool below and click the asphalt canvas to place bays or lanes. Click any tile to rename, rotate (R), duplicate, or drag it.
+                  {t('maBlueprintHint')}
                 </p>
                 <CustomLotBlueprint
                   mode="editor"
@@ -1935,7 +1914,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
                   <h3 style={{ margin: 0, fontWeight: 800, fontSize: '1.45rem' }}>{t('serviceOptions')}</h3>
                   <span style={{ background: planMeta.badgeBg, color: planMeta.badgeColor, padding: '6px 12px', borderRadius: '8px', fontWeight: 800, fontSize: '0.8rem', letterSpacing: '0.8px', textTransform: 'uppercase' }}>
-                    {planMeta.name} Plan
+                    {t('maPlanTag', { plan: planMeta.name })}
                   </span>
                 </div>
 
@@ -1946,13 +1925,8 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                       <span>{t('carWashAvailable')}</span>
                     </p>
                     <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                      Turn off when the wash bay is closed or full. Rate: <strong>${venueSettings.carWashPrice ?? 25}</strong>
+                      <strong>${venueSettings.carWashPrice ?? 25}</strong>
                     </p>
-                    {!canUseWashEv && (
-                      <p style={{ margin: '8px 0 0 0', fontSize: '0.84rem', color: 'var(--danger-red)', fontWeight: 700 }}>
-                        Included on Signature ($249/mo), Elite, and Enterprise plans.
-                      </p>
-                    )}
                   </div>
                   <label className="toggle-switch">
                     <input type="checkbox" checked={canUseWashEv ? Boolean(venueSettings.carWashEnabled) : false} onChange={handleToggleWash} disabled={!canUseWashEv} />
@@ -1967,13 +1941,8 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                       <span>{t('evChargingAvailable')}</span>
                     </p>
                     <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                      Allow guests to order an EV battery top-up. Rate: <strong>${venueSettings.evChargingPrice ?? 20}</strong>
+                      <strong>${venueSettings.evChargingPrice ?? 20}</strong>
                     </p>
-                    {!canUseWashEv && (
-                      <p style={{ margin: '8px 0 0 0', fontSize: '0.84rem', color: 'var(--danger-red)', fontWeight: 700 }}>
-                        Included on Signature ($249/mo), Elite, and Enterprise plans.
-                      </p>
-                    )}
                   </div>
                   <label className="toggle-switch">
                     <input type="checkbox" checked={canUseWashEv ? Boolean(venueSettings.evChargingEnabled) : false} onChange={handleToggleEv} disabled={!canUseWashEv} />
@@ -1985,10 +1954,10 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                   <div>
                     <p className="inline-icon-row" style={{ margin: '0 0 4px 0', fontWeight: 700 }}>
                       <Lock size={15} strokeWidth={2.3} color="var(--text-muted)" />
-                      <span>Service Pricing (Managed by {BRAND_CONFIG.appName} HQ)</span>
+                      <span>{BRAND_CONFIG.appName} HQ</span>
                     </p>
                     <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                      Car Wash: <strong>${venueSettings.carWashPrice ?? 25}</strong> • EV Charging: <strong>${venueSettings.evChargingPrice ?? 20}</strong> — Contact {BRAND_CONFIG.appName} support to request a price change.
+                      {t('carWash')}: <strong>${venueSettings.carWashPrice ?? 25}</strong> • {t('evChargingCol')}: <strong>${venueSettings.evChargingPrice ?? 20}</strong>
                     </p>
                   </div>
                 </div>
@@ -2002,12 +1971,12 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                   </h3>
                   {isDefaultPin && (
                     <span style={{ background: '#fef3c7', color: '#b45309', padding: '4px 10px', borderRadius: '8px', fontWeight: 800, fontSize: '0.74rem' }}>
-                      Default PIN Active (123456)
+                      {t('maDefaultPinBadge')}
                     </span>
                   )}
                 </div>
                 <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginTop: 0, marginBottom: '16px', fontWeight: 500 }}>
-                  Locks the Manager Suite (Metrics, Valet Ratings, Lot Blueprint, Settings) and active ticket deletion.
+                  {t('unlockManagerDesc')}
                 </p>
 
                 {pinUpdateMsg.text && (
@@ -2065,15 +2034,9 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
               </div>
 
               <div className="editor-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
                   <h3 style={{ margin: 0, fontWeight: 800, fontSize: '1.4rem' }}>{t('returnLocationsTitle')}</h3>
-                  <span style={{ fontSize: '0.74rem', fontWeight: 800, color: canMultiEntrance ? 'var(--accent-green)' : '#d97706' }}>
-                    {canMultiEntrance ? 'Multi-Entrance Routing Active' : 'Single Entrance (Elite unlocks unlimited)'}
-                  </span>
                 </div>
-                <p style={{ fontSize: '0.94rem', color: 'var(--text-muted)', marginBottom: '16px', fontWeight: 500 }}>
-                  Physical entrances where guests can request their car to be delivered.
-                </p>
 
                 {currentLocations.map((loc, i) => (
                   <div key={i} className="settings-row" style={{ padding: '12px 0' }}>
@@ -2094,7 +2057,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                   <input
                     type="text"
                     className="vibrant-input"
-                    placeholder={atSingleEntranceLimit ? 'Upgrade to Elite for multiple entrances' : 'e.g. Tower B Lobby / VIP Entrance'}
+                    placeholder="Tower B Lobby / VIP Entrance"
                     disabled={atSingleEntranceLimit}
                     value={newLocationInput}
                     onChange={(e) => setNewLocationInput(e.target.value)}
@@ -2116,23 +2079,19 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
                   <h3 className="inline-icon-row" style={{ margin: 0, fontWeight: 800, fontSize: '1.3rem' }}>
                     <Palette size={19} color={canCustomBranding ? 'var(--accent-green)' : 'var(--text-muted)'} />
-                    <span>Custom Property Branding</span>
+                    <span>{t('maBrandingTitle')}</span>
                   </h3>
                   <span className={canCustomBranding ? 'ma-nav-badge' : 'ma-tier-pill'}>
-                    {canCustomBranding ? `Active on ${planMeta.name}` : 'Elite ($449/mo)'}
+                    {canCustomBranding ? t('maPlanTag', { plan: planMeta.name }) : 'Elite'}
                   </span>
                 </div>
 
                 {!canCustomBranding ? (
                   <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)', lineHeight: 1.5, fontWeight: 500 }}>
-                    Display your hotel logo, bespoke accent color, and custom welcome tagline across every guest QR pass. Upgrade to Elite to unlock.
+                    {t('planGateCurrent', { current: planMeta.name, app: BRAND_CONFIG.appName, required: 'Elite' })}
                   </p>
                 ) : (
                   <form onSubmit={handleSaveBranding} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                    <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                      Customize how your property appears on every guest&apos;s digital valet pass.
-                    </p>
-
                     {brandingSavedMsg && (
                       <div style={{ padding: '10px 12px', borderRadius: '10px', background: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0', fontSize: '0.84rem', fontWeight: 700 }}>
                         {brandingSavedMsg}
@@ -2141,7 +2100,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
 
                     <div>
                       <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, marginBottom: '6px', color: 'var(--text-muted)' }}>
-                        Pass Header Accent Color
+                        {t('maAccentLabel')}
                       </label>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                         {['#10b981', '#0f172a', '#b45309', '#1d4ed8', '#881337'].map((swatch) => (
@@ -2172,7 +2131,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
 
                     <div>
                       <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, marginBottom: '6px', color: 'var(--text-muted)' }}>
-                        Property Logo URL (PNG / WebP / SVG)
+                        {t('maLogoLabel')}
                       </label>
                       <input
                         type="url"
@@ -2186,21 +2145,21 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
 
                     <div>
                       <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 800, marginBottom: '6px', color: 'var(--text-muted)' }}>
-                        Guest Pass Tagline
+                        {t('maTaglineLabel')}
                       </label>
                       <input
                         type="text"
                         maxLength={60}
                         className="vibrant-input"
                         style={{ marginBottom: 0 }}
-                        placeholder="e.g. Concierge Valet & Arrival Service"
+                        placeholder="Concierge Valet & Arrival Service"
                         value={brandTagline}
                         onChange={(e) => setBrandTagline(e.target.value)}
                       />
                     </div>
 
                     <button type="submit" className="btn-green" style={{ width: 'auto', alignSelf: 'flex-start', padding: '11px 22px' }}>
-                      Save Property Branding
+                      {t('maSaveBrandingBtn')}
                     </button>
                   </form>
                 )}
@@ -2211,7 +2170,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '8px' }}>
                     <h3 className="inline-icon-row" style={{ margin: 0, fontWeight: 800, fontSize: '1.3rem' }}>
                       <Building2 size={19} color="#8b5cf6" />
-                      <span>Enterprise Portfolio &amp; Dedicated SLA</span>
+                      <span>{t('maEnterpriseBannerTitle')}</span>
                     </h3>
                     <button
                       type="button"
@@ -2219,11 +2178,11 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                       className="btn-outline"
                       style={{ width: 'auto', padding: '6px 14px', fontSize: '0.78rem', boxShadow: 'none', borderColor: '#8b5cf6', color: '#8b5cf6' }}
                     >
-                      Open Portfolio HQ →
+                      {t('maOpenPortfolioHq')}
                     </button>
                   </div>
                   <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-muted)', lineHeight: 1.5, fontWeight: 500 }}>
-                    Group-wide reporting, multi-property switching, bespoke concierge workflows, and custom retrieval SLA tracking are active.
+                    {t('maEnterpriseBannerDesc')}
                   </p>
                 </div>
               )}
@@ -2238,7 +2197,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
           <div className="vibrant-card animate-scale-in" style={{ maxWidth: '420px', textAlign: isRtl ? 'right' : 'left', padding: '22px' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
               <span style={{ fontSize: '0.78rem', fontWeight: 900, color: 'var(--accent-green)', textTransform: 'uppercase', letterSpacing: '1px' }}>
-                Spot {selectedMapTicket.parkingSpot} • {selectedMapTicket.status}
+                {t('spot')} {selectedMapTicket.parkingSpot} • {selectedMapTicket.status}
               </span>
               <button type="button" onClick={() => setSelectedMapTicket(null)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
                 <X size={18} />
@@ -2285,7 +2244,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                   }}
                 >
                   <Lock size={13} />
-                  <span>Verify / PIN</span>
+                  <span>{t('maVerifyPinBtn')}</span>
                 </button>
               ) : (
                 <button
@@ -2307,7 +2266,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                   style={{ flex: 1, borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)' }}
                   onClick={() => { setInspectTicket(selectedMapTicket); setSelectedMapTicket(null); }}
                 >
-                  Photos
+                  {t('inspectionCol')}
                 </button>
               )}
             </div>
@@ -2318,7 +2277,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
       {/* 6-DIGIT MANAGER PIN GATE FOR MANAGER SUITE */}
       {showManagerPinModal && (
         <div className="modal-overlay" onClick={() => setShowManagerPinModal(false)}>
-          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '410px', textAlign: 'left', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
+          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '410px', textAlign: isRtl ? 'right' : 'left', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
             <h3 className="inline-icon-row" style={{ margin: '0 0 8px 0', fontSize: '1.3rem', fontWeight: 900, color: 'var(--text-main)' }}>
               <Lock size={20} strokeWidth={2.4} color="var(--accent-green)" />
               <span>{t('unlockManagerPanel')}</span>
@@ -2369,16 +2328,15 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
       {/* 6-DIGIT MANAGER PIN GATE FOR TICKET DELETION */}
       {ticketPendingDelete && (
         <div className="modal-overlay" onClick={() => setTicketPendingDelete(null)}>
-          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '410px', textAlign: 'left', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
+          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '410px', textAlign: isRtl ? 'right' : 'left', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
             <h3 className="inline-icon-row" style={{ margin: '0 0 8px 0', fontSize: '1.3rem', fontWeight: 900, color: 'var(--danger-red)' }}>
               <ShieldAlert size={20} strokeWidth={2.4} />
               <span>{t('managerPinRequired')}</span>
             </h3>
             <p style={{ margin: '0 0 16px 0', fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 500, lineHeight: 1.5 }}>
-              Enter your 6-digit Manager PIN to permanently delete{' '}
               <strong style={{ color: 'var(--text-main)' }}>
-                {ticketPendingDelete.vehicle?.make || 'Draft Ticket'} ({ticketPendingDelete.vehicle?.licensePlate || ticketPendingDelete.id})
-              </strong>.
+                {ticketPendingDelete.vehicle?.make || t('draftTicket')} ({ticketPendingDelete.vehicle?.licensePlate || ticketPendingDelete.id})
+              </strong>
             </p>
 
             {deletePinError && (
@@ -2444,7 +2402,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
 
       {inspectTicket && (
         <div className="modal-overlay" onClick={() => setInspectTicket(null)}>
-          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '520px', textAlign: 'left', padding: '22px' }} onClick={(e) => e.stopPropagation()}>
+          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '520px', textAlign: isRtl ? 'right' : 'left', padding: '22px' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
               <div>
                 <span className="inline-icon-row" style={{ fontSize: '0.74rem', fontWeight: 800, color: 'var(--accent-green)', textTransform: 'uppercase' }}>
@@ -2463,22 +2421,27 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
             {inspectTicket.damageNotes && (
               <div className="inline-icon-row" style={{ width: '100%', boxSizing: 'border-box', background: '#fef3c7', color: '#92400e', padding: '10px 12px', borderRadius: '10px', fontSize: '0.85rem', fontWeight: 700, marginBottom: '14px' }}>
                 <FileText size={15} strokeWidth={2.3} />
-                <span>Note: {inspectTicket.damageNotes}</span>
+                <span>{t('notePrefix')}: {inspectTicket.damageNotes}</span>
               </div>
             )}
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '16px' }}>
-              {['front', 'back', 'left', 'right'].map((angle) => {
+              {[
+                { key: 'front', label: t('angleFront') },
+                { key: 'back', label: t('angleBack') },
+                { key: 'left', label: t('angleLeft') },
+                { key: 'right', label: t('angleRight') }
+              ].map(({ key: angle, label }) => {
                 const src = inspectTicket.damagePhotos?.[angle];
                 if (!src) return null;
                 const safePlate = (inspectTicket.vehicle?.licensePlate || 'vehicle').replace(/[^a-zA-Z0-9_-]/g, '');
                 const fileName = `${safePlate}_${angle}_arrival.jpg`;
                 return (
                   <div key={angle} style={{ borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--card-border)', background: '#0f172a' }}>
-                    <img src={src} alt={angle} style={{ width: '100%', height: '130px', objectFit: 'cover', display: 'block' }} />
+                    <img src={src} alt={label} style={{ width: '100%', height: '130px', objectFit: 'cover', display: 'block' }} />
                     <div style={{ padding: '6px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span style={{ color: '#fff', fontSize: '0.76rem', fontWeight: 800, textTransform: 'uppercase' }}>
-                        {angle}
+                        {label}
                       </span>
                       <a
                         href={src}
