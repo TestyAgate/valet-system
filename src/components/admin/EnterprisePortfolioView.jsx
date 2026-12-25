@@ -377,7 +377,7 @@ export default function EnterprisePortfolioView({
                       {r.activeCount}
                       {r.requestedNow > 0 && (
                         <span style={{ marginInlineStart: '6px', color: 'var(--danger-red)', fontSize: '0.76rem', fontWeight: 800 }}>
-                          ({r.requestedNow} req)
+                          ({r.requestedNow} {t('epReqShort')})
                         </span>
                       )}
                     </td>
@@ -522,7 +522,7 @@ export default function EnterprisePortfolioView({
               maxLength={300}
               className="vibrant-input"
               style={{ marginBottom: 0, resize: 'none' }}
-              placeholder="e.g. Pre-stage VIP suite arrivals at Tower A porte-cochère and notify bell desk on arrival."
+              placeholder={t('epNotePlaceholder')}
               value={conciergeNote}
               onChange={(e) => setConciergeNote(e.target.value)}
             />
