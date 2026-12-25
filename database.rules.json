@@ -126,6 +126,25 @@
           ".write": "auth != null && data.parent().exists() && root.child('users').child(auth.uid).child('role').val() == 'hostess' && data.parent().child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()",
           ".validate": "newData.isString() && newData.val().length <= 30"
         },
+        "roomNumber": {
+          ".write": "auth != null && data.parent().exists() && root.child('users').child(auth.uid).child('role').val() == 'hostess' && data.parent().child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()",
+          ".validate": "newData.isString() && newData.val().length <= 30"
+        },
+        "guestName": {
+          ".write": "auth != null && data.parent().exists() && root.child('users').child(auth.uid).child('role').val() == 'hostess' && data.parent().child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()",
+          ".validate": "newData.isString() && newData.val().length <= 80"
+        },
+        "noQrMode": {
+          ".validate": "newData.isBoolean()"
+        },
+        "deskVerified": {
+          ".write": "auth != null && data.parent().exists() && root.child('users').child(auth.uid).child('role').val() == 'hostess' && data.parent().child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()",
+          ".validate": "newData.isBoolean()"
+        },
+        "deskVerifiedBy": {
+          ".write": "auth != null && data.parent().exists() && root.child('users').child(auth.uid).child('role').val() == 'hostess' && data.parent().child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val()",
+          ".validate": "newData.isString() && newData.val().length <= 80"
+        },
         "billSyncStatus": {
           ".write": "auth != null && data.parent().exists() && root.child('users').child(auth.uid).child('role').val() == 'hostess' && data.parent().child('venueId').val() == root.child('users').child(auth.uid).child('venueId').val() && (!newData.exists() || newData.val() == 'prestage_requested')",
           ".validate": "newData.isString() && (newData.val() == 'prestage_requested' || newData.val() == 'prestaged')"

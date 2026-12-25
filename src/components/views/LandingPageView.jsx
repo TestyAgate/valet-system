@@ -69,6 +69,23 @@ export default function LandingPageView({ onNavigateAuth, onOpenTicket }) {
           box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04);
           margin-bottom: 20px;
         }
+
+        .landing-light-lock .landing-lang-wrap > button {
+       background: #ffffff !important;
+       color: #0f172a !important;
+       border: 1.5px solid #cbd5e1 !important;
+       box-shadow: none !important;
+     }
+     .landing-light-lock .landing-lang-wrap > button:hover {
+       background: #f8fafc !important;
+       border-color: #94a3b8 !important;
+     }
+     .landing-light-lock .landing-lang-wrap > button svg,
+     .landing-light-lock .landing-lang-wrap > button span {
+       color: #0f172a !important;
+       stroke: #0f172a !important;
+     }
+
         .landing-light-lock .landing-nav .btn-outline,
         .landing-light-lock .landing-nav .lang-switcher-btn,
         .landing-light-lock .feature-card,
@@ -109,7 +126,9 @@ export default function LandingPageView({ onNavigateAuth, onOpenTicket }) {
             <Building2 size={15} />
             <span>{t('forHotelsProperties')}</span>
           </button>
-          <LanguageSwitcher />
+          <div className="landing-lang-wrap" style={{ display: 'inline-flex' }}>
+            <LanguageSwitcher darkSurface={false} />
+          </div>
           <button onClick={() => onNavigateAuth('customer_login')} className="btn-outline" style={{ width: 'auto', padding: '8px 14px', fontSize: '0.88rem', boxShadow: 'none' }}>{t('login')}</button>
           <button onClick={() => onNavigateAuth('customer_register')} className="btn-green" style={{ width: 'auto', padding: '8px 14px', fontSize: '0.88rem' }}>{t('register')}</button>
         </div>

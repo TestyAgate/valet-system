@@ -5,7 +5,7 @@ import {
   X, Plus, FileText, Download, KeyRound, ShieldAlert, BarChart3, Map,
   Settings, User, Star, Sun, Moon, LayoutGrid, Menu, LogOut, Crown, Award,
   MessageSquare, Radio, Palette, Building2, PanelLeftClose, PanelLeftOpen,
-  Clock, Search
+  Clock, Search, Car
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update, set, remove, query, orderByChild, equalTo } from 'firebase/database';
@@ -82,6 +82,39 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
   const [draftToEdit, setDraftToEdit] = useState(null);
   const [qrModalTicket, setQrModalTicket] = useState(null);
   const [verifyModalTicket, setVerifyModalTicket] = useState(null);
+  const [summonModalTicket, setSummonModalTicket] = useState(null);
+  const [summonLoc, setSummonLoc] = useState('Main Entrance');
+  const [summonRoom, setSummonRoom] = useState('');
+  const [summonDeskVerified, setSummonDeskVerified] = useState(true);
+
+  const openDeskSummonModal = (tk) => {
+    setSummonModalTicket(tk);
+    setSummonLoc(tk.returnLocation || currentLocations[0] || 'Main Entrance');
+    setSummonRoom(tk.roomNumber || '');
+    setSummonDeskVerified(true);
+  };
+
+  const handleConfirmDeskSummon = async (e) => {
+    e.preventDefault();
+    if (!summonModalTicket) return;
+    const staffLabel = userProfile?.name || userProfile?.email || 'Front Desk';
+    const updates = {
+      status: 'requested',
+      returnLocation: summonLoc || currentLocations[0] || 'Main Entrance',
+      requestedBy: 'front_desk',
+      deskVerified: Boolean(summonDeskVerified),
+      deskVerifiedBy: summonDeskVerified ? staffLabel : null,
+      'timestamps/requestedAt': Date.now()
+    };
+    if (summonRoom.trim()) {
+      updates.roomNumber = summonRoom.trim();
+    }
+    if (!summonModalTicket.noQrMode && !summonModalTicket.handoverPin) {
+      updates.handoverPin = String(Math.floor(1000 + Math.random() * 9000));
+    }
+    await update(ref(db, `tickets/${summonModalTicket.id}`), updates);
+    setSummonModalTicket(null);
+  };
 
   const [inspectTicket, setInspectTicket] = useState(null);
   const [selectedMapTicket, setSelectedMapTicket] = useState(null);
@@ -336,14 +369,14 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
       const multi =
         s.activeShifts && typeof s.activeShifts === 'object'
           ? Object.entries(s.activeShifts)
-              .filter(([, sh]) => sh && sh.name && (!sh.startedAt || nowMs - sh.startedAt < SHIFT_TTL_MS))
-              .map(([sid, sh]) => ({
-                ...s,
-                staffUid,
-                sessionId: sid,
-                shiftKey: `${staffUid}_${sid}`,
-                activeShift: sh
-              }))
+            .filter(([, sh]) => sh && sh.name && (!sh.startedAt || nowMs - sh.startedAt < SHIFT_TTL_MS))
+            .map(([sid, sh]) => ({
+              ...s,
+              staffUid,
+              sessionId: sid,
+              shiftKey: `${staffUid}_${sid}`,
+              activeShift: sh
+            }))
           : [];
       if (multi.length > 0) return multi;
       if (s.activeShift?.name && (!s.activeShift.startedAt || nowMs - s.activeShift.startedAt < SHIFT_TTL_MS)) {
@@ -563,12 +596,12 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
     { id: 'map_editor', label: t('maLotBlueprintTab'), icon: Map, badge: null, tierReq: canMapEditor ? null : 'Boutique' },
     ...(isGroupAdmin
       ? [{
-          id: 'portfolio',
-          label: t('maPortfolioHqTab'),
-          icon: Building2,
-          badge: portfolioVenues.length > 0 ? portfolioVenues.length : null,
-          tierReq: null
-        }]
+        id: 'portfolio',
+        label: t('maPortfolioHqTab'),
+        icon: Building2,
+        badge: portfolioVenues.length > 0 ? portfolioVenues.length : null,
+        tierReq: null
+      }]
       : []),
     { id: 'settings', label: t('settingsTab'), icon: Settings, badge: null, tierReq: null }
   ];
@@ -1144,6 +1177,16 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                                     {tk.tableNumber ? `${t('table')} ${tk.tableNumber}` : t('preStaging')}
                                   </span>
                                 )}
+                                {tk.roomNumber && (
+                                  <span style={{ background: '#ede9fe', color: '#6d28d9', padding: '2px 7px', borderRadius: '999px', fontSize: '0.68rem', fontWeight: 900 }}>
+                                    {t('roomBadge', { room: tk.roomNumber })}
+                                  </span>
+                                )}
+                                {tk.noQrMode && (
+                                  <span style={{ background: 'rgba(139, 92, 246, 0.14)', color: '#7c3aed', padding: '2px 7px', borderRadius: '999px', fontSize: '0.68rem', fontWeight: 900 }}>
+                                    {t('noQrModeBadge')}
+                                  </span>
+                                )}
                               </div>
                             </td>
                             <td style={{ fontWeight: 600 }}>{tk.vehicle?.licensePlate || '-'}</td>
@@ -1190,6 +1233,17 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                             <td>
                               <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                                 <button onClick={() => setDraftToEdit(tk)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>{t('editBtn')}</button>
+                                {tk.status === 'parked' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openDeskSummonModal(tk)}
+                                    className="btn-green"
+                                    style={{ padding: '6px 11px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto' }}
+                                  >
+                                    <Car size={13} />
+                                    <span>{t('summonFromDeskBtn')}</span>
+                                  </button>
+                                )}
                                 {isRegisteredTicket(tk) ? (
                                   <button
                                     onClick={() => setVerifyModalTicket(tk)}
@@ -1369,6 +1423,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                 (tk.vehicle?.make || '').toLowerCase().includes(q) ||
                 (tk.vehicle?.model || '').toLowerCase().includes(q) ||
                 (tk.parkingSpot || '').toLowerCase().includes(q) ||
+                (tk.roomNumber || '').toLowerCase().includes(q) || (tk.guestName || '').toLowerCase().includes(q) ||
                 parkedName.includes(q) ||
                 deliveredName.includes(q)
               );
@@ -1520,9 +1575,9 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
               const filteredHistory = showAllMetricsDates
                 ? history
                 : history.filter((tk) => {
-                    const refTs = tk.timestamps?.retrievedAt || tk.timestamps?.parkedAt;
-                    return refTs ? getLocalDateKey(refTs) === selectedPayoutDate : false;
-                  });
+                  const refTs = tk.timestamps?.retrievedAt || tk.timestamps?.parkedAt;
+                  return refTs ? getLocalDateKey(refTs) === selectedPayoutDate : false;
+                });
 
               let grossTipsTotal = 0;
               let grossWashTotal = 0;
@@ -2382,6 +2437,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
         <LogArrivalModal
           valetName={userProfile?.name || userProfile?.email || auth.currentUser?.email || 'Manager'}
           valetPhone={userProfile?.phone || ''}
+          venueCategory={activeVenueObj?.category || activeVenueObj?.type || 'hotel'}
           occupiedKeyHooks={parkedCars.map((tk) => tk.keyHook).filter(Boolean).map(String)}
           onClose={() => setDraftToEdit(null)}
           venueId={activeVenueId}
@@ -2486,6 +2542,60 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                 {t('close')}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {summonModalTicket && (
+        <div className="modal-overlay" onClick={() => setSummonModalTicket(null)}>
+          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '430px', textAlign: isRtl ? 'right' : 'left', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+              <h3 style={{ margin: 0, fontWeight: 900, fontSize: '1.2rem' }}>{t('summonModalTitle')}</h3>
+              <button type="button" onClick={() => setSummonModalTicket(null)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                <X size={18} />
+              </button>
+            </div>
+            <p style={{ margin: '0 0 14px 0', fontSize: '0.84rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+              {t('summonModalDesc')}
+            </p>
+            <div style={{ background: 'var(--bg-color)', border: '1px solid var(--card-border)', borderRadius: '12px', padding: '10px 12px', marginBottom: '14px', fontSize: '0.86rem', fontWeight: 700 }}>
+              {summonModalTicket.vehicle?.make} {summonModalTicket.vehicle?.model} ({summonModalTicket.vehicle?.licensePlate}) • {t('spot')} {summonModalTicket.parkingSpot}
+              {summonModalTicket.guestName ? ` • ${summonModalTicket.guestName}` : ''}
+            </div>
+            <form onSubmit={handleConfirmDeskSummon} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <input
+                type="text"
+                maxLength={30}
+                placeholder={t('roomNumberPlaceholder')}
+                className="vibrant-input"
+                style={{ marginBottom: 0, fontWeight: 700 }}
+                value={summonRoom}
+                onChange={(e) => setSummonRoom(e.target.value)}
+              />
+              <select
+                className="vibrant-input"
+                style={{ marginBottom: 0 }}
+                value={summonLoc}
+                onChange={(e) => setSummonLoc(e.target.value)}
+              >
+                {currentLocations.map((loc) => (
+                  <option key={loc} value={loc}>{loc}</option>
+                ))}
+              </select>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '9px', padding: '10px 12px', borderRadius: '10px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.35)', fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={summonDeskVerified}
+                  onChange={(e) => setSummonDeskVerified(e.target.checked)}
+                  style={{ width: '16px', height: '16px', accentColor: 'var(--accent-green)' }}
+                />
+                <span>{t('deskVerifiedToggle')}</span>
+              </label>
+              <div style={{ display: 'flex', gap: '10px', marginTop: '4px' }}>
+                <button type="submit" className="btn-green" style={{ flex: 2 }}>{t('confirmSummonBtn')}</button>
+                <button type="button" onClick={() => setSummonModalTicket(null)} className="btn-outline" style={{ flex: 1 }}>{t('cancel')}</button>
+              </div>
+            </form>
           </div>
         </div>
       )}

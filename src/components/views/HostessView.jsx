@@ -1,8 +1,8 @@
 import { signOutAndUnbindPush } from '../../utils/fcm';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import {
-  UtensilsCrossed, Crown, Car, Sparkles, ReceiptText,
-  Bell, Sun, Moon, LogOut, X, Lock, LayoutGrid, Clock, MapPin
+  UtensilsCrossed, Building2, Crown, Car, Sparkles, ReceiptText,
+  Bell, Sun, Moon, LogOut, X, Lock, LayoutGrid, Clock, MapPin, ShieldCheck, KeyRound
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, onValue, update, query, orderByChild, equalTo } from 'firebase/database';
@@ -25,18 +25,19 @@ const getLocalDateKey = (ts) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-export default function HostessView({ parkingMap = [], venueId, venueName, userProfile }) {
+export default function HostessView({ parkingMap = [], venueId, venueName, venueCategory = 'hotel', userProfile }) {
   const { t, isRtl } = useLanguage();
   const { isDark, setTheme } = useTheme();
   const focusedTicketId = useFocusedTicket();
   const currentUid = auth.currentUser?.uid || null;
+  const isHotel = String(venueCategory || '').toLowerCase() === 'hotel';
 
   const [activeTab, setActiveTab] = useState('stand'); // 'stand' | 'map'
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'parked' | 'prestaged' | 'leaving'
   const [tickets, setTickets] = useState([]);
   const [todayCompleted, setTodayCompleted] = useState([]);
   const [search, setSearch] = useState('');
-  const [tableDrafts, setTableDrafts] = useState({});
+  const [tagDrafts, setTagDrafts] = useState({});
   const [selectedMapTicketId, setSelectedMapTicketId] = useState(null);
   const [showNotifModal, setShowNotifModal] = useState(false);
   const [notifHistory, setNotifHistory] = useState(() => getNotificationInbox(currentUid));
@@ -48,9 +49,9 @@ export default function HostessView({ parkingMap = [], venueId, venueName, userP
   const getFocusStyle = (id) =>
     focusedTicketId === id
       ? {
-        boxShadow: '0 0 0 3px #34d399, 0 0 28px rgba(52, 211, 153, 0.5)',
-        transition: 'box-shadow 0.3s ease'
-      }
+          boxShadow: '0 0 0 3px #34d399, 0 0 28px rgba(52, 211, 153, 0.5)',
+          transition: 'box-shadow 0.3s ease'
+        }
       : {};
 
   useEffect(() => {
@@ -88,24 +89,28 @@ export default function HostessView({ parkingMap = [], venueId, venueName, userP
         if (tk.venueId !== venueId) return;
         const prev = prevHostessTicketsRef.current[tk.id];
         const carName = `${tk.vehicle?.make || 'Car'} (${tk.vehicle?.licensePlate || ''})`;
-        const tableTag = tk.tableNumber ? ` • ${t('table')} ${tk.tableNumber}` : '';
+        const locTag = tk.roomNumber
+          ? ` • ${t('roomBadge', { room: tk.roomNumber })}`
+          : tk.tableNumber
+            ? ` • ${t('table')} ${tk.tableNumber}`
+            : '';
 
         if (!hostessInitRef.current && prev) {
           if (prev.billSyncStatus !== 'prestaged' && tk.billSyncStatus === 'prestaged') {
             triggerPushNotification(
               t('preStagedByValet'),
-              `${carName}${tableTag}`,
+              `${carName}${locTag}`,
               { ticketId: tk.id, targetRole: 'hostess' }
             );
           }
           if (
             prev.status !== 'ready' &&
             tk.status === 'ready' &&
-            (tk.requestedBy === 'hostess' || tk.tableNumber || tk.billSyncStatus)
+            (tk.requestedBy === 'hostess' || tk.requestedBy === 'front_desk' || tk.tableNumber || tk.roomNumber || tk.billSyncStatus)
           ) {
             triggerPushNotification(
               t('waitingAtDoor'),
-              `${carName}${tableTag}`,
+              `${carName}${locTag}`,
               { ticketId: tk.id, targetRole: 'hostess' }
             );
           }
@@ -134,19 +139,21 @@ export default function HostessView({ parkingMap = [], venueId, venueName, userP
     return () => unsub();
   }, [venueId]);
 
-  const handleSaveTable = async (ticketId) => {
-    const val = (tableDrafts[ticketId] ?? '').trim();
-    await update(ref(db, `tickets/${ticketId}`), { tableNumber: val || null });
+  const tagField = isHotel ? 'roomNumber' : 'tableNumber';
+
+  const handleSaveTag = async (ticketId) => {
+    const val = (tagDrafts[ticketId] ?? '').trim();
+    await update(ref(db, `tickets/${ticketId}`), { [tagField]: val || null });
   };
 
   const handleTriggerPreStage = async (ticket) => {
-    const pendingTable = tableDrafts[ticket.id];
+    const pendingTag = tagDrafts[ticket.id];
     const updates = {
       billSyncStatus: 'prestage_requested',
       'timestamps/billSyncAt': Date.now()
     };
-    if (pendingTable !== undefined) {
-      updates.tableNumber = pendingTable.trim() || null;
+    if (pendingTag !== undefined) {
+      updates[tagField] = pendingTag.trim() || null;
     }
     await update(ref(db, `tickets/${ticket.id}`), updates);
   };
@@ -158,17 +165,24 @@ export default function HostessView({ parkingMap = [], venueId, venueName, userP
   };
 
   const handleRequestCarNow = async (ticket) => {
-    const pendingTable = tableDrafts[ticket.id];
-    const handoverPin = ticket.handoverPin || String(Math.floor(1000 + Math.random() * 9000));
+    const pendingTag = tagDrafts[ticket.id];
+    const staffLabel = userProfile?.name || userProfile?.email || (isHotel ? 'Front Desk' : 'Hostess');
     const updates = {
       status: 'requested',
       returnLocation: ticket.returnLocation || 'Main Entrance',
-      requestedBy: 'hostess',
-      handoverPin,
+      requestedBy: isHotel ? 'front_desk' : 'hostess',
       'timestamps/requestedAt': Date.now()
     };
-    if (pendingTable !== undefined) {
-      updates.tableNumber = pendingTable.trim() || null;
+    if (ticket.noQrMode) {
+      if (isHotel) {
+        updates.deskVerified = true;
+        updates.deskVerifiedBy = staffLabel;
+      }
+    } else {
+      updates.handoverPin = ticket.handoverPin || String(Math.floor(1000 + Math.random() * 9000));
+    }
+    if (pendingTag !== undefined) {
+      updates[tagField] = pendingTag.trim() || null;
     }
     await update(ref(db, `tickets/${ticket.id}`), updates);
   };
@@ -227,6 +241,8 @@ export default function HostessView({ parkingMap = [], venueId, venueName, userP
       (tk.vehicle?.make || '').toLowerCase().includes(q) ||
       (tk.vehicle?.model || '').toLowerCase().includes(q) ||
       (tk.tableNumber || '').toLowerCase().includes(q) ||
+      (tk.roomNumber || '').toLowerCase().includes(q) ||
+      (tk.guestName || '').toLowerCase().includes(q) ||
       (tk.parkingSpot || '').toLowerCase().includes(q)
     );
   });
@@ -235,23 +251,24 @@ export default function HostessView({ parkingMap = [], venueId, venueName, userP
     const isPreStageRequested = tk.billSyncStatus === 'prestage_requested';
     const isPreStaged = tk.billSyncStatus === 'prestaged';
     const isAlreadyLeaving = tk.status === 'requested' || tk.status === 'incoming' || tk.status === 'ready';
-    const tableInputVal = tableDrafts[tk.id] !== undefined ? tableDrafts[tk.id] : (tk.tableNumber || '');
+    const currentTagVal = isHotel ? (tk.roomNumber || '') : (tk.tableNumber || '');
+    const tagInputVal = tagDrafts[tk.id] !== undefined ? tagDrafts[tk.id] : currentTagVal;
 
     return (
       <>
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
           <input
             type="text"
-            placeholder={t('tagTablePlaceholder')}
+            placeholder={isHotel ? t('tagRoomPlaceholder') : t('tagTablePlaceholder')}
             className="vibrant-input"
             style={{ marginBottom: 0, padding: '8px 10px', fontSize: '0.85rem' }}
-            value={tableInputVal}
-            onChange={(e) => setTableDrafts((prev) => ({ ...prev, [tk.id]: e.target.value }))}
-            onBlur={() => handleSaveTable(tk.id)}
+            value={tagInputVal}
+            onChange={(e) => setTagDrafts((prev) => ({ ...prev, [tk.id]: e.target.value }))}
+            onBlur={() => handleSaveTag(tk.id)}
           />
           <button
             type="button"
-            onClick={() => handleSaveTable(tk.id)}
+            onClick={() => handleSaveTag(tk.id)}
             className="btn-outline"
             style={{ width: 'auto', padding: '8px 12px', fontSize: '0.8rem', boxShadow: 'none' }}
           >
@@ -265,24 +282,47 @@ export default function HostessView({ parkingMap = [], venueId, venueName, userP
               <Car size={15} strokeWidth={2.3} />
               <span>{t('retrievalActive', { status: tk.status.toUpperCase() })}</span>
             </div>
-            <div
-              style={{
-                padding: '10px 12px',
-                borderRadius: '10px',
-                background: 'var(--bg-color)',
-                color: 'var(--text-muted)',
-                textAlign: 'center',
-                border: '1px dashed var(--card-border)'
-              }}
-            >
-              <div className="inline-icon-row" style={{ justifyContent: 'center', fontSize: '0.76rem', fontWeight: 800, color: '#0284c7' }}>
-                <Lock size={13} strokeWidth={2.4} />
-                <span>{t('pinSentPrivately')}</span>
+            {tk.noQrMode ? (
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: '10px',
+                  background: 'rgba(139, 92, 246, 0.1)',
+                  color: '#7c3aed',
+                  textAlign: 'center',
+                  border: '1px solid rgba(139, 92, 246, 0.3)',
+                  fontSize: '0.78rem',
+                  fontWeight: 800
+                }}
+              >
+                <div className="inline-icon-row" style={{ justifyContent: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  <ShieldCheck size={14} />
+                  <span>{t('noQrModeBadge')}</span>
+                  {tk.roomNumber && <span>• {t('roomBadge', { room: tk.roomNumber })}</span>}
+                  {!tk.roomNumber && tk.keyHook && <span>• {t('claimTagBadge', { hook: tk.keyHook })}</span>}
+                  {tk.deskVerified && <span>• {t('deskVerifiedBadge')}</span>}
+                </div>
               </div>
-              <div style={{ fontSize: '0.72rem', fontWeight: 600, marginTop: '3px', lineHeight: 1.35 }}>
-                {t('lostTicketDirectManager')}
+            ) : (
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: '10px',
+                  background: 'var(--bg-color)',
+                  color: 'var(--text-muted)',
+                  textAlign: 'center',
+                  border: '1px dashed var(--card-border)'
+                }}
+              >
+                <div className="inline-icon-row" style={{ justifyContent: 'center', fontSize: '0.76rem', fontWeight: 800, color: '#0284c7' }}>
+                  <Lock size={13} strokeWidth={2.4} />
+                  <span>{t('pinSentPrivately')}</span>
+                </div>
+                <div style={{ fontSize: '0.72rem', fontWeight: 600, marginTop: '3px', lineHeight: 1.35 }}>
+                  {t('lostTicketDirectManager')}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -342,7 +382,7 @@ export default function HostessView({ parkingMap = [], venueId, venueName, userP
               }}
             >
               <Car size={16} strokeWidth={2.3} />
-              <span>{t('requestCarNow')}</span>
+              <span>{tk.noQrMode ? t('requestCarNoQr') : t('requestCarNow')}</span>
             </button>
           </div>
         )}
@@ -380,9 +420,13 @@ export default function HostessView({ parkingMap = [], venueId, venueName, userP
                 maxWidth: '100%'
               }}
             >
-              <UtensilsCrossed size={13} strokeWidth={2.4} style={{ flexShrink: 0 }} />
+              {isHotel ? (
+                <Building2 size={13} strokeWidth={2.4} style={{ flexShrink: 0 }} />
+              ) : (
+                <UtensilsCrossed size={13} strokeWidth={2.4} style={{ flexShrink: 0 }} />
+              )}
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {t('hostessStand')} • {userProfile?.name || userProfile?.email || auth.currentUser?.email || 'Hostess'}
+                {isHotel ? t('conciergeDesk') : t('hostessStand')} • {userProfile?.name || userProfile?.email || auth.currentUser?.email || 'Staff'}
               </span>
             </div>
             <h1
@@ -477,7 +521,7 @@ export default function HostessView({ parkingMap = [], venueId, venueName, userP
             className={`segmented-tab-btn ${activeTab === 'stand' ? 'active' : ''}`}
           >
             <ReceiptText size={16} strokeWidth={2.2} />
-            <span>{t('billSyncControl')} ({tickets.length})</span>
+            <span>{isHotel ? t('conciergeDesk') : t('billSyncControl')} ({tickets.length})</span>
           </button>
           <button
             type="button"
@@ -489,12 +533,12 @@ export default function HostessView({ parkingMap = [], venueId, venueName, userP
           </button>
         </div>
 
-        {/* TAB 1: BILL-SYNC STAND */}
+        {/* TAB 1: BILL-SYNC / CONCIERGE STAND */}
         {activeTab === 'stand' && (
           <div className="animate-slide-up">
             <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: isRtl ? 'right' : 'left', marginBottom: '20px', padding: '18px 20px' }}>
               <p style={{ margin: '0 0 12px 0', fontSize: '0.88rem', color: 'var(--text-muted)', fontWeight: 500 }}>
-                {t('billSyncDesc')}
+                {isHotel ? t('hostessHotelDesc') : t('billSyncDesc')}
               </p>
 
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}>
@@ -530,7 +574,7 @@ export default function HostessView({ parkingMap = [], venueId, venueName, userP
 
               <input
                 type="text"
-                placeholder={t('hostessSearchSafe')}
+                placeholder={isHotel ? t('hostessHotelSearchPh') : t('hostessSearchSafe')}
                 className="vibrant-input"
                 style={{ marginBottom: 0 }}
                 value={search}
@@ -557,11 +601,12 @@ export default function HostessView({ parkingMap = [], venueId, venueName, userP
                       className="ticket-card"
                       style={{
                         marginBottom: 0,
-                        borderInlineStart: `6px solid ${isAlreadyLeaving ? 'var(--accent-green)'
+                        borderInlineStart: `6px solid ${
+                          isAlreadyLeaving ? 'var(--accent-green)'
                             : isPreStaged ? '#10b981'
-                              : isPreStageRequested ? '#f59e0b'
-                                : '#cbd5e1'
-                          }`,
+                            : isPreStageRequested ? '#f59e0b'
+                            : '#cbd5e1'
+                        }`,
                         ...getFocusStyle(tk.id)
                       }}
                     >
@@ -569,11 +614,22 @@ export default function HostessView({ parkingMap = [], venueId, venueName, userP
                         <span className="plate-pill" style={{ fontSize: '0.88rem', padding: '4px 10px' }}>
                           {tk.vehicle?.licensePlate || t('noPlate')}
                         </span>
-                        <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                        <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
                           {tk.isVipMember && (
                             <span className="status-badge" style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b', fontSize: '0.7rem', padding: '3px 8px' }}>
                               <Crown size={12} strokeWidth={2.4} />
                               <span>VIP</span>
+                            </span>
+                          )}
+                          {tk.roomNumber && (
+                            <span className="status-badge" style={{ background: '#ede9fe', color: '#6d28d9', border: '1px solid #c4b5fd', fontSize: '0.7rem', padding: '3px 8px' }}>
+                              <Building2 size={11} strokeWidth={2.4} />
+                              <span>{t('roomBadge', { room: tk.roomNumber })}</span>
+                            </span>
+                          )}
+                          {tk.noQrMode && (
+                            <span className="status-badge" style={{ background: 'rgba(139, 92, 246, 0.14)', color: '#7c3aed', fontSize: '0.68rem', padding: '3px 7px' }}>
+                              {t('noQrModeBadge')}
                             </span>
                           )}
                           <span className="status-badge status-parked" style={{ fontSize: '0.72rem', padding: '4px 8px' }}>
@@ -587,7 +643,10 @@ export default function HostessView({ parkingMap = [], venueId, venueName, userP
                           {tk.vehicle?.make || t('vehicle')} {tk.vehicle?.model || ''}
                         </h3>
                         <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                          {tk.vehicle?.color || '-'}{tk.tableNumber ? ` • ${t('table')} ${tk.tableNumber}` : ''}
+                          {tk.vehicle?.color || '-'}
+                          {tk.guestName ? ` • ${tk.guestName}` : ''}
+                          {!isHotel && tk.tableNumber ? ` • ${t('table')} ${tk.tableNumber}` : ''}
+                          {tk.noQrMode && tk.keyHook ? ` • ${t('claimTagBadge', { hook: tk.keyHook })}` : ''}
                         </p>
                       </div>
 
@@ -600,15 +659,15 @@ export default function HostessView({ parkingMap = [], venueId, venueName, userP
           </div>
         )}
 
-        {/* TAB 2: READ-ONLY LIVE FLOOR MAP FOR HOSTESS */}
+        {/* TAB 2: READ-ONLY LIVE FLOOR MAP */}
         {activeTab === 'map' && (
           <div className="animate-slide-up" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', background: 'var(--card-bg)', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '12px 16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', fontSize: '0.8rem', fontWeight: 700 }}>
                 <span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#94a3b8' }} /> {t('mapLegendFree')} ({freeSpotsCount})</span>
-<span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#10b981' }} /> {t('parked')}</span>
-<span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#ef4444' }} /> {t('requested')}</span>
-<span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#f59e0b' }} /> {t('transitReady')}</span>
+                <span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#10b981' }} /> {t('parked')}</span>
+                <span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#ef4444' }} /> {t('requested')}</span>
+                <span className="inline-icon-row"><span style={{ width: '10px', height: '10px', borderRadius: '50%', background: '#f59e0b' }} /> {t('transitReady')}</span>
               </div>
               <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>
                 {t('mapTapHostessHint')}
@@ -625,13 +684,13 @@ export default function HostessView({ parkingMap = [], venueId, venueName, userP
         )}
       </div>
 
-      {/* HOSTESS LIVE MAP QUICK-ACTION MODAL */}
+      {/* LIVE MAP QUICK-ACTION MODAL */}
       {selectedMapTicket && (
         <div className="modal-overlay" onClick={() => setSelectedMapTicketId(null)}>
           <div className="vibrant-card animate-scale-in" style={{ maxWidth: '420px', textAlign: isRtl ? 'right' : 'left', padding: '22px', display: 'flex', flexDirection: 'column', gap: '12px' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
               <span style={{ fontSize: '0.76rem', fontWeight: 900, color: 'var(--accent-green)', textTransform: 'uppercase', letterSpacing: '1px' }}>
-                Spot {selectedMapTicket.parkingSpot} • {selectedMapTicket.status}
+                {t('spot')} {selectedMapTicket.parkingSpot} • {selectedMapTicket.status}
               </span>
               <button type="button" onClick={() => setSelectedMapTicketId(null)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex' }}>
                 <X size={19} strokeWidth={2.4} />
@@ -645,14 +704,22 @@ export default function HostessView({ parkingMap = [], venueId, venueName, userP
                 </h3>
                 <p style={{ margin: '2px 0 0 0', fontSize: '0.84rem', color: 'var(--text-muted)', fontWeight: 600 }}>
                   {selectedMapTicket.vehicle?.licensePlate} • {selectedMapTicket.vehicle?.color || '-'}
+                  {selectedMapTicket.guestName ? ` • ${selectedMapTicket.guestName}` : ''}
                 </p>
               </div>
-              {selectedMapTicket.isVipMember && (
-                <span className="status-badge" style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b', fontSize: '0.72rem', padding: '4px 9px' }}>
-                  <Crown size={12} strokeWidth={2.4} />
-                  <span>VIP</span>
-                </span>
-              )}
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                {selectedMapTicket.roomNumber && (
+                  <span className="status-badge" style={{ background: '#ede9fe', color: '#6d28d9', fontSize: '0.72rem', padding: '4px 9px' }}>
+                    {t('roomBadge', { room: selectedMapTicket.roomNumber })}
+                  </span>
+                )}
+                {selectedMapTicket.isVipMember && (
+                  <span className="status-badge" style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #f59e0b', fontSize: '0.72rem', padding: '4px 9px' }}>
+                    <Crown size={12} strokeWidth={2.4} />
+                    <span>VIP</span>
+                  </span>
+                )}
+              </div>
             </div>
 
             {renderTicketControls(selectedMapTicket)}

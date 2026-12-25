@@ -4,7 +4,7 @@ import {
   ScanLine, Zap, Crown, KeyRound, Droplets, Sparkles, BatteryCharging,
   Plug, Snowflake, Flame, MapPin, ShieldCheck, Pencil, ReceiptText,
   Check, FileText, X, AlertTriangle, Car, ArrowRight, ArrowLeft, User,
-  Phone, Lock, Bell, Clock, Search, LayoutGrid, LogOut, Sun, Moon
+  Phone, Lock, Bell, Clock, Search, LayoutGrid, LogOut, Sun, Moon, Building2
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, get, onValue, update, set, remove, onDisconnect, query, orderByChild, equalTo } from 'firebase/database';
@@ -23,7 +23,7 @@ import LogArrivalModal from '../modals/LogArrivalModal';
 import { useFocusedTicket } from '../../hooks/useFocusedTicket';
 import { useTheme } from '../../context/ThemeContext';
 
-export default function ValetDashboardView({ parkingMap, venueId, venueName, userProfile }) {
+export default function ValetDashboardView({ parkingMap, venueId, venueName, venueCategory = 'hotel', userProfile }) {
   const { t, isRtl } = useLanguage();
   const { isDark, setTheme } = useTheme();
   const focusedTicketId = useFocusedTicket();
@@ -55,6 +55,40 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
   const [knownPlates, setKnownPlates] = useState({});
   const [promptConfig, setPromptConfig] = useState({ isOpen: false, ticketId: null, expectedPlate: '', verifyType: 'plate' });
   const [inspectTicket, setInspectTicket] = useState(null);
+  const [returnLocations, setReturnLocations] = useState(['Main Entrance']);
+  const [summonTicket, setSummonTicket] = useState(null);
+  const [summonLocation, setSummonLocation] = useState('Main Entrance');
+  const [summonRoomInput, setSummonRoomInput] = useState('');
+
+  useEffect(() => {
+    if (!venueId) return undefined;
+    return onValue(ref(db, `venues/${venueId}/settings/returnLocations`), (snap) => {
+      if (snap.exists() && Array.isArray(snap.val()) && snap.val().length > 0) {
+        setReturnLocations(snap.val());
+      } else {
+        setReturnLocations(['Main Entrance']);
+      }
+    });
+  }, [venueId]);
+
+  const handleValetSummonSubmit = async (e) => {
+    e.preventDefault();
+    if (!summonTicket) return;
+    const updates = {
+      status: 'requested',
+      returnLocation: summonLocation || returnLocations[0] || 'Main Entrance',
+      requestedBy: 'valet_podium',
+      'timestamps/requestedAt': Date.now()
+    };
+    if (summonRoomInput.trim()) {
+      updates.roomNumber = summonRoomInput.trim();
+    }
+    if (!summonTicket.noQrMode && !summonTicket.handoverPin) {
+      updates.handoverPin = String(Math.floor(1000 + Math.random() * 9000));
+    }
+    await update(ref(db, `tickets/${summonTicket.id}`), updates);
+    setSummonTicket(null);
+  };
 
   const shiftStorageKey = `tapbring_valet_shift_${currentUid || 'anon'}`;
   const isPhoneLockedByDev = Boolean(userProfile?.phoneLocked && userProfile?.phone);
@@ -556,7 +590,9 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
       (tk.parkingSpot || '').toLowerCase().includes(q) ||
       String(tk.keyHook || '').toLowerCase().includes(q) ||
       (tk.returnLocation || '').toLowerCase().includes(q) ||
-      (tk.tableNumber || '').toLowerCase().includes(q)
+      (tk.tableNumber || '').toLowerCase().includes(q) ||
+      (tk.roomNumber || '').toLowerCase().includes(q) ||
+      (tk.guestName || '').toLowerCase().includes(q)
     );
   };
 
@@ -650,6 +686,23 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
             <span className="inline-icon-row" style={{ background: '#0f172a', color: '#34d399', padding: '4px 10px', borderRadius: '999px', fontSize: '0.78rem', fontWeight: 800, fontFamily: 'monospace' }}>
               <KeyRound size={12} strokeWidth={2.4} />
               <span>{t('hook')} #{tk.keyHook}</span>
+            </span>
+          )}
+          {tk.roomNumber && (
+            <span className="inline-icon-row" style={{ background: '#ede9fe', color: '#6d28d9', padding: '4px 9px', borderRadius: '999px', fontSize: '0.75rem', fontWeight: 800 }}>
+              <Building2 size={12} strokeWidth={2.4} />
+              <span>{t('roomBadge', { room: tk.roomNumber })}</span>
+            </span>
+          )}
+          {tk.noQrMode && (
+            <span className="status-badge" style={{ background: 'rgba(139, 92, 246, 0.14)', color: '#7c3aed', fontSize: '0.7rem', padding: '3px 8px' }}>
+              {t('noQrModeBadge')}
+            </span>
+          )}
+          {tk.deskVerified && (
+            <span className="inline-icon-row" style={{ background: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0', padding: '3px 8px', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 800 }}>
+              <ShieldCheck size={12} strokeWidth={2.4} />
+              <span>{t('deskVerifiedBadge')}</span>
             </span>
           )}
         </div>
@@ -752,6 +805,23 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
             <span>{t('hook')} #{tk.keyHook}</span>
           </span>
         )}
+        {tk.roomNumber && (
+          <span className="inline-icon-row" style={{ background: '#ede9fe', color: '#6d28d9', padding: '4px 9px', borderRadius: '999px', fontSize: '0.75rem', fontWeight: 800 }}>
+            <Building2 size={12} strokeWidth={2.4} />
+            <span>{t('roomBadge', { room: tk.roomNumber })}</span>
+          </span>
+        )}
+        {tk.noQrMode && (
+          <span className="status-badge" style={{ background: 'rgba(139, 92, 246, 0.14)', color: '#7c3aed', fontSize: '0.7rem', padding: '3px 8px' }}>
+            {t('noQrModeBadge')}
+          </span>
+        )}
+        {tk.deskVerified && (
+          <span className="inline-icon-row" style={{ background: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0', padding: '3px 8px', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 800 }}>
+            <ShieldCheck size={12} strokeWidth={2.4} />
+            <span>{t('deskVerifiedBadge')}</span>
+          </span>
+        )}
       </div>
 
       {tk.status === 'incoming' ? (
@@ -763,19 +833,38 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
           onClick={() => {
             const phoneDigits = String(tk.guestPhone || '').replace(/\D/g, '');
             const last4Phone = phoneDigits.length >= 4 ? phoneDigits.slice(-4) : '';
-            const verifyType = tk.handoverPin ? 'pin' : last4Phone ? 'phone' : 'plate';
-            const expectedValue =
-              verifyType === 'pin'
-                ? tk.handoverPin
-                : verifyType === 'phone'
-                  ? last4Phone
-                  : (tk.vehicle?.licensePlate || '');
+            let verifyType = 'plate';
+            let expectedValue = tk.vehicle?.licensePlate || '';
+
+            if (tk.noQrMode) {
+              if (tk.roomNumber) {
+                verifyType = 'room';
+                expectedValue = String(tk.roomNumber).trim();
+              } else if (tk.keyHook) {
+                verifyType = 'claim_tag';
+                expectedValue = String(tk.keyHook).trim();
+              } else if (last4Phone) {
+                verifyType = 'phone';
+                expectedValue = last4Phone;
+              }
+            } else if (tk.handoverPin) {
+              verifyType = 'pin';
+              expectedValue = tk.handoverPin;
+            } else if (tk.roomNumber) {
+              verifyType = 'room';
+              expectedValue = String(tk.roomNumber).trim();
+            } else if (last4Phone) {
+              verifyType = 'phone';
+              expectedValue = last4Phone;
+            }
 
             setPromptConfig({
               isOpen: true,
               ticketId: tk.id,
               expectedPlate: expectedValue,
-              verifyType
+              verifyType,
+              guestName: tk.guestName || '',
+              deskVerified: Boolean(tk.deskVerified)
             });
           }}
           className="btn-outline"
@@ -797,7 +886,13 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
           }}
         >
           <ShieldCheck size={16} strokeWidth={2.3} />
-          <span>{t('verifyPinHandover')}</span>
+          <span>
+            {tk.noQrMode && tk.roomNumber
+              ? t('verifyRoomTitle')
+              : tk.noQrMode && tk.keyHook
+                ? t('verifyClaimTagTitle')
+                : t('verifyPinHandover')}
+          </span>
         </button>
       )}
     </div>
@@ -845,6 +940,23 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
             <span className="status-badge" style={{ background: '#0f172a', color: '#34d399', border: '1px solid #334155', fontSize: '0.74rem', padding: '4px 8px', fontFamily: 'monospace' }}>
               <KeyRound size={11} strokeWidth={2.4} />
               <span>#{tk.keyHook}</span>
+            </span>
+          )}
+          {tk.roomNumber && (
+            <span className="inline-icon-row" style={{ background: '#ede9fe', color: '#6d28d9', padding: '4px 9px', borderRadius: '999px', fontSize: '0.75rem', fontWeight: 800 }}>
+              <Building2 size={12} strokeWidth={2.4} />
+              <span>{t('roomBadge', { room: tk.roomNumber })}</span>
+            </span>
+          )}
+          {tk.noQrMode && (
+            <span className="status-badge" style={{ background: 'rgba(139, 92, 246, 0.14)', color: '#7c3aed', fontSize: '0.7rem', padding: '3px 8px' }}>
+              {t('noQrModeBadge')}
+            </span>
+          )}
+          {tk.deskVerified && (
+            <span className="inline-icon-row" style={{ background: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0', padding: '3px 8px', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 800 }}>
+              <ShieldCheck size={12} strokeWidth={2.4} />
+              <span>{t('deskVerifiedBadge')}</span>
             </span>
           )}
           <span className="status-badge status-parked" style={{ fontSize: '0.74rem', padding: '4px 8px' }}>{tk.parkingSpot}</span>
@@ -930,6 +1042,30 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
           )}
         </div>
       )}
+
+      <button
+        type="button"
+        onClick={() => {
+          setSummonTicket(tk);
+          setSummonLocation(tk.returnLocation || returnLocations[0] || 'Main Entrance');
+          setSummonRoomInput(tk.roomNumber || '');
+        }}
+        className="btn-outline"
+        style={{
+          padding: '8px 10px',
+          fontSize: '0.8rem',
+          boxShadow: 'none',
+          borderColor: 'var(--accent-green)',
+          color: 'var(--accent-green)',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '6px'
+        }}
+      >
+        <Car size={15} strokeWidth={2.3} />
+        <span>{t('requestCarNoQr')}</span>
+      </button>
     </div>
   );
 
@@ -1175,7 +1311,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
             <input
               type="text"
               className="vibrant-input"
-              placeholder={t('searchQueuePlaceholder')}
+              placeholder={venueCategory === 'hotel' ? t('searchWithRoomPh') : t('searchQueuePlaceholder')}
               value={queueSearch}
               onChange={(e) => setQueueSearch(e.target.value)}
               style={{ paddingInlineStart: '38px', paddingInlineEnd: queueSearch ? '36px' : '14px', marginBottom: 0 }}
@@ -1402,6 +1538,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
           onClose={() => { setDraftToEdit(null); setScannedVipPrefill(null); }}
           venueId={venueId}
           parkingMap={parkingMap}
+          venueCategory={venueCategory}
           occupiedSpots={occupiedSpots}
           knownPlates={knownPlates}
           editingTicket={draftToEdit}
@@ -1436,30 +1573,48 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
         title={
           promptConfig.verifyType === 'pin'
             ? t('verifySecretPinTitle')
-            : promptConfig.verifyType === 'phone'
-              ? t('verifyPhoneTitle')
-              : t('verifyHandoverTitle')
+            : promptConfig.verifyType === 'room'
+              ? t('verifyRoomTitle')
+              : promptConfig.verifyType === 'claim_tag'
+                ? t('verifyClaimTagTitle')
+                : promptConfig.verifyType === 'phone'
+                  ? t('verifyPhoneTitle')
+                  : t('verifyHandoverTitle')
         }
         message={
           promptConfig.verifyType === 'pin'
             ? t('verifyPinMsg')
-            : promptConfig.verifyType === 'phone'
-              ? t('verifyPhoneMsg')
-              : t('verifyPlateMsg')
+            : promptConfig.verifyType === 'room'
+              ? (promptConfig.deskVerified
+                ? t('verifyRoomDeskVerifiedMsg', { name: promptConfig.guestName || 'Guest' })
+                : t('verifyRoomMsg', { name: promptConfig.guestName || 'Guest' }))
+              : promptConfig.verifyType === 'claim_tag'
+                ? t('verifyClaimTagMsg')
+                : promptConfig.verifyType === 'phone'
+                  ? t('verifyPhoneMsg')
+                  : t('verifyPlateMsg')
         }
         placeholder={
           promptConfig.verifyType === 'pin'
             ? t('pinPlaceholder')
-            : promptConfig.verifyType === 'phone'
-              ? t('last4PhonePlaceholder')
-              : t('typePlatePlaceholder')
+            : promptConfig.verifyType === 'room'
+              ? t('roomPlaceholder')
+              : promptConfig.verifyType === 'claim_tag'
+                ? t('claimTagPlaceholder')
+                : promptConfig.verifyType === 'phone'
+                  ? t('last4PhonePlaceholder')
+                  : t('typePlatePlaceholder')
         }
         mismatchMessage={
           promptConfig.verifyType === 'pin'
             ? t('errPinMismatch')
-            : promptConfig.verifyType === 'phone'
-              ? t('errPhoneMismatch')
-              : t('errPlateMismatch')
+            : promptConfig.verifyType === 'room'
+              ? t('errRoomMismatch')
+              : promptConfig.verifyType === 'claim_tag'
+                ? t('errClaimTagMismatch')
+                : promptConfig.verifyType === 'phone'
+                  ? t('errPhoneMismatch')
+                  : t('errPlateMismatch')
         }
         isNumericPin={promptConfig.verifyType === 'pin' || promptConfig.verifyType === 'phone'}
         expectedValue={promptConfig.expectedPlate || 'N/A'}
@@ -1626,6 +1781,44 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, use
             )}
 
             <button onClick={() => { setShowScannerModal(false); setScanMatches([]); setScanParkedMap({}); setScanError(''); }} className="btn-outline" style={{ width: '100%', padding: '14px' }}>{t('closeScanner')}</button>
+          </div>
+        </div>
+      )}
+
+      {summonTicket && (
+        <div className="modal-overlay" onClick={() => setSummonTicket(null)}>
+          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '420px', textAlign: isRtl ? 'right' : 'left', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ margin: '0 0 6px 0', fontWeight: 900 }}>{t('summonModalTitle')}</h3>
+            <p style={{ margin: '0 0 14px 0', fontSize: '0.86rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+              {summonTicket.vehicle?.make} {summonTicket.vehicle?.model} ({summonTicket.vehicle?.licensePlate}) • {t('spot')} {summonTicket.parkingSpot}
+            </p>
+            <form onSubmit={handleValetSummonSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {String(venueCategory || '').toLowerCase() !== 'restaurant' && (
+                <input
+                  type="text"
+                  maxLength={30}
+                  placeholder={t('roomNumberPlaceholder')}
+                  className="vibrant-input"
+                  style={{ marginBottom: 0, fontWeight: 700 }}
+                  value={summonRoomInput}
+                  onChange={(e) => setSummonRoomInput(e.target.value)}
+                />
+              )}
+              <select
+                className="vibrant-input"
+                style={{ marginBottom: 0 }}
+                value={summonLocation}
+                onChange={(e) => setSummonLocation(e.target.value)}
+              >
+                {returnLocations.map((loc) => (
+                  <option key={loc} value={loc}>{loc}</option>
+                ))}
+              </select>
+              <div style={{ display: 'flex', gap: '10px', marginTop: '4px' }}>
+                <button type="submit" className="btn-green" style={{ flex: 2 }}>{t('confirmSummonBtn')}</button>
+                <button type="button" onClick={() => setSummonTicket(null)} className="btn-outline" style={{ flex: 1 }}>{t('cancel')}</button>
+              </div>
+            </form>
           </div>
         </div>
       )}

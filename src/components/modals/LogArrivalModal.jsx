@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import {
-  KeyRound, Crown, Zap, Lock, ShieldCheck, Camera, Check, AlertTriangle, MapPin
+  KeyRound, Crown, Zap, Lock, ShieldCheck, Camera, Check, AlertTriangle, MapPin, Building2
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
 import { ref, get, update, set, query, orderByChild, equalTo } from 'firebase/database';
@@ -34,6 +34,7 @@ const compressImageToDataUrl = (file, maxWidth = 720, quality = 0.65) =>
 export default function LogArrivalModal({
   onClose,
   venueId,
+  venueCategory = 'hotel',
   parkingMap,
   occupiedSpots,
   occupiedKeyHooks = [],
@@ -45,6 +46,7 @@ export default function LogArrivalModal({
   valetPhone = ''
 }) {
   const { t, isRtl } = useLanguage();
+  const isHotel = String(venueCategory || 'hotel').toLowerCase() !== 'restaurant';
   const [newlyCreatedTicket, setNewlyCreatedTicket] = useState(null);
   const [isMapOpen, setIsMapOpen] = useState(false);
   const [isHookPickerOpen, setIsHookPickerOpen] = useState(false);
@@ -96,6 +98,9 @@ export default function LogArrivalModal({
     keyHook: getNextFreeHook(),
     countryCode: '',
     phone: '',
+    roomNumber: '',
+    guestName: '',
+    noQrMode: false,
     customerId: null
   });
 
@@ -111,6 +116,9 @@ export default function LogArrivalModal({
         keyHook: editingTicket.keyHook ? String(editingTicket.keyHook) : getNextFreeHook(),
         countryCode: phoneParts[0] || '',
         phone: phoneParts.slice(1).join(' ') || '',
+        roomNumber: editingTicket.roomNumber || '',
+        guestName: editingTicket.guestName || '',
+        noQrMode: Boolean(editingTicket.noQrMode),
         customerId: editingTicket.customerId || null
       });
     } else if (prefillVipData) {
@@ -124,6 +132,9 @@ export default function LogArrivalModal({
         keyHook: getNextFreeHook(),
         countryCode: phoneParts[0] || '',
         phone: phoneParts.slice(1).join(' ') || '',
+        roomNumber: '',
+        guestName: prefillVipData.ownerName || '',
+        noQrMode: false,
         customerId: prefillVipData.customerId || null,
         isVipMember: Boolean(prefillVipData.isVipMember)
       });
@@ -138,12 +149,25 @@ export default function LogArrivalModal({
     e.preventDefault();
     setErrorMsg('');
 
+    const cleanRoom = formData.roomNumber.trim();
+    const cleanGuestName = formData.guestName.trim();
+    const cleanPhoneNum = formData.phone.trim();
+
     if (lockDetails) {
       if (!formData.spot) {
         setErrorMsg(t('errSelectSpot'));
         return;
       }
-    } else if (!formData.plate || !formData.make || !formData.color || !formData.spot || !formData.countryCode || !formData.phone) {
+    } else if (formData.noQrMode) {
+      if (!formData.plate || !formData.make || !formData.color || !formData.spot) {
+        setErrorMsg(t('errFillAllSpot'));
+        return;
+      }
+      if (!cleanRoom && !cleanPhoneNum && !formData.keyHook) {
+        setErrorMsg(t('errNoQrNeedInfo'));
+        return;
+      }
+    } else if (!formData.plate || !formData.make || !formData.color || !formData.spot || !formData.countryCode || !cleanPhoneNum) {
       setErrorMsg(t('errFillAllSpot'));
       return;
     }
@@ -185,7 +209,7 @@ export default function LogArrivalModal({
       return;
     }
 
-    const fullPhone = `${formData.countryCode} ${formData.phone}`.trim();
+    const fullPhone = cleanPhoneNum ? `${formData.countryCode} ${cleanPhoneNum}`.trim() : '';
     const cleanedHook = formData.keyHook ? String(formData.keyHook).trim() : null;
     const cleanedPhotos = {};
     Object.entries(damagePhotos).forEach(([k, v]) => {
@@ -200,18 +224,22 @@ export default function LogArrivalModal({
     if (editingTicket) {
       const baseUpdates = lockDetails
         ? {
-          parkingSpot: formData.spot,
-          keyHook: cleanedHook
-        }
+            parkingSpot: formData.spot,
+            keyHook: cleanedHook,
+            roomNumber: cleanRoom || null
+          }
         : {
-          guestPhone: fullPhone,
-          customerId: formData.customerId || null,
-          vehicle: { make: formData.make, model: formData.model, color: formData.color, licensePlate: normalizedPlate },
-          parkingSpot: formData.spot,
-          keyHook: cleanedHook,
-          status: editingTicket.status === 'draft' ? 'parked' : editingTicket.status,
-          'timestamps/parkedAt': editingTicket.status === 'draft' ? now : (editingTicket.timestamps?.parkedAt || now)
-        };
+            guestPhone: fullPhone,
+            roomNumber: cleanRoom || null,
+            guestName: cleanGuestName || null,
+            noQrMode: Boolean(formData.noQrMode),
+            customerId: formData.customerId || null,
+            vehicle: { make: formData.make, model: formData.model, color: formData.color, licensePlate: normalizedPlate },
+            parkingSpot: formData.spot,
+            keyHook: cleanedHook,
+            status: editingTicket.status === 'draft' ? 'parked' : editingTicket.status,
+            'timestamps/parkedAt': editingTicket.status === 'draft' ? now : (editingTicket.timestamps?.parkedAt || now)
+          };
 
       if (editingTicket.status === 'draft') {
         baseUpdates.parkedByUserId = auth.currentUser?.uid || editingTicket.parkedByUserId || null;
@@ -234,6 +262,9 @@ export default function LogArrivalModal({
         venueId: venueId,
         plateKey: normalizedPlate,
         guestPhone: fullPhone,
+        roomNumber: cleanRoom || null,
+        guestName: cleanGuestName || null,
+        noQrMode: Boolean(formData.noQrMode),
         customerId: formData.customerId || null,
         isVipMember: Boolean(formData.isVipMember),
         vehicle: { make: formData.make, model: formData.model, color: formData.color, licensePlate: normalizedPlate },
@@ -250,14 +281,13 @@ export default function LogArrivalModal({
         timestamps: { created: now, parkedAt: now, requestedAt: null, retrievedAt: null }
       });
 
-      if (formData.customerId || prefillVipData) {
+      if (formData.customerId || prefillVipData || formData.noQrMode) {
         onClose();
       } else {
         setNewlyCreatedTicket(ticketId);
       }
     }
   };
-
 
   const isWidePicker = isMapOpen || isHookPickerOpen;
 
@@ -374,7 +404,7 @@ export default function LogArrivalModal({
 
             {lockDetails ? (
               <>
-                <div style={{ background: 'var(--bg-color)', border: '1.5px solid var(--card-border)', borderRadius: '14px', padding: '16px', marginBottom: '16px', textAlign: isRtl ? 'right' : 'left' }}>
+                <div style={{ background: 'var(--bg-color)', border: '1.5px solid var(--card-border)', borderRadius: '14px', padding: '16px', marginBottom: '14px', textAlign: isRtl ? 'right' : 'left' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '8px' }}>
                     <span className="plate-pill" style={{ fontSize: '0.95rem', padding: '4px 10px' }}>{formData.plate}</span>
                     <span className="inline-icon-row" style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
@@ -389,6 +419,19 @@ export default function LogArrivalModal({
                     {formData.color} • {formData.countryCode} {formData.phone}
                   </div>
                 </div>
+
+                {isHotel && (
+                  <input
+                    type="text"
+                    maxLength={30}
+                    placeholder={t('roomNumberPlaceholder')}
+                    className="vibrant-input"
+                    style={{ marginBottom: '14px', fontWeight: 700 }}
+                    value={formData.roomNumber}
+                    onChange={(e) => setFormData({ ...formData, roomNumber: e.target.value })}
+                    autoComplete="off"
+                  />
+                )}
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '20px' }}>
                   <button
@@ -468,6 +511,66 @@ export default function LogArrivalModal({
                   </button>
                 </div>
 
+                {/* No-QR / Room Mode Toggle */}
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '10px',
+                    padding: '10px 12px',
+                    borderRadius: '12px',
+                    background: formData.noQrMode ? 'rgba(139, 92, 246, 0.12)' : 'var(--bg-color)',
+                    border: formData.noQrMode ? '1.5px solid rgba(139, 92, 246, 0.5)' : '1.5px solid var(--card-border)',
+                    marginBottom: '12px',
+                    cursor: 'pointer',
+                    textAlign: isRtl ? 'right' : 'left'
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(formData.noQrMode)}
+                    onChange={(e) => setFormData({ ...formData, noQrMode: e.target.checked })}
+                    style={{ marginTop: '3px', width: '16px', height: '16px', accentColor: '#8b5cf6', flexShrink: 0 }}
+                  />
+                  <div>
+                    <div className="inline-icon-row" style={{ fontSize: '0.82rem', fontWeight: 800, color: formData.noQrMode ? '#8b5cf6' : 'var(--text-main)' }}>
+                      <Building2 size={14} strokeWidth={2.3} />
+                      <span>{t('noQrModeToggle')}</span>
+                    </div>
+                    <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', fontWeight: 500, marginTop: '2px', lineHeight: 1.35 }}>
+                      {t('noQrModeDesc')}
+                    </div>
+                  </div>
+                </label>
+
+                {/* Guest Name & Hotel Room # */}
+                {(isHotel || formData.noQrMode) && (
+                  <div style={{ display: 'grid', gridTemplateColumns: isHotel ? '1fr 1fr' : '1fr', gap: '10px', marginBottom: '12px' }}>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      placeholder={t('guestNamePlaceholder')}
+                      className="vibrant-input"
+                      style={{ marginBottom: 0 }}
+                      value={formData.guestName}
+                      onChange={(e) => setFormData({ ...formData, guestName: e.target.value })}
+                      autoComplete="off"
+                    />
+                    {isHotel && (
+                      <input
+                        type="text"
+                        maxLength={30}
+                        placeholder={t('roomNumberPlaceholder')}
+                        className="vibrant-input"
+                        style={{ marginBottom: 0, fontWeight: 700 }}
+                        value={formData.roomNumber}
+                        onChange={(e) => setFormData({ ...formData, roomNumber: e.target.value })}
+                        autoComplete="off"
+                      />
+                    )}
+                  </div>
+                )}
+
                 <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: '12px', alignItems: 'start', marginBottom: '8px' }} dir="ltr">
                   <Autocomplete
                     options={COUNTRY_CODES}
@@ -479,7 +582,15 @@ export default function LogArrivalModal({
                     dropUp={true}
                     style={{ marginBottom: 0 }}
                   />
-                  <input type="tel" placeholder={t('guestPhone')} className="vibrant-input" style={{ marginBottom: '12px', textAlign: isRtl ? 'right' : 'left' }} value={formData.phone} onChange={e => setFormData({ ...formData, phone: e.target.value })} autoComplete="off" />
+                  <input
+                    type="tel"
+                    placeholder={formData.noQrMode ? `${t('guestPhone')} (${t('optional') || 'Optional'})` : t('guestPhone')}
+                    className="vibrant-input"
+                    style={{ marginBottom: '12px', textAlign: isRtl ? 'right' : 'left' }}
+                    value={formData.phone}
+                    onChange={e => setFormData({ ...formData, phone: e.target.value })}
+                    autoComplete="off"
+                  />
                 </div>
               </>
             )}
@@ -607,7 +718,7 @@ export default function LogArrivalModal({
               <button type="submit" className="btn-green" style={{ flex: 2 }}>
                 {editingTicket && editingTicket.id !== 'new'
                   ? (lockDetails ? t('updateSpotAndHook') : t('saveUpdate'))
-                  : (prefillVipData || formData.customerId) ? t('parkVehicle') : t('generateTicket')}
+                  : (prefillVipData || formData.customerId || formData.noQrMode) ? t('parkVehicle') : t('generateTicket')}
               </button>
               <button type="button" onClick={onClose} className="btn-outline" style={{ flex: 1 }}>{t('cancel')}</button>
             </div>

@@ -37,6 +37,7 @@ function App() {
   const [authScreenMode, setAuthScreenMode] = useState(null);
   const [globalParkingMap, setGlobalParkingMap] = useState([]);
   const [globalVenueName, setGlobalVenueName] = useState('');
+  const [globalVenueCategory, setGlobalVenueCategory] = useState('hotel');
 
   const searchParams = new URLSearchParams(window.location.search);
   const requestedTicketId = searchParams.get('ticket');
@@ -97,7 +98,11 @@ function App() {
       setGlobalVenueName(snapshot.exists() ? snapshot.val() : userVenueId);
     });
 
-    return () => { unsubscribeMap(); unsubscribeVenueName(); };
+    const unsubscribeVenueCategory = onValue(ref(db, `venues/${userVenueId}/category`), (snapshot) => {
+      setGlobalVenueCategory(snapshot.exists() ? snapshot.val() : 'hotel');
+    });
+
+    return () => { unsubscribeMap(); unsubscribeVenueName(); unsubscribeVenueCategory(); };
   }, [userVenueId, userRole]);
 
   useEffect(() => {
@@ -261,9 +266,9 @@ function App() {
     } else if (userRole === "wash_team") {
       activeScreen = <WashBayView venueId={userVenueId} venueName={globalVenueName} userProfile={userProfile} />;
     } else if (userRole === "hostess") {
-      activeScreen = <HostessView parkingMap={globalParkingMap} venueId={userVenueId} venueName={globalVenueName} userProfile={userProfile} />;
+      activeScreen = <HostessView parkingMap={globalParkingMap} venueId={userVenueId} venueName={globalVenueName} venueCategory={globalVenueCategory} userProfile={userProfile} />;
     } else {
-      activeScreen = <ValetDashboardView parkingMap={globalParkingMap} venueId={userVenueId} venueName={globalVenueName} userProfile={userProfile} />;
+      activeScreen = <ValetDashboardView parkingMap={globalParkingMap} venueId={userVenueId} venueName={globalVenueName} venueCategory={globalVenueCategory} userProfile={userProfile} />;
     }
   }
 

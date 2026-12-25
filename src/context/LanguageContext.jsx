@@ -6,6 +6,7 @@ import { STAFF_TRANSLATIONS } from '../i18n/staffTranslations';
 import { HOSPITALITY_OVERRIDES } from '../i18n/hospitalityOverrides';
 import { PHASE2_TRANSLATIONS } from '../i18n/phase2Translations';
 import { TIER2_TRANSLATIONS } from '../i18n/tier2Translations';
+import { ROOM_MODE_TRANSLATIONS } from '../i18n/roomModeTranslations';
 
 const LanguageContext = createContext(null);
 
@@ -43,6 +44,7 @@ export function LanguageProvider({ children }) {
 
   const t = (key, vars = {}) => {
     let text =
+      (ROOM_MODE_TRANSLATIONS[lang] && ROOM_MODE_TRANSLATIONS[lang][key]) ||
       (TIER2_TRANSLATIONS[lang] && TIER2_TRANSLATIONS[lang][key]) ||
       (PHASE2_TRANSLATIONS[lang] && PHASE2_TRANSLATIONS[lang][key]) ||
       (HOSPITALITY_OVERRIDES[lang] && HOSPITALITY_OVERRIDES[lang][key]) ||
@@ -50,6 +52,7 @@ export function LanguageProvider({ children }) {
       (EXTRA_TRANSLATIONS[lang] && EXTRA_TRANSLATIONS[lang][key]) ||
       (NEW_FEATURE_TRANSLATIONS[lang] && NEW_FEATURE_TRANSLATIONS[lang][key]) ||
       (STAFF_TRANSLATIONS[lang] && STAFF_TRANSLATIONS[lang][key]) ||
+      (ROOM_MODE_TRANSLATIONS.en && ROOM_MODE_TRANSLATIONS.en[key]) ||
       (TIER2_TRANSLATIONS.en && TIER2_TRANSLATIONS.en[key]) ||
       (PHASE2_TRANSLATIONS.en && PHASE2_TRANSLATIONS.en[key]) ||
       (HOSPITALITY_OVERRIDES.en && HOSPITALITY_OVERRIDES.en[key]) ||
