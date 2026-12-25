@@ -29,3 +29,7 @@ android/app/google-services.json
 
 ios/App/App/GoogleService-Info.plist
 ios/App/CapApp-SPM/symlinks/
+
+android/keystore.properties
+*.jks
+*.keystore
