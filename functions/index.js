@@ -70,9 +70,14 @@ async function sendToTargets(targets, { title, body, link, tag, ticketId, target
     }
   });
 
+  console.log(
+    `FCM multicast [${tag || "alert"}] role=${targetRole || "any"}: ${response.successCount}/${list.length} succeeded, ${response.failureCount} failed`
+  );
+
   const cleanupPromises = [];
   response.responses.forEach((res, idx) => {
     if (!res.success) {
+      console.error("FCM send error:", res.error?.code, res.error?.message, "path:", list[idx].dbPath);
       const code = res.error?.code || "";
       if (
         code === "messaging/registration-token-not-registered" ||
@@ -114,11 +119,17 @@ async function getCustomerTargets(ticketId, ticket, usersObj) {
   return targets;
 }
 
-function getStaffTargets(venueId, roles, usersObj) {
+function getStaffTargets(venueId, roles, usersObj, venuePortfolioId = "") {
   const targets = [];
   Object.entries(usersObj).forEach(([uid, u]) => {
-    if (!u || u.venueId !== venueId) return;
-    if (roles.includes(u.role)) {
+    if (!u) return;
+    const matchesVenue = u.venueId === venueId && roles.includes(u.role);
+    const matchesGroupAdmin =
+      roles.includes("master_admin") &&
+      u.role === "group_admin" &&
+      venuePortfolioId &&
+      u.portfolioId === venuePortfolioId;
+    if (matchesVenue || matchesGroupAdmin) {
       targets.push(...extractTokensFromMap(u.fcmTokens, `users/${uid}/fcmTokens`));
     }
   });
@@ -326,7 +337,9 @@ exports.onTicketPushNotify = onValueWritten(
     }
 
     if (valetMessages.length > 0 && after.venueId) {
-      const valetTargets = getStaffTargets(after.venueId, ["valet_runner", "master_admin"], allUsers);
+      const portfolioSnap = await db.ref(`venues/${after.venueId}/portfolioId`).once("value");
+      const venuePortfolioId = portfolioSnap.exists() ? String(portfolioSnap.val()) : "";
+      const valetTargets = getStaffTargets(after.venueId, ["valet_runner", "master_admin"], allUsers, venuePortfolioId);
       valetMessages.forEach((msg) => {
         tasks.push(sendToTargets(valetTargets, { ...msg, link: staffLink, ticketId, targetRole: "staff" }));
       });

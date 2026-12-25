@@ -267,6 +267,8 @@ export default function CustomLotBlueprint({
     const svgRef = useRef(null);
     const dragRef = useRef(null);
     const didDragRef = useRef(false);
+    const rafRef = useRef(null);
+    const lastTouchAtRef = useRef(0);
 
     useEffect(() => {
         setDraftZones(JSON.parse(JSON.stringify(normalizedZones)));
@@ -274,6 +276,8 @@ export default function CustomLotBlueprint({
 
     const zones = mode === 'editor' ? draftZones : normalizedZones;
     const safeIdx = Math.min(activeZoneIdx, Math.max(0, zones.length - 1));
+    const safeIdxRef = useRef(safeIdx);
+    safeIdxRef.current = safeIdx;
     const currentZone = zones[safeIdx];
     const selectedEl = useMemo(
         () => (currentZone?.elements || []).find((el) => el.id === selectedId) || null,
@@ -315,28 +319,18 @@ export default function CustomLotBlueprint({
         return () => window.removeEventListener('keydown', onKeyDown);
     }, [mode, selectedId, safeIdx]);
 
-    useEffect(() => {
-        const svg = svgRef.current;
-        if (!svg || mode !== 'editor') return undefined;
-        const blockScrollWhileDragging = (ev) => {
-            if (dragRef.current) {
-                ev.preventDefault();
-            }
-        };
-        svg.addEventListener('touchmove', blockScrollWhileDragging, { passive: false });
-        return () => svg.removeEventListener('touchmove', blockScrollWhileDragging);
-    }, [mode]);
-
-    const getSvgCoords = (e) => {
+    const getSvgCoordsFromClient = (clientX, clientY) => {
         const rect = svgRef.current?.getBoundingClientRect();
         if (!rect || !rect.width || !rect.height) return { x: 540, y: 320 };
-        const rawX = ((e.clientX - rect.left) / rect.width) * CANVAS_W;
-        const rawY = ((e.clientY - rect.top) / rect.height) * CANVAS_H;
+        const rawX = ((clientX - rect.left) / rect.width) * CANVAS_W;
+        const rawY = ((clientY - rect.top) / rect.height) * CANVAS_H;
         return {
             x: Math.max(40, Math.min(CANVAS_W - 40, Math.round(rawX / SNAP) * SNAP)),
             y: Math.max(40, Math.min(CANVAS_H - 40, Math.round(rawY / SNAP) * SNAP))
         };
     };
+
+    const getSvgCoords = (e) => getSvgCoordsFromClient(e.clientX, e.clientY);
 
     const handleCanvasClick = (e) => {
         if (mode !== 'editor') return;
@@ -380,60 +374,119 @@ export default function CustomLotBlueprint({
         setSelectedId(newId);
     };
 
-    const handleElementPointerDown = (e, el) => {
-        e.stopPropagation();
-        if (mode !== 'editor') {
-            if (PARKABLE_TYPES.has(el.type)) {
+    const moveDragTo = (clientX, clientY) => {
+        const d = dragRef.current;
+        if (!d) return;
+        if (!d.dragging) {
+            const moved = Math.hypot(clientX - d.startClientX, clientY - d.startClientY);
+            if (moved < 4) return;
+            d.dragging = true;
+            didDragRef.current = true;
+        }
+        const pt = getSvgCoordsFromClient(clientX, clientY);
+        const nx = Math.max(36, Math.min(CANVAS_W - 36, Math.round((pt.x - d.offsetX) / SNAP) * SNAP));
+        const ny = Math.max(36, Math.min(CANVAS_H - 36, Math.round((pt.y - d.offsetY) / SNAP) * SNAP));
+        if (nx === d.lastX && ny === d.lastY) return;
+        d.lastX = nx;
+        d.lastY = ny;
+        const dragId = d.id;
+        const targetZoneIdx = safeIdxRef.current;
+
+        if (rafRef.current) cancelAnimationFrame(rafRef.current);
+        rafRef.current = requestAnimationFrame(() => {
+            rafRef.current = null;
+            setSavedToast(false);
+            setDraftZones((prev) =>
+                prev.map((z, idx) => {
+                    if (idx !== targetZoneIdx) return z;
+                    const nextEls = (z.elements || []).map((el) =>
+                        el.id === dragId ? { ...el, x: nx, y: ny } : el
+                    );
+                    return { ...z, elements: nextEls, spots: syncSpotsFromElements(nextEls) };
+                })
+            );
+        });
+    };
+
+    const endDrag = () => {
+        dragRef.current = null;
+    };
+
+    useEffect(() => {
+        if (mode !== 'editor') return undefined;
+
+        const onTouchMove = (ev) => {
+            if (!dragRef.current || ev.touches.length !== 1) return;
+            ev.preventDefault();
+            const touch = ev.touches[0];
+            moveDragTo(touch.clientX, touch.clientY);
+        };
+        const onTouchEnd = () => {
+            if (dragRef.current) endDrag();
+        };
+        const onMouseMove = (ev) => {
+            if (!dragRef.current) return;
+            moveDragTo(ev.clientX, ev.clientY);
+        };
+        const onMouseUp = () => {
+            if (dragRef.current) endDrag();
+        };
+
+        window.addEventListener('touchmove', onTouchMove, { passive: false });
+        window.addEventListener('touchend', onTouchEnd);
+        window.addEventListener('touchcancel', onTouchEnd);
+        window.addEventListener('mousemove', onMouseMove);
+        window.addEventListener('mouseup', onMouseUp);
+
+        return () => {
+            if (rafRef.current) cancelAnimationFrame(rafRef.current);
+            window.removeEventListener('touchmove', onTouchMove);
+            window.removeEventListener('touchend', onTouchEnd);
+            window.removeEventListener('touchcancel', onTouchEnd);
+            window.removeEventListener('mousemove', onMouseMove);
+            window.removeEventListener('mouseup', onMouseUp);
+        };
+    }, [mode]);
+
+    const startElementDrag = (el, clientX, clientY) => {
+        setSelectedId(el.id);
+        const pt = getSvgCoordsFromClient(clientX, clientY);
+        didDragRef.current = false;
+        dragRef.current = {
+            id: el.id,
+            startClientX: clientX,
+            startClientY: clientY,
+            offsetX: pt.x - el.x,
+            offsetY: pt.y - el.y,
+            lastX: el.x,
+            lastY: el.y,
+            dragging: false
+        };
+    };
+
+    const getElementDragProps = (el) => ({
+        onTouchStart: (e) => {
+            if (mode !== 'editor' || e.touches.length !== 1) return;
+            e.stopPropagation();
+            lastTouchAtRef.current = Date.now();
+            const touch = e.touches[0];
+            startElementDrag(el, touch.clientX, touch.clientY);
+        },
+        onMouseDown: (e) => {
+            if (mode !== 'editor' || e.button !== 0) return;
+            if (Date.now() - lastTouchAtRef.current < 500) return;
+            e.stopPropagation();
+            startElementDrag(el, e.clientX, e.clientY);
+        },
+        onClick: (e) => {
+            e.stopPropagation();
+            if (mode !== 'editor' && PARKABLE_TYPES.has(el.type)) {
                 const tk = spotTicketMap[el.label];
                 if (tk) onSelectOccupiedSpot?.(tk);
                 else onSelectEmptySpot?.(el.label);
             }
-            return;
         }
-
-        setSelectedId(el.id);
-        const pt = getSvgCoords(e);
-        didDragRef.current = false;
-        dragRef.current = {
-            id: el.id,
-            pointerId: e.pointerId,
-            startClientX: e.clientX,
-            startClientY: e.clientY,
-            offsetX: pt.x - el.x,
-            offsetY: pt.y - el.y,
-            dragging: false
-        };
-        try {
-            svgRef.current?.setPointerCapture?.(e.pointerId);
-        } catch { /* ignore unsupported capture */ }
-    };
-
-    const handleSvgPointerMove = (e) => {
-        if (!dragRef.current || mode !== 'editor') return;
-        const d = dragRef.current;
-        if (!d.dragging) {
-            const moved = Math.hypot(e.clientX - d.startClientX, e.clientY - d.startClientY);
-            if (moved < 5) return;
-            d.dragging = true;
-            didDragRef.current = true;
-        }
-        const pt = getSvgCoords(e);
-        const nx = Math.max(36, Math.min(CANVAS_W - 36, Math.round((pt.x - d.offsetX) / SNAP) * SNAP));
-        const ny = Math.max(36, Math.min(CANVAS_H - 36, Math.round((pt.y - d.offsetY) / SNAP) * SNAP));
-        const dragId = d.id;
-        updateCurrentElements((els) =>
-            els.map((el) => (el.id === dragId ? { ...el, x: nx, y: ny } : el))
-        );
-    };
-
-    const handleSvgPointerUp = () => {
-        if (dragRef.current?.pointerId != null) {
-            try {
-                svgRef.current?.releasePointerCapture?.(dragRef.current.pointerId);
-            } catch { /* ignore */ }
-        }
-        dragRef.current = null;
-    };
+    });
 
     const handleRotateSelected = () => {
         if (selectedId) {
@@ -812,12 +865,8 @@ export default function CustomLotBlueprint({
                 <div style={{ width: `${Math.round(zoom * 100)}%`, minWidth: '760px', margin: '0 auto' }}>
                     <svg
                         ref={svgRef}
-                        onPointerCancel={handleSvgPointerUp}
                         viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
                         onClick={handleCanvasClick}
-                        onPointerMove={handleSvgPointerMove}
-                        onPointerUp={handleSvgPointerUp}
-                        onPointerLeave={handleSvgPointerUp}
                         style={{
                             width: '100%',
                             height: 'auto',
@@ -900,8 +949,7 @@ export default function CustomLotBlueprint({
                                     <g
                                         key={el.id}
                                         transform={`translate(${el.x}, ${el.y}) rotate(${el.rot || 0})`}
-                                        onPointerDown={(e) => handleElementPointerDown(e, el)}
-                                        onClick={(e) => e.stopPropagation()}
+                                        {...getElementDragProps(el)}
                                         style={{ cursor: mode === 'editor' ? 'grab' : 'pointer' }}
                                     >
                                         <rect x={-hw} y={-hh} width={size.w} height={size.h} rx="4" fill={fill} />
@@ -972,8 +1020,7 @@ export default function CustomLotBlueprint({
                                     <g
                                         key={el.id}
                                         transform={`translate(${el.x}, ${el.y}) rotate(${el.rot || 0})`}
-                                        onPointerDown={(e) => handleElementPointerDown(e, el)}
-                                        onClick={(e) => e.stopPropagation()}
+                                        {...getElementDragProps(el)}
                                         style={{ cursor: mode === 'editor' ? 'grab' : 'default' }}
                                     >
                                         <rect x={-hw} y={-hh} width={size.w} height={size.h} rx="6" fill="rgba(148,163,184,0.06)" />
@@ -997,8 +1044,7 @@ export default function CustomLotBlueprint({
                                     <g
                                         key={el.id}
                                         transform={`translate(${el.x}, ${el.y}) rotate(${el.rot || 0})`}
-                                        onPointerDown={(e) => handleElementPointerDown(e, el)}
-                                        onClick={(e) => e.stopPropagation()}
+                                        {...getElementDragProps(el)}
                                         style={{ cursor: mode === 'editor' ? 'grab' : 'default' }}
                                     >
                                         <rect x={-hw} y={-hh} width={size.w} height={size.h} rx="6" fill="transparent" />
@@ -1020,8 +1066,7 @@ export default function CustomLotBlueprint({
                                     <g
                                         key={el.id}
                                         transform={`translate(${el.x}, ${el.y}) rotate(${el.rot || 0})`}
-                                        onPointerDown={(e) => handleElementPointerDown(e, el)}
-                                        onClick={(e) => e.stopPropagation()}
+                                        {...getElementDragProps(el)}
                                         style={{ cursor: mode === 'editor' ? 'grab' : 'default' }}
                                     >
                                         <rect x={-hw} y={-10} width={size.w} height={20} fill="transparent" />
@@ -1058,8 +1103,7 @@ export default function CustomLotBlueprint({
                                 <g
                                     key={el.id}
                                     transform={`translate(${el.x}, ${el.y}) rotate(${el.rot || 0})`}
-                                    onPointerDown={(e) => handleElementPointerDown(e, el)}
-                                    onClick={(e) => e.stopPropagation()}
+                                    {...getElementDragProps(el)}
                                     style={{ cursor: mode === 'editor' ? 'grab' : 'default' }}
                                 >
                                     <rect
