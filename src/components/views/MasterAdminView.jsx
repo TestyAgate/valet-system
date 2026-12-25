@@ -859,32 +859,35 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
           background: var(--bg-color);
         }
         .ma-sidebar {
-          width: 268px;
-          flex-shrink: 0;
-          background: var(--card-bg);
-          border-inline-end: 1px solid var(--card-border);
-          position: fixed;
-          top: 0;
-          bottom: 0;
-          inset-inline-start: 0;
-          z-index: 40;
-          overflow-y: auto;
-          overflow-x: hidden;
-          transition: width 0.2s ease, transform 0.22s ease;
-        }
+       width: 268px;
+       flex-shrink: 0;
+       background: var(--card-bg);
+       border-inline-end: 1px solid var(--card-border);
+       position: fixed;
+       top: 0;
+       bottom: 0;
+       inset-inline-start: 0;
+       padding-top: env(safe-area-inset-top, 0px);
+       padding-bottom: env(safe-area-inset-bottom, 0px);
+       box-sizing: border-box;
+       z-index: 40;
+       overflow-y: auto;
+       overflow-x: hidden;
+       transition: width 0.2s ease, transform 0.22s ease;
+     }
         .ma-sidebar.collapsed {
           width: 74px;
         }
         .ma-main {
-          flex: 1;
-          min-width: 0;
-          margin-inline-start: 268px;
-          padding: 26px 28px 48px 28px;
-          max-width: calc(100% - 268px);
-          width: 100%;
-          box-sizing: border-box;
-          transition: margin-inline-start 0.2s ease, max-width 0.2s ease;
-        }
+       flex: 1;
+       min-width: 0;
+       margin-inline-start: 268px;
+       padding: calc(26px + env(safe-area-inset-top, 0px)) 28px calc(48px + env(safe-area-inset-bottom, 0px)) 28px;
+       max-width: calc(100% - 268px);
+       width: 100%;
+       box-sizing: border-box;
+       transition: margin-inline-start 0.2s ease, max-width 0.2s ease;
+     }
         .ma-main.collapsed {
           margin-inline-start: 74px;
           max-width: calc(100% - 74px);
@@ -1051,10 +1054,10 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
             z-index: 35;
           }
           .ma-main {
-            margin-inline-start: 0;
-            max-width: 100%;
-            padding: 18px 16px 40px 16px;
-          }
+         margin-inline-start: 0;
+         max-width: 100%;
+         padding: calc(18px + env(safe-area-inset-top, 0px)) 16px calc(40px + env(safe-area-inset-bottom, 0px)) 16px;
+       }
         }
       `}</style>
 

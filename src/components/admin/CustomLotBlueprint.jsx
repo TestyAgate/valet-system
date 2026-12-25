@@ -315,6 +315,18 @@ export default function CustomLotBlueprint({
         return () => window.removeEventListener('keydown', onKeyDown);
     }, [mode, selectedId, safeIdx]);
 
+    useEffect(() => {
+        const svg = svgRef.current;
+        if (!svg || mode !== 'editor') return undefined;
+        const blockScrollWhileDragging = (ev) => {
+            if (dragRef.current) {
+                ev.preventDefault();
+            }
+        };
+        svg.addEventListener('touchmove', blockScrollWhileDragging, { passive: false });
+        return () => svg.removeEventListener('touchmove', blockScrollWhileDragging);
+    }, [mode]);
+
     const getSvgCoords = (e) => {
         const rect = svgRef.current?.getBoundingClientRect();
         if (!rect || !rect.width || !rect.height) return { x: 540, y: 320 };
@@ -384,13 +396,16 @@ export default function CustomLotBlueprint({
         didDragRef.current = false;
         dragRef.current = {
             id: el.id,
+            pointerId: e.pointerId,
             startClientX: e.clientX,
             startClientY: e.clientY,
             offsetX: pt.x - el.x,
             offsetY: pt.y - el.y,
             dragging: false
         };
-        e.currentTarget.setPointerCapture?.(e.pointerId);
+        try {
+            svgRef.current?.setPointerCapture?.(e.pointerId);
+        } catch { /* ignore unsupported capture */ }
     };
 
     const handleSvgPointerMove = (e) => {
@@ -412,6 +427,11 @@ export default function CustomLotBlueprint({
     };
 
     const handleSvgPointerUp = () => {
+        if (dragRef.current?.pointerId != null) {
+            try {
+                svgRef.current?.releasePointerCapture?.(dragRef.current.pointerId);
+            } catch { /* ignore */ }
+        }
         dragRef.current = null;
     };
 
@@ -792,6 +812,7 @@ export default function CustomLotBlueprint({
                 <div style={{ width: `${Math.round(zoom * 100)}%`, minWidth: '760px', margin: '0 auto' }}>
                     <svg
                         ref={svgRef}
+                        onPointerCancel={handleSvgPointerUp}
                         viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
                         onClick={handleCanvasClick}
                         onPointerMove={handleSvgPointerMove}
@@ -805,6 +826,8 @@ export default function CustomLotBlueprint({
                             background: '#0e1726',
                             cursor: mode === 'editor' && activeTool !== 'select' ? 'crosshair' : 'default',
                             userSelect: 'none',
+                            WebkitUserSelect: 'none',
+                            WebkitTouchCallout: 'none',
                             touchAction: mode === 'editor' ? 'none' : 'auto'
                         }}
                     >

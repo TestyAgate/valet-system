@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { ArrowLeft, ArrowRight, Car } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Car, KeyRound } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { db, auth } from '../../firebase';
 import { ref, set, get } from 'firebase/database';
@@ -32,10 +32,15 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const autofillPromptedRef = useRef(false);
+  const autofilledCredsRef = useRef(null);
 
   const triggerNativeAutofill = async () => {
     const creds = await readSavedCredentials();
     if (creds) {
+      autofilledCredsRef.current = {
+        username: (creds.username || '').trim(),
+        password: creds.password || ''
+      };
       setEmail(creds.username);
       setPassword(creds.password);
       document.activeElement?.blur?.();
@@ -99,7 +104,13 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
           garage: initialGarage,
           createdAt: Date.now()
         });
-        await promptSaveCredentials(email, password);
+        const usedAutofill =
+          autofilledCredsRef.current &&
+          autofilledCredsRef.current.username === email.trim() &&
+          autofilledCredsRef.current.password === password;
+        if (!usedAutofill) {
+          await promptSaveCredentials(email.trim(), password);
+        }
       } else {
         const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
         const snap = await get(ref(db, `users/${cred.user.uid}`));
@@ -117,7 +128,13 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
           setSubmitting(false);
           return;
         }
-        await promptSaveCredentials(email, password);
+        const usedAutofill =
+          autofilledCredsRef.current &&
+          autofilledCredsRef.current.username === email.trim() &&
+          autofilledCredsRef.current.password === password;
+        if (!usedAutofill) {
+          await promptSaveCredentials(email.trim(), password);
+        }
       }
     } catch (err) {
       if (err?.code === 'auth/email-already-in-use') {
@@ -181,8 +198,8 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
           {mode === 'customer_register'
             ? t('registerSubtitle')
             : mode === 'staff_login'
-            ? t('staffSubtitle')
-            : t('loginSubtitle')}
+              ? t('staffSubtitle')
+              : t('loginSubtitle')}
         </p>
 
         {error && <p style={{ color: 'var(--danger-red)', fontSize: '0.9rem', marginBottom: '20px', background: '#fef2f2', padding: '12px', borderRadius: '10px', fontWeight: 600, border: '1px solid #fecaca' }}>{error}</p>}
@@ -240,16 +257,42 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
             <button
               type="button"
               onClick={triggerNativeAutofill}
-              className="vibrant-input"
               style={{
+                width: '100%',
                 marginBottom: '14px',
-                textAlign: 'center',
-                fontWeight: 700,
+                padding: '12px 16px',
+                borderRadius: '14px',
+                border: '1.5px solid rgba(16, 185, 129, 0.45)',
+                background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.14) 0%, rgba(14, 165, 233, 0.08) 100%)',
+                color: 'var(--text-main)',
+                fontFamily: 'var(--font-ui)',
+                fontWeight: 800,
+                fontSize: '0.9rem',
                 cursor: 'pointer',
-                color: 'var(--accent-green)'
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '10px',
+                boxShadow: '0 4px 14px rgba(16, 185, 129, 0.12)',
+                transition: 'transform 0.15s ease, border-color 0.15s ease'
               }}
             >
-              Fill from Saved Passwords
+              <span
+                style={{
+                  width: '28px',
+                  height: '28px',
+                  borderRadius: '9px',
+                  background: 'rgba(16, 185, 129, 0.2)',
+                  color: 'var(--accent-green)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0
+                }}
+              >
+                <KeyRound size={15} strokeWidth={2.5} />
+              </span>
+              <span>Fill from Saved Passwords</span>
             </button>
           )}
 

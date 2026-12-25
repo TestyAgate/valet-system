@@ -14,6 +14,25 @@ let messagingInstance = null;
 let foregroundUnsub = null;
 let nativeListenersBound = false;
 let lastLocalToastAt = 0;
+let androidChannelReady = false;
+
+async function ensureAndroidNotificationChannel() {
+  if (androidChannelReady || Capacitor.getPlatform() !== "android") return;
+  try {
+    await FirebaseMessaging.createChannel({
+      id: "tapbring_alerts",
+      name: "Tapbring Valet Alerts",
+      description: "Live vehicle status, retrieval requests, and concierge alerts",
+      importance: 5,
+      visibility: 1,
+      sound: "default",
+      vibration: true
+    });
+    androidChannelReady = true;
+  } catch (err) {
+    console.warn("Android channel setup skipped:", err?.message || err);
+  }
+}
 
 if (typeof window !== "undefined") {
   window.addEventListener("sky-valet-notify", () => {
@@ -78,7 +97,7 @@ async function fetchDeviceToken() {
     if (token) {
       try {
         localStorage.setItem(TOKEN_STORAGE_KEY, token);
-      } catch {}
+      } catch { }
     }
     return token || null;
   }
@@ -99,7 +118,7 @@ async function fetchDeviceToken() {
   if (token) {
     try {
       localStorage.setItem(TOKEN_STORAGE_KEY, token);
-    } catch {}
+    } catch { }
   }
   return token || null;
 }
@@ -117,10 +136,10 @@ async function saveTokenToDb(token, { uid, ticketId }) {
     try {
       const prevUid = localStorage.getItem(LAST_UID_STORAGE_KEY);
       if (prevUid && prevUid !== uid) {
-        await remove(ref(db, `users/${prevUid}/fcmTokens/${key}`)).catch(() => {});
+        await remove(ref(db, `users/${prevUid}/fcmTokens/${key}`)).catch(() => { });
       }
       localStorage.setItem(LAST_UID_STORAGE_KEY, uid);
-    } catch {}
+    } catch { }
     await set(ref(db, `users/${uid}/fcmTokens/${key}`), payload);
   }
   if (ticketId && !uid) {
@@ -150,6 +169,8 @@ export async function enablePushNotifications({ uid, ticketId } = {}) {
     try {
       const { receive } = await FirebaseMessaging.requestPermissions();
       if (receive !== "granted") return { status: receive };
+
+      await ensureAndroidNotificationChannel();
 
       try {
         const token = await fetchDeviceToken();
@@ -193,6 +214,7 @@ export async function syncExistingPushToken({ uid, ticketId }) {
   if (perm !== "granted") return;
 
   try {
+    await ensureAndroidNotificationChannel();
     const token = await fetchDeviceToken();
     if (token) {
       await saveTokenToDb(token, { uid, ticketId });
@@ -215,7 +237,7 @@ export async function removeUserPushToken(uid) {
     if (localStorage.getItem(LAST_UID_STORAGE_KEY) === uid) {
       localStorage.removeItem(LAST_UID_STORAGE_KEY);
     }
-  } catch {}
+  } catch { }
 }
 
 export async function signOutAndUnbindPush() {
@@ -224,13 +246,15 @@ export async function signOutAndUnbindPush() {
     if (uid) {
       await removeUserPushToken(uid);
     }
-  } catch {}
+  } catch { }
   await firebaseSignOut(auth);
 }
 
 export async function initNativePushListeners() {
   if (!isNative() || nativeListenersBound) return;
   nativeListenersBound = true;
+
+  await ensureAndroidNotificationChannel();
 
   await FirebaseMessaging.addListener("notificationReceived", (event) => {
     const n = event?.notification;
