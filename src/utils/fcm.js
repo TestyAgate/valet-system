@@ -1,4 +1,5 @@
 import { Capacitor } from "@capacitor/core";
+import { App as CapApp } from "@capacitor/app";
 import { FirebaseMessaging } from "@capacitor-firebase/messaging";
 import { getMessaging, getToken, onMessage, isSupported } from "firebase/messaging";
 import { signOut as firebaseSignOut } from "firebase/auth";
@@ -15,6 +16,7 @@ let foregroundUnsub = null;
 let nativeListenersBound = false;
 let lastLocalToastAt = 0;
 let androidChannelReady = false;
+let lastSyncContext = null;
 
 async function ensureAndroidNotificationChannel() {
   if (androidChannelReady || Capacitor.getPlatform() !== "android") return;
@@ -23,14 +25,14 @@ async function ensureAndroidNotificationChannel() {
       id: "tapbring_alerts",
       name: "Tapbring Valet Alerts",
       description: "Live vehicle status, retrieval requests, and concierge alerts",
-      importance: 5,
+      importance: 4,
       visibility: 1,
       sound: "default",
       vibration: true
     });
     androidChannelReady = true;
   } catch (err) {
-    console.warn("Android channel setup skipped:", err?.message || err);
+    console.error("Android channel setup failed:", err?.message || err);
   }
 }
 
@@ -53,29 +55,22 @@ function shouldAcceptPushForCurrentRole(data = {}) {
   const activeRole = typeof window !== "undefined" ? window.__tapbringActiveRole : null;
   const targetRole = data?.targetRole || null;
 
-  // Developer HQ only receives inbound partner lead alerts (no customer/valet chatter)
   if (activeRole === "developer") {
     return targetRole === "developer";
   }
-
   if (targetRole === "developer") {
     return false;
   }
-
   if (!targetRole) return true;
-
   if (targetRole === "customer") {
     return !activeRole || activeRole === "customer";
   }
-
   if (!activeRole || activeRole === "customer") {
     return false;
   }
-
-  if (targetRole === "staff" || activeRole === "master_admin") {
+  if (targetRole === "staff" || activeRole === "master_admin" || activeRole === "group_admin") {
     return true;
   }
-
   return activeRole === targetRole;
 }
 
@@ -165,6 +160,10 @@ export async function getPushPermissionState() {
 }
 
 export async function enablePushNotifications({ uid, ticketId } = {}) {
+  if (uid || ticketId) {
+    lastSyncContext = { uid, ticketId };
+  }
+
   if (isNative()) {
     try {
       const { receive } = await FirebaseMessaging.requestPermissions();
@@ -180,11 +179,11 @@ export async function enablePushNotifications({ uid, ticketId } = {}) {
         await startForegroundPushListener();
         return { status: "granted", token: token || null };
       } catch (tokenErr) {
-        console.warn("Native FCM token sync deferred:", tokenErr?.message || tokenErr);
+        console.error("Native FCM token sync failed:", tokenErr?.message || tokenErr);
         return { status: "granted", token: null };
       }
     } catch (err) {
-      console.warn("Native FCM enable failed:", err?.message || err);
+      console.error("Native FCM enable failed:", err?.message || err);
       return { status: "failed" };
     }
   }
@@ -210,7 +209,22 @@ export async function enablePushNotifications({ uid, ticketId } = {}) {
 }
 
 export async function syncExistingPushToken({ uid, ticketId }) {
-  const perm = await getPushPermissionState();
+  if (uid || ticketId) {
+    lastSyncContext = { uid, ticketId };
+  }
+
+  let perm = await getPushPermissionState();
+
+  // On Android, automatically request POST_NOTIFICATIONS when a signed-in user hasn't decided yet
+  if (isNative() && Capacitor.getPlatform() === "android" && perm === "default" && uid) {
+    try {
+      const { receive } = await FirebaseMessaging.requestPermissions();
+      perm = receive === "granted" ? "granted" : receive;
+    } catch (err) {
+      console.error("Android permission request failed:", err?.message || err);
+    }
+  }
+
   if (perm !== "granted") return;
 
   try {
@@ -221,7 +235,7 @@ export async function syncExistingPushToken({ uid, ticketId }) {
       await startForegroundPushListener();
     }
   } catch (err) {
-    console.warn("FCM silent sync skipped:", err?.message || err);
+    console.error("FCM silent sync failed:", err?.message || err);
   }
 }
 
@@ -241,6 +255,7 @@ export async function removeUserPushToken(uid) {
 }
 
 export async function signOutAndUnbindPush() {
+  lastSyncContext = null;
   try {
     const uid = auth.currentUser?.uid || localStorage.getItem(LAST_UID_STORAGE_KEY);
     if (uid) {
@@ -255,6 +270,28 @@ export async function initNativePushListeners() {
   nativeListenersBound = true;
 
   await ensureAndroidNotificationChannel();
+
+  await FirebaseMessaging.addListener("tokenReceived", async (event) => {
+    const token = event?.token;
+    if (!token) return;
+    try {
+      localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } catch { }
+    const ctx = lastSyncContext || (auth.currentUser?.uid ? { uid: auth.currentUser.uid } : null);
+    if (ctx) {
+      await saveTokenToDb(token, ctx).catch((err) => {
+        console.error("Failed saving refreshed FCM token:", err?.message || err);
+      });
+    }
+  });
+
+  await CapApp.addListener("appStateChange", ({ isActive }) => {
+    if (!isActive) return;
+    const ctx = lastSyncContext || (auth.currentUser?.uid ? { uid: auth.currentUser.uid } : null);
+    if (ctx) {
+      syncExistingPushToken(ctx);
+    }
+  });
 
   await FirebaseMessaging.addListener("notificationReceived", (event) => {
     const n = event?.notification;
