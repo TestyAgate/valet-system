@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+
+    <group
+        android:translateX="100"
+        android:translateY="80">
+
+        <!-- Layer 1: Upper 'b' ascender stem -->
+        <path
+            android:pathData="M 21.5,15.5 L 21.5,58.5"
+            android:strokeWidth="15"
+            android:strokeLineCap="round">
+            <aapt:attr name="android:strokeColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="21.5"
+                    android:startY="8"
+                    android:endX="21.5"
+                    android:endY="62">
+                    <item android:offset="0.0" android:color="#FF34D399" />
+                    <item android:offset="0.58" android:color="#FF10B981" />
+                    <item android:offset="1.0" android:color="#FF047857" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Layer 2: Full emerald ring loop -->
+        <path
+            android:pathData="M 44,41.5 A 22.5,22.5 0 1,0 44,86.5 A 22.5,22.5 0 1,0 44,41.5"
+            android:strokeWidth="15">
+            <aapt:attr name="android:strokeColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="36"
+                    android:startY="36"
+                    android:endX="62"
+                    android:endY="92">
+                    <item android:offset="0.0" android:color="#FF34D399" />
+                    <item android:offset="0.48" android:color="#FF10B981" />
+                    <item android:offset="1.0" android:color="#FF047857" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Fold shadow where bottom ring tucks behind front 'p' stem -->
+        <path
+            android:pathData="M 35,84.5 A 22.5,22.5 0 0,1 21.5,64"
+            android:strokeColor="#FF022C22"
+            android:strokeAlpha="0.42"
+            android:strokeWidth="15"
+            android:strokeLineCap="butt" />
+
+        <!-- Layer 3: Front 'p' descender stem sweeping up and over -->
+        <path
+            android:pathData="M 21.5,112.5 L 21.5,64 A 22.5,22.5 0 0,1 44,41.5"
+            android:strokeWidth="15"
+            android:strokeLineCap="round">
+            <aapt:attr name="android:strokeColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="44"
+                    android:startY="41"
+                    android:endX="21.5"
+                    android:endY="120">
+                    <item android:offset="0.0" android:color="#FF34D399" />
+                    <item android:offset="0.42" android:color="#FF10B981" />
+                    <item android:offset="1.0" android:color="#FF047857" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Glossy crest highlight -->
+        <path
+            android:pathData="M 18,106 L 18,64 A 26,26 0 0,1 42,38.2"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeAlpha="0.18"
+            android:strokeWidth="2.2"
+            android:strokeLineCap="round" />
+    </group>
+</vector>

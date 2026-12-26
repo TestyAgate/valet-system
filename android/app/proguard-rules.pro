@@ -26,3 +26,9 @@
 -keep class com.google.firebase.** { *; }
 -keep class com.google.android.play.core.** { *; }
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+
+-keep class com.google.android.gms.** { *; }
+-keep class com.google.firebase.messaging.** { *; }
+-keep class com.google.firebase.installations.** { *; }
+-keep class com.google.firebase.iid.** { *; }
+-dontwarn com.google.android.gms.**
