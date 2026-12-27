@@ -18,7 +18,7 @@ const db = admin.database();
 const messaging = admin.messaging();
 
 exports.lookupGuestPass = onCall(
-  { region: "europe-west1", enforceAppCheck: false },
+  { region: "europe-west1", enforceAppCheck: true },
   async (request) => {
     if (!request.auth) {
       throw new HttpsError("unauthenticated", "Sign in required.");
@@ -128,7 +128,7 @@ exports.lookupGuestPass = onCall(
 );
 
 exports.emergencyVerifyTicket = onCall(
-  { region: "europe-west1", enforceAppCheck: false },
+  { region: "europe-west1", enforceAppCheck: true },
   async (request) => {
     if (!request.auth) {
       throw new HttpsError("unauthenticated", "Sign in required.");
