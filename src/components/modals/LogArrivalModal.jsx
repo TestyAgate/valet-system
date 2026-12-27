@@ -174,118 +174,107 @@ export default function LogArrivalModal({
 
     const normalizedPlate = formData.plate.trim().toUpperCase();
 
-    const duplicateChecks = [
-      get(query(ref(db, 'tickets'), orderByChild('plateKey'), equalTo(normalizedPlate))),
-      get(query(ref(db, 'tickets'), orderByChild('venueId'), equalTo(venueId)))
-    ];
-    if (formData.customerId) {
-      duplicateChecks.push(
-        get(query(ref(db, 'tickets'), orderByChild('customerId'), equalTo(formData.customerId)))
-      );
-    }
+    try {
+      const venueSnap = await get(query(ref(db, 'tickets'), orderByChild('venueId'), equalTo(venueId)));
+      const venueTickets = venueSnap.exists() ? venueSnap.val() : {};
 
-    const snaps = await Promise.all(duplicateChecks);
-    const combinedTickets = {};
-    snaps.forEach((snap) => {
-      if (snap.exists()) Object.assign(combinedTickets, snap.val());
-    });
-
-    const duplicateId = Object.keys(combinedTickets).find((id) => {
-      const tk = combinedTickets[id];
-      const samePlate = tk.vehicle?.licensePlate?.trim().toUpperCase() === normalizedPlate;
-      const isStillParked = tk.status !== 'retrieved';
-      const isNotCurrentEdit = !editingTicket || id !== editingTicket.id;
-      return samePlate && isStillParked && isNotCurrentEdit;
-    });
-
-    if (duplicateId) {
-      const dup = combinedTickets[duplicateId];
-      const isSameVenue = dup.venueId === venueId;
-      setErrorMsg(
-        isSameVenue
-          ? t('errAlreadyParkedHere', { car: normalizedPlate, spot: dup.parkingSpot || 'Draft' })
-          : t('errParkedElsewhere', { car: normalizedPlate })
-      );
-      return;
-    }
-
-    const fullPhone = cleanPhoneNum ? `${formData.countryCode} ${cleanPhoneNum}`.trim() : '';
-    const cleanedHook = formData.keyHook ? String(formData.keyHook).trim() : null;
-    const cleanedPhotos = {};
-    Object.entries(damagePhotos).forEach(([k, v]) => {
-      if (v) cleanedPhotos[k] = v;
-    });
-    const hasPhotos = Object.keys(cleanedPhotos).length > 0;
-
-    const resolvedValetName = valetName || auth.currentUser?.email || 'Valet Staff';
-    const resolvedValetPhone = (valetPhone || '').trim();
-    const now = Date.now();
-
-    if (editingTicket) {
-      const baseUpdates = lockDetails
-        ? {
-            parkingSpot: formData.spot,
-            keyHook: cleanedHook,
-            roomNumber: cleanRoom || null
-          }
-        : {
-            guestPhone: fullPhone,
-            roomNumber: cleanRoom || null,
-            guestName: cleanGuestName || null,
-            noQrMode: Boolean(formData.noQrMode),
-            customerId: formData.customerId || null,
-            vehicle: { make: formData.make, model: formData.model, color: formData.color, licensePlate: normalizedPlate },
-            parkingSpot: formData.spot,
-            keyHook: cleanedHook,
-            status: editingTicket.status === 'draft' ? 'parked' : editingTicket.status,
-            'timestamps/parkedAt': editingTicket.status === 'draft' ? now : (editingTicket.timestamps?.parkedAt || now)
-          };
-
-      if (editingTicket.status === 'draft') {
-        baseUpdates.parkedByUserId = auth.currentUser?.uid || editingTicket.parkedByUserId || null;
-        baseUpdates.parkedByName = resolvedValetName;
-        baseUpdates.parkedByPhone = resolvedValetPhone;
-      }
-
-      if (!arePhotosLocked) {
-        baseUpdates.damagePhotos = hasPhotos ? cleanedPhotos : null;
-        baseUpdates.damageNotes = damageNotes.trim() || null;
-        baseUpdates.photosLocked = true;
-        baseUpdates.photosLockedAt = now;
-      }
-
-      await update(ref(db, `tickets/${editingTicket.id}`), baseUpdates);
-      onClose();
-    } else {
-      const ticketId = "tk_" + now.toString(36) + "_" + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "").slice(0, 12) : Math.random().toString(36).slice(2, 14));
-      await set(ref(db, `tickets/${ticketId}`), {
-        venueId: venueId,
-        plateKey: normalizedPlate,
-        guestPhone: fullPhone,
-        roomNumber: cleanRoom || null,
-        guestName: cleanGuestName || null,
-        noQrMode: Boolean(formData.noQrMode),
-        customerId: formData.customerId || null,
-        isVipMember: Boolean(formData.isVipMember),
-        vehicle: { make: formData.make, model: formData.model, color: formData.color, licensePlate: normalizedPlate },
-        parkingSpot: formData.spot,
-        keyHook: cleanedHook,
-        damagePhotos: hasPhotos ? cleanedPhotos : null,
-        damageNotes: damageNotes.trim() || null,
-        photosLocked: true,
-        photosLockedAt: now,
-        status: 'parked',
-        parkedByUserId: auth.currentUser?.uid || null,
-        parkedByName: resolvedValetName,
-        parkedByPhone: resolvedValetPhone,
-        timestamps: { created: now, parkedAt: now, requestedAt: null, retrievedAt: null }
+      const duplicateId = Object.keys(venueTickets).find((id) => {
+        const tk = venueTickets[id];
+        const samePlate = tk.vehicle?.licensePlate?.trim().toUpperCase() === normalizedPlate;
+        const isStillParked = tk.status !== 'retrieved';
+        const isNotCurrentEdit = !editingTicket || id !== editingTicket.id;
+        return samePlate && isStillParked && isNotCurrentEdit;
       });
 
-      if (formData.customerId || prefillVipData || formData.noQrMode) {
+      if (duplicateId) {
+        const dup = venueTickets[duplicateId];
+        setErrorMsg(
+          t('errAlreadyParkedHere', { car: normalizedPlate, spot: dup.parkingSpot || 'Draft' })
+        );
+        return;
+      }
+
+      const fullPhone = cleanPhoneNum ? `${formData.countryCode} ${cleanPhoneNum}`.trim() : '';
+      const cleanedHook = formData.keyHook ? String(formData.keyHook).trim() : null;
+      const cleanedPhotos = {};
+      Object.entries(damagePhotos).forEach(([k, v]) => {
+        if (v) cleanedPhotos[k] = v;
+      });
+      const hasPhotos = Object.keys(cleanedPhotos).length > 0;
+
+      const resolvedValetName = valetName || auth.currentUser?.email || 'Valet Staff';
+      const resolvedValetPhone = (valetPhone || '').trim();
+      const now = Date.now();
+
+      if (editingTicket) {
+        const baseUpdates = lockDetails
+          ? {
+              parkingSpot: formData.spot,
+              keyHook: cleanedHook,
+              roomNumber: cleanRoom || null
+            }
+          : {
+              guestPhone: fullPhone,
+              roomNumber: cleanRoom || null,
+              guestName: cleanGuestName || null,
+              noQrMode: Boolean(formData.noQrMode),
+              customerId: formData.customerId || null,
+              vehicle: { make: formData.make, model: formData.model, color: formData.color, licensePlate: normalizedPlate },
+              parkingSpot: formData.spot,
+              keyHook: cleanedHook,
+              status: editingTicket.status === 'draft' ? 'parked' : editingTicket.status,
+              'timestamps/parkedAt': editingTicket.status === 'draft' ? now : (editingTicket.timestamps?.parkedAt || now)
+            };
+
+        if (editingTicket.status === 'draft') {
+          baseUpdates.parkedByUserId = auth.currentUser?.uid || editingTicket.parkedByUserId || null;
+          baseUpdates.parkedByName = resolvedValetName;
+          baseUpdates.parkedByPhone = resolvedValetPhone;
+        }
+
+        if (!arePhotosLocked) {
+          baseUpdates.damagePhotos = hasPhotos ? cleanedPhotos : null;
+          baseUpdates.damageNotes = damageNotes.trim() || null;
+          baseUpdates.photosLocked = true;
+          baseUpdates.photosLockedAt = now;
+        }
+
+        await update(ref(db, `tickets/${editingTicket.id}`), baseUpdates);
         onClose();
       } else {
-        setNewlyCreatedTicket(ticketId);
+        const ticketId = "tk_" + now.toString(36) + "_" + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "").slice(0, 12) : Math.random().toString(36).slice(2, 14));
+        await set(ref(db, `tickets/${ticketId}`), {
+          venueId: venueId,
+          plateKey: normalizedPlate,
+          guestPhone: fullPhone,
+          roomNumber: cleanRoom || null,
+          guestName: cleanGuestName || null,
+          noQrMode: Boolean(formData.noQrMode),
+          customerId: formData.customerId || null,
+          isVipMember: Boolean(formData.isVipMember),
+          vehicle: { make: formData.make, model: formData.model, color: formData.color, licensePlate: normalizedPlate },
+          parkingSpot: formData.spot,
+          keyHook: cleanedHook,
+          damagePhotos: hasPhotos ? cleanedPhotos : null,
+          damageNotes: damageNotes.trim() || null,
+          photosLocked: true,
+          photosLockedAt: now,
+          status: 'parked',
+          parkedByUserId: auth.currentUser?.uid || null,
+          parkedByName: resolvedValetName,
+          parkedByPhone: resolvedValetPhone,
+          timestamps: { created: now, parkedAt: now, requestedAt: null, retrievedAt: null }
+        });
+
+        if (formData.customerId || prefillVipData || formData.noQrMode) {
+          onClose();
+        } else {
+          setNewlyCreatedTicket(ticketId);
+        }
       }
+    } catch (err) {
+      console.error('Failed to save arrival ticket:', err);
+      setErrorMsg(err?.message || 'Could not park vehicle. Please try again.');
     }
   };
 
