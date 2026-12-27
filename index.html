@@ -29,13 +29,18 @@
   <meta name="apple-mobile-web-app-title" content="Tapbring" />
   <link rel="apple-touch-icon" href="/icon-dark.png" />
 
-  <!-- Pre-paint theme sync: Web stays Light; App Mode follows System / saved choice with zero flash -->
+  <!-- Pre-paint theme sync: Web stays Light; App Mode & Capacitor native follow System / saved choice with zero flash -->
   <script>
     (function () {
       try {
         var params = new URLSearchParams(window.location.search);
         var modeParam = params.get('mode');
+        var isCapacitorNative =
+          !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) ||
+          window.location.protocol === 'capacitor:' ||
+          (window.location.protocol === 'https:' && window.location.hostname === 'localhost');
         var isAppMode =
+          isCapacitorNative ||
           modeParam === 'app' ||
           (modeParam !== 'web' &&
             (window.matchMedia('(display-mode: standalone)').matches ||
@@ -67,27 +72,13 @@
   <style>
     html,
     body {
-      background-color: #ffffff;
-    }
-
-    @media (prefers-color-scheme: dark) {
-
-      html,
-      body {
-        background-color: #080d1a;
-      }
-    }
-  </style>
-  <style>
-    :where(html, body) {
-      background-color: #f8fafc;
       margin: 0;
+      background-color: #f4f7f6;
     }
 
-    @media (prefers-color-scheme: dark) {
-      :where(html, body) {
-        background-color: #0f172a;
-      }
+    html[data-theme="dark"],
+    html[data-theme="dark"] body {
+      background-color: #080d1a;
     }
   </style>
 </head>
