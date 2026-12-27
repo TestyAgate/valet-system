@@ -5,7 +5,9 @@
       "namespace": "android_app",
       "package_name": "com.tapbring.app",
       "sha256_cert_fingerprints": [
-        "A7:93:22:B1:95:00:C8:F7:68:FB:79:5F:4D:AD:5C:2D:0D:55:69:46:F5:69:BD:C6:CE:6A:94:B3:7E:1B:C0:E6"
+        "A7:93:22:B1:95:00:C8:F7:68:FB:79:5F:4D:AD:5C:2D:0D:55:69:46:F5:69:BD:C6:CE:6A:94:B3:7E:1B:C0:E6",
+        "AE:60:6C:F6:28:F3:35:AF:D2:07:17:5A:7B:EE:5B:60:69:77:81:0E:01:7E:92:9B:CB:69:95:05:D0:18:1D:C5",
+        "F9:9A:27:4D:BC:71:DD:1D:56:7A:84:4D:D4:69:7A:E0:5E:22:58:13:4D:53:A4:44:9C:61:18:BF:84:12:DE:16"
       ]
     }
   }
