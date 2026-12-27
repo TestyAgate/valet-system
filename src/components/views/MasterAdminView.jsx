@@ -123,7 +123,6 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
 
   const [venueSettings, setVenueSettings] = useState(DEFAULT_VENUE_SETTINGS);
   const [newLocationInput, setNewLocationInput] = useState('');
-  const [registeredPlates, setRegisteredPlates] = useState([]);
   const [staffDirectory, setStaffDirectory] = useState({});
   const [selectedPayoutDate, setSelectedPayoutDate] = useState(() => getLocalDateKey(Date.now()));
   const [showAllMetricsDates, setShowAllMetricsDates] = useState(false);
@@ -156,28 +155,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
 
   const currentDomain = window.Capacitor?.isNativePlatform?.() ? 'https://tapbring.com' : window.location.origin;
 
-  const isRegisteredTicket = (tk) =>
-    Boolean(
-      tk?.customerId ||
-      (tk?.vehicle?.licensePlate &&
-        registeredPlates.includes(tk.vehicle.licensePlate.trim().toUpperCase()))
-    );
-
-  const getGuestUserForTicket = (tk) => {
-    if (!tk) return null;
-    if (tk.customerId && staffDirectory[tk.customerId]) return staffDirectory[tk.customerId];
-    const plate = (tk.vehicle?.licensePlate || '').trim().toUpperCase();
-    if (!plate) return null;
-    return (
-      Object.values(staffDirectory).find(
-        (u) =>
-          u.garage &&
-          Object.values(u.garage).some(
-            (car) => (car.licensePlate || '').trim().toUpperCase() === plate
-          )
-      ) || null
-    );
-  };
+  const isRegisteredTicket = (tk) => Boolean(tk?.customerId);
 
   useEffect(() => {
     const unsubVenues = onValue(ref(db, 'venues'), (snap) => {
@@ -280,36 +258,34 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
       }
     });
 
-    const unsubscribeUsers = onValue(ref(db, 'users'), (snap) => {
-      if (snap.exists()) {
-        const usersObj = snap.val();
-        const plates = [];
-        const staffMap = {};
-        Object.entries(usersObj).forEach(([uid, u]) => {
-          staffMap[uid] = {
-            uid,
-            name: u.name || '',
-            email: u.email || '',
-            phone: u.phone || '',
-            role: u.role || '',
-            venueId: u.venueId || '',
-            activeShift: u.activeShift || null,
-            garage: u.garage || null,
-            activeShifts: u.activeShifts || null
-          };
-          if (u.garage) {
-            Object.values(u.garage).forEach((car) => {
-              if (car.licensePlate) plates.push(car.licensePlate.trim().toUpperCase());
-            });
-          }
-        });
-        setRegisteredPlates(plates);
-        setStaffDirectory(staffMap);
-      } else {
-        setRegisteredPlates([]);
+    const unsubscribeUsers = onValue(
+      query(ref(db, 'users'), orderByChild('venueId'), equalTo(activeVenueId)),
+      (snap) => {
+        if (snap.exists()) {
+          const usersObj = snap.val();
+          const staffMap = {};
+          Object.entries(usersObj).forEach(([uid, u]) => {
+            staffMap[uid] = {
+              uid,
+              name: u.name || '',
+              email: u.email || '',
+              phone: u.phone || '',
+              role: u.role || '',
+              venueId: u.venueId || '',
+              activeShift: u.activeShift || null,
+              activeShifts: u.activeShifts || null
+            };
+          });
+          setStaffDirectory(staffMap);
+        } else {
+          setStaffDirectory({});
+        }
+      },
+      (err) => {
+        console.error(`Staff read error for ${activeVenueId}:`, err);
         setStaffDirectory({});
       }
-    });
+    );
 
     return () => {
       unsubscribeTickets();
@@ -2448,14 +2424,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
           occupiedSpots={occupiedSpots}
           knownPlates={knownPlates}
           editingTicket={draftToEdit.id === 'new' ? null : draftToEdit}
-          lockDetails={
-            draftToEdit.id !== 'new' &&
-            Boolean(
-              draftToEdit.customerId ||
-              (draftToEdit.vehicle?.licensePlate &&
-                registeredPlates.includes(draftToEdit.vehicle.licensePlate.trim().toUpperCase()))
-            )
-          }
+          lockDetails={draftToEdit.id !== 'new' && Boolean(draftToEdit.customerId)}
         />
       )}
 
@@ -2618,8 +2587,6 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
       {verifyModalTicket && (
         <GuestVerifyModal
           ticket={verifyModalTicket}
-          guestUser={getGuestUserForTicket(verifyModalTicket)}
-          managerPin={managerPin}
           venueSettings={venueSettings}
           staffName={userProfile?.name || userProfile?.email || 'Manager'}
           currentDomain={currentDomain}

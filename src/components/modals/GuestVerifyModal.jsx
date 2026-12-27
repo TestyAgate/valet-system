@@ -1,24 +1,18 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { ShieldCheck, ShieldAlert, Lock, KeyRound, QrCode, Car, X, CheckCircle2, BatteryLow } from 'lucide-react';
-import { db } from '../../firebase';
+import { db, functions } from '../../firebase';
 import { ref, update } from 'firebase/database';
-
-function maskPhone(phone = '') {
-  const digits = String(phone).replace(/\D/g, '');
-  if (digits.length < 4) return 'No phone on file';
-  const prefix = digits.slice(0, Math.min(3, digits.length - 4));
-  return `+${prefix} ••• ••••`;
-}
+import { httpsCallable } from 'firebase/functions';
 
 export default function GuestVerifyModal({
   ticket,
-  guestUser,
-  managerPin,
   venueSettings,
   staffName,
   currentDomain,
   onClose
 }) {
+  const [guestHint, setGuestHint] = useState(null);
+  const [loadingHint, setLoadingHint] = useState(true);
   const [phoneLast4Input, setPhoneLast4Input] = useState('');
   const [emailInput, setEmailInput] = useState('');
   const [idChecked, setIdChecked] = useState(false);
@@ -31,55 +25,62 @@ export default function GuestVerifyModal({
   const [dispatching, setDispatching] = useState(false);
   const [dispatched, setDispatched] = useState(false);
 
+  useEffect(() => {
+    if (!ticket?.id) return;
+    let cancelled = false;
+    setLoadingHint(true);
+    setError('');
+
+    const callVerify = httpsCallable(functions, 'emergencyVerifyTicket');
+    callVerify({ ticketId: ticket.id, action: 'hint' })
+      .then((res) => {
+        if (!cancelled) setGuestHint(res.data || {});
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          console.error('Failed to load guest verification hint:', err);
+          setError('Could not load guest verification info.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingHint(false);
+      });
+
+    return () => { cancelled = true; };
+  }, [ticket?.id]);
+
   if (!ticket) return null;
 
-  const rawPhoneDigits = String(guestUser?.phone || '').replace(/\D/g, '');
-  const hasPhoneCheck = rawPhoneDigits.length >= 4;
-  const expectedLast4 = hasPhoneCheck ? rawPhoneDigits.slice(-4) : '';
-  const expectedEmail = String(guestUser?.email || '').trim().toLowerCase();
+  const hasPhoneCheck = Boolean(guestHint?.hasPhoneCheck);
+  const hasEmailCheck = Boolean(guestHint?.hasEmailCheck);
+  const guestName = guestHint?.guestName || ticket.guestName || 'Registered Guest';
+  const maskedPhone = guestHint?.maskedPhone || 'No phone on file';
 
   const handleVerify = async (e) => {
     e.preventDefault();
     setError('');
-
-    if (hasPhoneCheck) {
-      if (phoneLast4Input.trim() !== expectedLast4) {
-        setError('Last 4 digits of registered phone do not match.');
-        return;
-      }
-    } else if (expectedEmail) {
-      if (emailInput.trim().toLowerCase() !== expectedEmail) {
-        setError('Registered account email does not match.');
-        return;
-      }
-    }
 
     if (!idChecked) {
       setError('Confirm physical Government ID / Driver’s License first.');
       return;
     }
 
-    if (pinInput.trim() !== managerPin) {
-      setError('Incorrect 6-digit Manager PIN.');
-      return;
-    }
-
     setVerifying(true);
     try {
-      const activeHandoverPin = ticket.handoverPin || String(Math.floor(1000 + Math.random() * 9000));
-      await update(ref(db, `tickets/${ticket.id}`), {
-        handoverPin: activeHandoverPin,
-        emergencyVerification: {
-          verifiedAt: Date.now(),
-          verifiedBy: staffName || 'Manager',
-          method: hasPhoneCheck ? 'phone_last4_and_id' : 'email_and_id',
-          reason: 'dead_battery_or_lost_device'
-        }
+      const callVerify = httpsCallable(functions, 'emergencyVerifyTicket');
+      const res = await callVerify({
+        ticketId: ticket.id,
+        action: 'verify',
+        phoneLast4: phoneLast4Input.trim(),
+        email: emailInput.trim(),
+        idChecked: true,
+        managerPin: pinInput.trim(),
+        staffName: staffName || 'Manager'
       });
-      setVerifiedPin(activeHandoverPin);
+      setVerifiedPin(res.data?.handoverPin || null);
     } catch (err) {
       console.error('Emergency verification failed:', err);
-      setError('Could not complete verification. Please try again.');
+      setError(err?.message || 'Could not complete verification. Please try again.');
     } finally {
       setVerifying(false);
     }
@@ -136,7 +137,7 @@ export default function GuestVerifyModal({
           {ticket.vehicle?.make} {ticket.vehicle?.model} ({ticket.vehicle?.licensePlate || '-'})
         </h3>
         <p style={{ margin: '0 0 16px 0', fontSize: '0.84rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-          Spot {ticket.parkingSpot || '-'} • Account Holder: <strong style={{ color: 'var(--text-main)' }}>{guestUser?.name || 'Registered Guest'}</strong>
+          Spot {ticket.parkingSpot || '-'} • Account Holder: <strong style={{ color: 'var(--text-main)' }}>{loadingHint ? 'Loading...' : guestName}</strong>
         </p>
 
         {!verifiedPin ? (
@@ -178,88 +179,96 @@ export default function GuestVerifyModal({
               </div>
             )}
 
-            {hasPhoneCheck ? (
-              <div style={{ marginBottom: '12px' }}>
-                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: '5px' }}>
-                  1. Ask guest for the LAST 4 DIGITS of phone ({maskPhone(guestUser?.phone)})
-                </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={4}
-                  required
-                  placeholder="4 digits (e.g. 0920)"
-                  className="vibrant-input"
-                  style={{ marginBottom: 0, letterSpacing: '6px', fontWeight: 900, fontFamily: 'monospace', textAlign: 'center', fontSize: '1.1rem' }}
-                  value={phoneLast4Input}
-                  onChange={(e) => { setPhoneLast4Input(e.target.value.replace(/\D/g, '').slice(0, 4)); setError(''); }}
-                />
-              </div>
-            ) : expectedEmail ? (
-              <div style={{ marginBottom: '12px' }}>
-                <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: '5px' }}>
-                  1. Ask guest to confirm their registered email address
-                </label>
-                <input
-                  type="email"
-                  required
-                  placeholder="guest@email.com"
-                  className="vibrant-input"
-                  style={{ marginBottom: 0 }}
-                  value={emailInput}
-                  onChange={(e) => { setEmailInput(e.target.value); setError(''); }}
-                />
-              </div>
-            ) : null}
+            {loadingHint ? (
+              <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '16px 0', fontWeight: 600 }}>
+                Loading guest verification check...
+              </p>
+            ) : (
+              <>
+                {hasPhoneCheck ? (
+                  <div style={{ marginBottom: '12px' }}>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: '5px' }}>
+                      1. Ask guest for the LAST 4 DIGITS of phone ({maskedPhone})
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={4}
+                      required
+                      placeholder="4 digits (e.g. 0920)"
+                      className="vibrant-input"
+                      style={{ marginBottom: 0, letterSpacing: '6px', fontWeight: 900, fontFamily: 'monospace', textAlign: 'center', fontSize: '1.1rem' }}
+                      value={phoneLast4Input}
+                      onChange={(e) => { setPhoneLast4Input(e.target.value.replace(/\D/g, '').slice(0, 4)); setError(''); }}
+                    />
+                  </div>
+                ) : hasEmailCheck ? (
+                  <div style={{ marginBottom: '12px' }}>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: '5px' }}>
+                      1. Ask guest to confirm their registered email address
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      placeholder="guest@email.com"
+                      className="vibrant-input"
+                      style={{ marginBottom: 0 }}
+                      value={emailInput}
+                      onChange={(e) => { setEmailInput(e.target.value); setError(''); }}
+                    />
+                  </div>
+                ) : null}
 
-            <label
-              style={{
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: '9px',
-                padding: '10px 12px',
-                borderRadius: '10px',
-                background: 'var(--bg-color)',
-                border: '1px solid var(--card-border)',
-                marginBottom: '12px',
-                cursor: 'pointer',
-                fontSize: '0.82rem',
-                fontWeight: 700,
-                color: 'var(--text-main)'
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={idChecked}
-                onChange={(e) => { setIdChecked(e.target.checked); setError(''); }}
-                style={{ marginTop: '2px', width: '16px', height: '16px', accentColor: 'var(--accent-green)' }}
-              />
-              <span>2. Verified Government ID / Driver’s License matches <strong>{guestUser?.name || 'vehicle owner'}</strong></span>
-            </label>
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '9px',
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    background: 'var(--bg-color)',
+                    border: '1px solid var(--card-border)',
+                    marginBottom: '12px',
+                    cursor: 'pointer',
+                    fontSize: '0.82rem',
+                    fontWeight: 700,
+                    color: 'var(--text-main)'
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={idChecked}
+                    onChange={(e) => { setIdChecked(e.target.checked); setError(''); }}
+                    style={{ marginTop: '2px', width: '16px', height: '16px', accentColor: 'var(--accent-green)' }}
+                  />
+                  <span>2. Verified Government ID / Driver’s License matches <strong>{guestName}</strong></span>
+                </label>
 
-            <div style={{ marginBottom: '16px' }}>
-              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: '5px' }}>
-                3. Authorize with 6-Digit Manager PIN
-              </label>
-              <input
-                type="text"
-                name="mgr_verify_pin"
-                inputMode="numeric"
-                maxLength={6}
-                required
-                spellCheck={false}
-                autoCorrect="off"
-                autoComplete="off"
-                placeholder="••••••"
-                className="vibrant-input pin-mask-input"
-                style={{ marginBottom: 0, textAlign: 'center', fontSize: '1.25rem', letterSpacing: '8px', fontWeight: 900, fontFamily: 'monospace' }}
-                value={pinInput}
-                onChange={(e) => { setPinInput(e.target.value.replace(/\D/g, '').slice(0, 6)); setError(''); }}
-              />
-            </div>
+                <div style={{ marginBottom: '16px' }}>
+                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: '5px' }}>
+                    3. Authorize with 6-Digit Manager PIN
+                  </label>
+                  <input
+                    type="text"
+                    name="mgr_verify_pin"
+                    inputMode="numeric"
+                    maxLength={6}
+                    required
+                    spellCheck={false}
+                    autoCorrect="off"
+                    autoComplete="off"
+                    placeholder="••••••"
+                    className="vibrant-input pin-mask-input"
+                    style={{ marginBottom: 0, textAlign: 'center', fontSize: '1.25rem', letterSpacing: '8px', fontWeight: 900, fontFamily: 'monospace' }}
+                    value={pinInput}
+                    onChange={(e) => { setPinInput(e.target.value.replace(/\D/g, '').slice(0, 6)); setError(''); }}
+                  />
+                </div>
+              </>
+            )}
 
             <div style={{ display: 'flex', gap: '10px' }}>
-              <button type="submit" disabled={verifying} className="btn-green" style={{ flex: 2 }}>
+              <button type="submit" disabled={verifying || loadingHint} className="btn-green" style={{ flex: 2 }}>
                 <Lock size={16} />
                 <span>{verifying ? 'Verifying...' : 'Verify & Unlock PIN'}</span>
               </button>

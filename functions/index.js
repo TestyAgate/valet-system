@@ -1,4 +1,5 @@
 const { onValueWritten, onValueCreated } = require("firebase-functions/v2/database");
+const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 
@@ -15,6 +16,238 @@ const LEAD_FROM_EMAIL = "Tapbring <alerts@tapbring.com>";
 admin.initializeApp();
 const db = admin.database();
 const messaging = admin.messaging();
+
+exports.lookupGuestPass = onCall(
+  { region: "europe-west1", enforceAppCheck: false },
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Sign in required.");
+    }
+
+    const callerSnap = await db.ref(`users/${request.auth.uid}`).get();
+    const caller = callerSnap.val();
+    const allowedRoles = ["valet_runner", "master_admin", "group_admin", "developer"];
+    if (!caller || !allowedRoles.includes(caller.role)) {
+      throw new HttpsError("permission-denied", "Staff access required.");
+    }
+
+    const rawQuery = String(request.data?.codeOrPlate || "").trim().toUpperCase();
+    const cleanQuery = rawQuery.replace(/\s+/g, "");
+    if (cleanQuery.length < 3) return { matches: [] };
+
+    let staffVenueId = String(caller.venueId || "");
+    if (caller.role === "developer" && request.data?.venueId) {
+      staffVenueId = String(request.data.venueId);
+    } else if (caller.role === "group_admin" && request.data?.venueId && caller.portfolioId) {
+      const reqVenueId = String(request.data.venueId);
+      const pSnap = await db.ref(`venues/${reqVenueId}/portfolioId`).get();
+      if (pSnap.exists() && pSnap.val() === caller.portfolioId) {
+        staffVenueId = reqVenueId;
+      }
+    }
+
+    const usersSnap = await db.ref("users").get();
+    const codeMatches = [];
+    const plateMatches = [];
+
+    usersSnap.forEach((child) => {
+      const uid = child.key;
+      const u = child.val();
+      if (!u || !u.garage) return;
+      const isVip = Boolean(u.isVipMember);
+
+      Object.values(u.garage).forEach((car) => {
+        const rawDigits = String(car.vipCode || u.vipCode || "").replace(/\D/g, "");
+        const formattedVip = isVip ? `VIP-${rawDigits}` : rawDigits;
+        const plateClean = String(car.licensePlate || "").replace(/\s+/g, "").toUpperCase();
+
+        const item = {
+          id: car.id || "",
+          make: car.make || "",
+          model: car.model || "",
+          color: car.color || "",
+          licensePlate: car.licensePlate || "",
+          rawCode: rawDigits,
+          vipCode: formattedVip,
+          customerId: uid,
+          ownerName: u.name || "Guest",
+          phone: u.phone || "",
+          isVipMember: isVip
+        };
+
+        if ((formattedVip && formattedVip.toUpperCase() === rawQuery) || (rawDigits && rawDigits === cleanQuery)) {
+          codeMatches.push(item);
+        } else if (plateClean && plateClean === cleanQuery) {
+          plateMatches.push(item);
+        }
+      });
+    });
+
+    const matches = codeMatches.length > 0 ? codeMatches : plateMatches;
+    if (matches.length === 0) return { matches: [] };
+
+    const results = [];
+    for (const car of matches) {
+      const plateKey = String(car.licensePlate || "").trim().toUpperCase();
+      const targetPlate = plateKey.replace(/\s+/g, "");
+      const targetMake = String(car.make || "").trim().toUpperCase();
+      const targetModel = String(car.model || "").trim().toUpperCase();
+
+      const snaps = await Promise.all([
+        plateKey ? db.ref("tickets").orderByChild("plateKey").equalTo(plateKey).get() : null,
+        car.customerId ? db.ref("tickets").orderByChild("customerId").equalTo(car.customerId).get() : null
+      ]);
+
+      let activeHit = null;
+      snaps.forEach((snap) => {
+        if (!snap || !snap.exists() || activeHit) return;
+        snap.forEach((tkSnap) => {
+          if (activeHit) return;
+          const tk = tkSnap.val();
+          if (!tk || tk.status === "retrieved") return;
+          const tkPlate = String(tk.vehicle?.licensePlate || "").replace(/\s+/g, "").toUpperCase();
+          if (tkPlate !== targetPlate) return;
+          const tkMake = String(tk.vehicle?.make || "").trim().toUpperCase();
+          const tkModel = String(tk.vehicle?.model || "").trim().toUpperCase();
+          if (tkMake && targetMake && tkMake !== targetMake) return;
+          if (tkModel && targetModel && tkModel !== targetModel) return;
+
+          const isSameVenue = tk.venueId === staffVenueId;
+          activeHit = {
+            isSameVenue,
+            spot: isSameVenue ? (tk.parkingSpot || "Draft") : null
+          };
+        });
+      });
+
+      results.push({ ...car, alreadyParked: activeHit });
+    }
+
+    return { matches: results };
+  }
+);
+
+exports.emergencyVerifyTicket = onCall(
+  { region: "europe-west1", enforceAppCheck: false },
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Sign in required.");
+    }
+
+    const callerSnap = await db.ref(`users/${request.auth.uid}`).get();
+    const caller = callerSnap.val();
+    const allowedRoles = ["master_admin", "group_admin", "developer"];
+    if (!caller || !allowedRoles.includes(caller.role)) {
+      throw new HttpsError("permission-denied", "Manager access required.");
+    }
+
+    const ticketId = String(request.data?.ticketId || "").trim();
+    const action = String(request.data?.action || "hint");
+    if (!ticketId) {
+      throw new HttpsError("invalid-argument", "Missing ticket ID.");
+    }
+
+    const ticketSnap = await db.ref(`tickets/${ticketId}`).get();
+    if (!ticketSnap.exists()) {
+      throw new HttpsError("not-found", "Ticket not found.");
+    }
+    const ticket = ticketSnap.val();
+
+    if (caller.role === "master_admin" && caller.venueId !== ticket.venueId) {
+      throw new HttpsError("permission-denied", "Wrong venue.");
+    }
+    if (caller.role === "group_admin") {
+      const pSnap = await db.ref(`venues/${ticket.venueId}/portfolioId`).get();
+      if (!caller.portfolioId || !pSnap.exists() || pSnap.val() !== caller.portfolioId) {
+        throw new HttpsError("permission-denied", "Wrong portfolio.");
+      }
+    }
+
+    // Look up the registered guest server-side (never exposes /users to the app)
+    let guestUser = null;
+    if (ticket.customerId) {
+      const gSnap = await db.ref(`users/${ticket.customerId}`).get();
+      if (gSnap.exists()) guestUser = gSnap.val();
+    }
+    if (!guestUser && ticket.vehicle?.licensePlate) {
+      const targetPlate = String(ticket.vehicle.licensePlate).trim().toUpperCase();
+      const usersSnap = await db.ref("users").get();
+      usersSnap.forEach((child) => {
+        if (guestUser) return;
+        const u = child.val();
+        if (
+          u?.garage &&
+          Object.values(u.garage).some(
+            (car) => String(car.licensePlate || "").trim().toUpperCase() === targetPlate
+          )
+        ) {
+          guestUser = u;
+        }
+      });
+    }
+
+    const rawPhoneDigits = String(guestUser?.phone || ticket.guestPhone || "").replace(/\D/g, "");
+    const hasPhoneCheck = rawPhoneDigits.length >= 4;
+    const expectedLast4 = hasPhoneCheck ? rawPhoneDigits.slice(-4) : "";
+    const maskedPhone = hasPhoneCheck
+      ? `+${rawPhoneDigits.slice(0, Math.min(3, rawPhoneDigits.length - 4))} ••• ••••`
+      : "No phone on file";
+    const expectedEmail = String(guestUser?.email || "").trim().toLowerCase();
+    const guestName = guestUser?.name || ticket.guestName || "Registered Guest";
+
+    if (action === "hint") {
+      return {
+        guestName,
+        hasPhoneCheck,
+        maskedPhone,
+        hasEmailCheck: Boolean(expectedEmail)
+      };
+    }
+
+    if (action !== "verify") {
+      throw new HttpsError("invalid-argument", "Invalid action.");
+    }
+
+    if (hasPhoneCheck) {
+      if (String(request.data?.phoneLast4 || "").trim() !== expectedLast4) {
+        throw new HttpsError("invalid-argument", "Last 4 digits of registered phone do not match.");
+      }
+    } else if (expectedEmail) {
+      if (String(request.data?.email || "").trim().toLowerCase() !== expectedEmail) {
+        throw new HttpsError("invalid-argument", "Registered account email does not match.");
+      }
+    }
+
+    if (!request.data?.idChecked) {
+      throw new HttpsError("invalid-argument", "Confirm physical Government ID / Driver’s License first.");
+    }
+
+    const pinSnap = await db.ref(`venueSecrets/${ticket.venueId}/managerPin`).get();
+    const expectedManagerPin =
+      pinSnap.exists() && /^\d{6}$/.test(String(pinSnap.val()))
+        ? String(pinSnap.val())
+        : "123456";
+
+    if (String(request.data?.managerPin || "").trim() !== expectedManagerPin) {
+      throw new HttpsError("permission-denied", "Incorrect 6-digit Manager PIN.");
+    }
+
+    const activeHandoverPin =
+      ticket.handoverPin || String(Math.floor(1000 + Math.random() * 9000));
+
+    await db.ref(`tickets/${ticketId}`).update({
+      handoverPin: activeHandoverPin,
+      emergencyVerification: {
+        verifiedAt: Date.now(),
+        verifiedBy: String(request.data?.staffName || caller.name || caller.email || "Manager").slice(0, 80),
+        method: hasPhoneCheck ? "phone_last4_and_id" : "email_and_id",
+        reason: "dead_battery_or_lost_device"
+      }
+    });
+
+    return { handoverPin: activeHandoverPin };
+  }
+);
 
 const APP_BASE_URL = "https://tapbring.com";
 

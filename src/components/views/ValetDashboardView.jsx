@@ -6,8 +6,9 @@ import {
   Check, FileText, X, AlertTriangle, Car, ArrowRight, ArrowLeft, User,
   Phone, Lock, Bell, Clock, Search, LayoutGrid, LogOut, Sun, Moon, Building2
 } from 'lucide-react';
-import { db, auth } from '../../firebase';
-import { ref, get, onValue, update, set, remove, onDisconnect, query, orderByChild, equalTo } from 'firebase/database';
+import { db, auth, functions } from '../../firebase';
+import { ref, onValue, update, set, remove, onDisconnect, query, orderByChild, equalTo } from 'firebase/database';
+import { httpsCallable } from 'firebase/functions';
 import {
   triggerPushNotification,
   dispatchNotificationAction,
@@ -47,7 +48,6 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
   const [scanMatches, setScanMatches] = useState([]);
   const [scanParkedMap, setScanParkedMap] = useState({});
   const scanBusyRef = useRef(false);
-  const [registeredVipCars, setRegisteredVipCars] = useState([]);
   const [scannedVipPrefill, setScannedVipPrefill] = useState(null);
 
   const [quickQrId, setQuickQrId] = useState(null);
@@ -314,7 +314,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
       }
     });
 
-    return () => { unsubscribe(); unsubUsers(); };
+    return () => unsubscribe();
   }, [venueId]);
 
   // Auto-switch to the queue containing the focused ticket when tapping a notification
@@ -330,79 +330,16 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
 
   const videoRef = useRef(null);
 
+  const lastCameraScanRef = useRef({ code: '', at: 0 });
+
   const getCarMatchKey = (car) =>
     `${car.customerId || ''}_${(car.licensePlate || '').replace(/\s+/g, '').toUpperCase()}_${(car.make || '').trim().toUpperCase()}_${(car.model || '').trim().toUpperCase()}`;
 
-  const findActiveTicketsForCars = async (cars) => {
-    const combined = {};
-    activeTicketsRef.current.forEach((tk) => {
-      combined[tk.id] = tk;
-    });
-
-    const uniquePlates = [...new Set(cars.map((c) => (c.licensePlate || '').trim().toUpperCase()).filter(Boolean))];
-    const uniqueCustomers = [...new Set(cars.map((c) => c.customerId).filter(Boolean))];
-
-    const queries = [
-      ...uniquePlates.map((plate) =>
-        get(query(ref(db, 'tickets'), orderByChild('plateKey'), equalTo(plate))).catch(() => null)
-      ),
-      ...uniqueCustomers.map((cid) =>
-        get(query(ref(db, 'tickets'), orderByChild('customerId'), equalTo(cid))).catch(() => null)
-      )
-    ];
-
-    const snaps = await Promise.all(queries);
-    snaps.forEach((snap) => {
-      if (snap && snap.exists()) {
-        const val = snap.val();
-        Object.keys(val).forEach((id) => {
-          if (val[id]?.status !== 'retrieved') {
-            combined[id] = { id, ...val[id] };
-          }
-        });
-      }
-    });
-
-    const activeList = Object.values(combined).filter((tk) => tk.status !== 'retrieved');
-    const parkedMap = {};
-
-    cars.forEach((car) => {
-      const targetPlate = (car.licensePlate || '').replace(/\s+/g, '').toUpperCase();
-      const targetMake = (car.make || '').trim().toUpperCase();
-      const targetModel = (car.model || '').trim().toUpperCase();
-
-      const hit = activeList.find((tk) => {
-        const samePlate =
-          tk.vehicle?.licensePlate &&
-          tk.vehicle.licensePlate.replace(/\s+/g, '').toUpperCase() === targetPlate;
-        if (!samePlate) return false;
-        const tkMake = (tk.vehicle?.make || '').trim().toUpperCase();
-        const tkModel = (tk.vehicle?.model || '').trim().toUpperCase();
-        if (tkMake && targetMake && tkMake !== targetMake) return false;
-        if (tkModel && targetModel && tkModel !== targetModel) return false;
-        return true;
-      });
-
-      if (hit) {
-        parkedMap[getCarMatchKey(car)] = {
-          ticketId: hit.id,
-          venueId: hit.venueId,
-          isSameVenue: hit.venueId === venueId,
-          spot: hit.parkingSpot || 'Draft'
-        };
-      }
-    });
-
-    return parkedMap;
-  };
-
-  const selectMatchedCar = async (match, precheckedMap = null) => {
-    const map = precheckedMap || (await findActiveTicketsForCars([match]));
-    const alreadyParked = map[getCarMatchKey(match)];
+  const selectMatchedCar = (match, precheckedMap = scanParkedMap) => {
+    const alreadyParked = match.alreadyParked || precheckedMap[getCarMatchKey(match)];
 
     if (alreadyParked) {
       const carDesc = `${match.make} ${match.model || ''} (${match.licensePlate})`;
-      setScanParkedMap((prev) => ({ ...prev, ...map }));
       setScanError(
         alreadyParked.isSameVenue
           ? t('errAlreadyParkedHere', { car: carDesc, spot: alreadyParked.spot })
@@ -419,26 +356,32 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
     setScannedVipPrefill(match);
   };
 
-  const matchScannedCode = async (rawText) => {
+  const matchScannedCode = async (rawText, fromCamera = false) => {
     if (scanBusyRef.current) return false;
     const qStr = String(rawText || '').trim().toUpperCase();
     if (!qStr) return false;
-    const cleanQuery = qStr.replace(/\s+/g, '');
 
-    const codeMatches = registeredVipCars.filter((c) =>
-      (c.vipCode && c.vipCode.toUpperCase() === qStr) ||
-      (c.rawCode && c.rawCode === cleanQuery)
-    );
-    const plateMatches = registeredVipCars.filter((c) =>
-      c.licensePlate && c.licensePlate.replace(/\s+/g, '').toUpperCase() === cleanQuery
-    );
-
-    const matches = codeMatches.length > 0 ? codeMatches : plateMatches;
-    if (matches.length === 0) return false;
+    if (fromCamera) {
+      const now = Date.now();
+      if (lastCameraScanRef.current.code === qStr && now - lastCameraScanRef.current.at < 2500) {
+        return false;
+      }
+      lastCameraScanRef.current = { code: qStr, at: now };
+    }
 
     scanBusyRef.current = true;
     try {
-      const parkedMap = await findActiveTicketsForCars(matches);
+      const callLookup = httpsCallable(functions, 'lookupGuestPass');
+      const res = await callLookup({ codeOrPlate: qStr, venueId });
+      const matches = Array.isArray(res.data?.matches) ? res.data.matches : [];
+      if (matches.length === 0) return false;
+
+      const parkedMap = {};
+      matches.forEach((car) => {
+        if (car.alreadyParked) {
+          parkedMap[getCarMatchKey(car)] = car.alreadyParked;
+        }
+      });
       setScanParkedMap(parkedMap);
 
       if (matches.length === 1) {
@@ -454,13 +397,16 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
           );
           return true;
         }
-        await selectMatchedCar(onlyCar, parkedMap);
+        selectMatchedCar(onlyCar, parkedMap);
         return true;
       }
 
       setScanError('');
       setScanMatches(matches);
       return true;
+    } catch (err) {
+      console.error('Pass lookup failed:', err);
+      return false;
     } finally {
       scanBusyRef.current = false;
     }
@@ -508,7 +454,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
             if (nativeDetector) {
               const codes = await nativeDetector.detect(videoRef.current);
               if (codes.length > 0 && codes[0].rawValue) {
-                matchScannedCode(codes[0].rawValue);
+                matchScannedCode(codes[0].rawValue, true);
               }
             } else if (window.jsQR) {
               canvas.width = videoRef.current.videoWidth;
@@ -517,7 +463,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
               const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
               const code = window.jsQR(imgData.data, imgData.width, imgData.height);
               if (code && code.data) {
-                matchScannedCode(code.data);
+                matchScannedCode(code.data, true);
               }
             }
           } catch (e) { /* ignore frame read errors */ }
@@ -534,12 +480,12 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
       if (scanInterval) clearInterval(scanInterval);
       if (stream) stream.getTracks().forEach(tr => tr.stop());
     };
-  }, [showScannerModal, registeredVipCars]);
+  }, [showScannerModal, venueId]);
 
   const handleVipScanLookup = async (e) => {
     e.preventDefault();
     setScanError('');
-    const found = await matchScannedCode(scanInputCode);
+    const found = await matchScannedCode(scanInputCode, false);
     if (!found) {
       setScanError(t('errNoCarFound'));
     }
@@ -1545,13 +1491,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
           prefillVipData={scannedVipPrefill}
           valetName={effectiveShiftName}
           valetPhone={effectiveShiftPhone}
-          lockDetails={Boolean(
-            scannedVipPrefill ||
-            draftToEdit?.customerId ||
-            registeredVipCars.some(
-              c => c.licensePlate && c.licensePlate.toUpperCase() === draftToEdit?.vehicle?.licensePlate?.toUpperCase()
-            )
-          )}
+          lockDetails={Boolean(scannedVipPrefill || draftToEdit?.customerId)}
         />
       )}
 
