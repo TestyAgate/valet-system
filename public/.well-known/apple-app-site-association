@@ -1,4 +1,34 @@
 {
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "555C5JY7F8.com.tapbring.app"
+        ],
+        "components": [
+          {
+            "/": "/privacy*",
+            "exclude": true
+          },
+          {
+            "/": "/terms*",
+            "exclude": true
+          },
+          {
+            "/": "/delete-account*",
+            "exclude": true
+          },
+          {
+            "/": "/.well-known/*",
+            "exclude": true
+          },
+          {
+            "/": "/*"
+          }
+        ]
+      }
+    ]
+  },
   "webcredentials": {
     "apps": [
       "555C5JY7F8.com.tapbring.app"
