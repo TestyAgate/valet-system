@@ -1,3 +1,20 @@
+import { Capacitor } from '@capacitor/core';
+
+export function isNativeApp() {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (Capacitor && typeof Capacitor.isNativePlatform === 'function' && Capacitor.isNativePlatform()) {
+      return true;
+    }
+  } catch {
+    // Fallback to runtime window/protocol checks below
+  }
+  if (window.Capacitor?.isNativePlatform?.()) {
+    return true;
+  }
+  return window.location.protocol === 'capacitor:';
+}
+
 export function detectAppMode() {
   if (typeof window === 'undefined') return false;
 
@@ -13,7 +30,7 @@ export function detectAppMode() {
   if (sessionStorage.getItem('sky_force_app_mode') === '1') return true;
 
   // Native Capacitor shell
-  if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
+  if (isNativeApp()) {
     return true;
   }
 

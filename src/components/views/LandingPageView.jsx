@@ -7,6 +7,7 @@ import HotelApplyModal from '../modals/HotelApplyModal';
 import { BRAND_CONFIG } from '../../config/brandConfig';
 import { STARTUP_PLANS, getLocalizedPlan } from '../../config/planConfig';
 import { TapbringWordmark } from '../common/TapbringMark';
+import StoreDownloadBadges from '../common/StoreDownloadBadges';
 
 export default function LandingPageView({ onNavigateAuth, onOpenTicket }) {
   const { t, lang, isRtl } = useLanguage();
@@ -177,6 +178,8 @@ export default function LandingPageView({ onNavigateAuth, onOpenTicket }) {
               />
               <button type="submit" className="btn-blue" style={{ width: 'auto', padding: '10px 20px', fontSize: '0.9rem', whiteSpace: 'nowrap', flexShrink: 0 }}>{t('trackCar')}</button>
             </form>
+
+            <StoreDownloadBadges />
           </div>
         </section>
       </div>

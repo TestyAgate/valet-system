@@ -1801,4 +1801,197 @@ export const vibrantStyles = `
     display: inline-block;
     flex-shrink: 0;
   }
+
+  /* --- VALET SCANNER LOAD BUTTON, SPINNER & ERROR BANNER --- */
+  @keyframes tbSpinnerRotate {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  .scanner-lookup-form {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    margin-block-end: 16px;
+  }
+  .scanner-lookup-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 46px;
+    border-radius: 12px !important;
+    padding-inline: 14px !important;
+    text-transform: uppercase;
+    font-weight: 700 !important;
+    font-variant-numeric: tabular-nums;
+  }
+  .scanner-lookup-input[dir="ltr"] {
+    unicode-bidi: isolate;
+  }
+  .scanner-load-btn {
+    width: auto !important;
+    min-width: 124px;
+    height: 46px;
+    flex-shrink: 0;
+    border-radius: 12px !important;
+    padding-block: 0 !important;
+    padding-inline: 18px !important;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    white-space: nowrap !important;
+    border: 1.5px solid transparent !important;
+    box-sizing: border-box;
+    transition: background 180ms ease-out, border-color 180ms ease-out, color 180ms ease-out, box-shadow 180ms ease-out, transform 180ms ease-out !important;
+  }
+  .scanner-load-btn[aria-busy="true"],
+  .scanner-load-btn:disabled {
+    background: #070d19 !important;
+    color: #f8fafc !important;
+    border-color: rgba(16, 185, 129, 0.55) !important;
+    box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+    cursor: not-allowed !important;
+    transform: none !important;
+  }
+  .scanner-load-spinner {
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    border: 2px solid rgba(16, 185, 129, 0.25);
+    border-top-color: #10b981;
+    animation: tbSpinnerRotate 0.7s linear infinite;
+    flex-shrink: 0;
+    box-sizing: border-box;
+  }
+  .scanner-error-banner {
+    width: 100%;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding-block: 10px;
+    padding-inline: 12px;
+    border-radius: 12px;
+    margin-block-end: 12px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    text-align: start;
+    background: #fef2f2;
+    color: #b91c1c;
+    border: 1px solid rgba(239, 68, 68, 0.3);
+  }
+  [data-theme="dark"] .scanner-error-banner {
+    background: rgba(239, 68, 68, 0.14);
+    color: #fca5a5;
+    border-color: rgba(239, 68, 68, 0.45);
+  }
+
+  /* --- WEB APP STORE / GOOGLE PLAY BADGES (DARK LUXURY) --- */
+  .store-badges-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 12px;
+    margin-block-start: 18px;
+    width: 100%;
+    max-width: 480px;
+    box-sizing: border-box;
+  }
+  .store-badge-btn,
+  .landing-light-lock .store-badge-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 48px;
+    padding-block: 8px;
+    padding-inline: 16px;
+    border-radius: 12px;
+    background: #0f172a !important;
+    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    color: #f8fafc !important;
+    text-decoration: none;
+    text-align: start;
+    box-sizing: border-box;
+    font-family: var(--font-ui);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 8px 22px rgba(2, 6, 23, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    transition: border-color 180ms ease-out, box-shadow 180ms ease-out, background 180ms ease-out, transform 180ms ease-out;
+  }
+  .store-badge-btn--live {
+    cursor: pointer;
+  }
+  .store-badge-btn--live:hover,
+  .landing-light-lock .store-badge-btn--live:hover {
+    background: #162036 !important;
+    border-color: rgba(16, 185, 129, 0.65) !important;
+    box-shadow: 0 10px 26px rgba(16, 185, 129, 0.18), 0 0 0 1px rgba(16, 185, 129, 0.25);
+    transform: translateY(-1px);
+  }
+  .store-badge-btn--live:focus-visible,
+  .landing-light-lock .store-badge-btn--live:focus-visible {
+    outline: none;
+    border-color: #10b981 !important;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.32);
+  }
+  .store-badge-btn--live:active {
+    transform: scale(0.98);
+  }
+  .store-badge-btn--soon,
+  .landing-light-lock .store-badge-btn--soon {
+    background: rgba(15, 23, 42, 0.72) !important;
+    border-color: rgba(255, 255, 255, 0.08) !important;
+    color: #94a3b8 !important;
+    cursor: default;
+    user-select: none;
+    box-shadow: none;
+  }
+  .store-badge-icon {
+    flex-shrink: 0;
+    color: #f8fafc;
+  }
+  .store-badge-btn--soon .store-badge-icon {
+    color: #94a3b8;
+    opacity: 0.75;
+  }
+  .store-badge-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    line-height: 1.15;
+    min-width: 0;
+  }
+  .store-badge-eyebrow {
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+    color: #cbd5e1;
+    white-space: nowrap;
+  }
+  .store-badge-eyebrow--soon {
+    color: #fbbf24;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .store-badge-title {
+    font-size: 0.98rem;
+    font-weight: 800;
+    letter-spacing: -0.2px;
+    color: #f8fafc;
+    white-space: nowrap;
+    unicode-bidi: isolate;
+  }
+  .store-badge-title--soon {
+    color: #cbd5e1;
+    font-weight: 700;
+  }
+  @media (max-width: 768px) {
+    .store-badges-row {
+      max-width: 100%;
+    }
+    .store-badge-btn {
+      flex: 1 1 155px;
+      justify-content: center;
+    }
+  }
 `;

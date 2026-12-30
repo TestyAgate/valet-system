@@ -47,8 +47,18 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
   const [scanError, setScanError] = useState('');
   const [scanMatches, setScanMatches] = useState([]);
   const [scanParkedMap, setScanParkedMap] = useState({});
+  const [isLoading, setIsLoading] = useState(false);
   const scanBusyRef = useRef(false);
+  const scannerSessionRef = useRef(0);
+  const isMountedRef = useRef(true);
   const [scannedVipPrefill, setScannedVipPrefill] = useState(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const [quickQrId, setQuickQrId] = useState(null);
   const [draftToEdit, setDraftToEdit] = useState(null);
@@ -288,32 +298,6 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
       }
     });
 
-    const unsubUsers = onValue(ref(db, 'users'), (snap) => {
-      if (snap.exists()) {
-        const usersObj = snap.val();
-        const vipList = [];
-        Object.keys(usersObj).forEach(uid => {
-          const u = usersObj[uid];
-          if (u.garage) {
-            const isVip = Boolean(u.isVipMember);
-            Object.values(u.garage).forEach(car => {
-              const rawDigits = String(car.vipCode || u.vipCode || '').replace(/\D/g, '');
-              vipList.push({
-                ...car,
-                rawCode: rawDigits,
-                vipCode: isVip ? `VIP-${rawDigits}` : rawDigits,
-                customerId: uid,
-                ownerName: u.name || 'Guest',
-                phone: u.phone || '',
-                isVipMember: isVip
-              });
-            });
-          }
-        });
-        setRegisteredVipCars(vipList);
-      }
-    });
-
     return () => unsubscribe();
   }, [venueId]);
 
@@ -335,6 +319,26 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
   const getCarMatchKey = (car) =>
     `${car.customerId || ''}_${(car.licensePlate || '').replace(/\s+/g, '').toUpperCase()}_${(car.make || '').trim().toUpperCase()}_${(car.model || '').trim().toUpperCase()}`;
 
+  const openScannerModal = () => {
+    scannerSessionRef.current += 1;
+    scanBusyRef.current = false;
+    setIsLoading(false);
+    setScanError('');
+    setScanMatches([]);
+    setScanParkedMap({});
+    setShowScannerModal(true);
+  };
+
+  const closeScannerModal = () => {
+    scannerSessionRef.current += 1;
+    scanBusyRef.current = false;
+    setIsLoading(false);
+    setShowScannerModal(false);
+    setScanMatches([]);
+    setScanParkedMap({});
+    setScanError('');
+  };
+
   const selectMatchedCar = (match, precheckedMap = scanParkedMap) => {
     const alreadyParked = match.alreadyParked || precheckedMap[getCarMatchKey(match)];
 
@@ -348,6 +352,9 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
       return;
     }
 
+    scannerSessionRef.current += 1;
+    scanBusyRef.current = false;
+    setIsLoading(false);
     setShowScannerModal(false);
     setScanInputCode('');
     setScanMatches([]);
@@ -357,24 +364,29 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
   };
 
   const matchScannedCode = async (rawText, fromCamera = false) => {
-    if (scanBusyRef.current) return false;
+    if (scanBusyRef.current) return 'busy';
     const qStr = String(rawText || '').trim().toUpperCase();
-    if (!qStr) return false;
+    if (!qStr) return 'empty';
 
     if (fromCamera) {
       const now = Date.now();
       if (lastCameraScanRef.current.code === qStr && now - lastCameraScanRef.current.at < 2500) {
-        return false;
+        return 'busy';
       }
       lastCameraScanRef.current = { code: qStr, at: now };
     }
 
+    const activeSession = scannerSessionRef.current;
     scanBusyRef.current = true;
+    setIsLoading(true);
     try {
       const callLookup = httpsCallable(functions, 'lookupGuestPass');
       const res = await callLookup({ codeOrPlate: qStr, venueId });
+      if (!isMountedRef.current || scannerSessionRef.current !== activeSession) {
+        return 'cancelled';
+      }
       const matches = Array.isArray(res.data?.matches) ? res.data.matches : [];
-      if (matches.length === 0) return false;
+      if (matches.length === 0) return 'not_found';
 
       const parkedMap = {};
       matches.forEach((car) => {
@@ -395,20 +407,26 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
               ? t('errAlreadyParkedHere', { car: carDesc, spot: hit.spot })
               : t('errParkedElsewhere', { car: carDesc })
           );
-          return true;
+          return 'matched';
         }
         selectMatchedCar(onlyCar, parkedMap);
-        return true;
+        return 'matched';
       }
 
       setScanError('');
       setScanMatches(matches);
-      return true;
+      return 'matched';
     } catch (err) {
       console.error('Pass lookup failed:', err);
-      return false;
+      if (!isMountedRef.current || scannerSessionRef.current !== activeSession) {
+        return 'cancelled';
+      }
+      return 'error';
     } finally {
-      scanBusyRef.current = false;
+      if (scannerSessionRef.current === activeSession) {
+        scanBusyRef.current = false;
+        if (isMountedRef.current) setIsLoading(false);
+      }
     }
   };
 
@@ -477,6 +495,9 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
 
     return () => {
       isCancelled = true;
+      scannerSessionRef.current += 1;
+      scanBusyRef.current = false;
+      if (isMountedRef.current) setIsLoading(false);
       if (scanInterval) clearInterval(scanInterval);
       if (stream) stream.getTracks().forEach(tr => tr.stop());
     };
@@ -484,9 +505,23 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
 
   const handleVipScanLookup = async (e) => {
     e.preventDefault();
+    if (isLoading || scanBusyRef.current) return;
     setScanError('');
-    const found = await matchScannedCode(scanInputCode, false);
-    if (!found) {
+    setScanMatches([]);
+    setScanParkedMap({});
+
+    const trimmedCode = String(scanInputCode || '').trim();
+    if (!trimmedCode) {
+      setScanError(t('errNoCarFound'));
+      return;
+    }
+
+    const activeSession = scannerSessionRef.current;
+    const result = await matchScannedCode(trimmedCode, false);
+    if (!isMountedRef.current || scannerSessionRef.current !== activeSession) return;
+    if (result === 'error') {
+      setScanError(t('errLookupFailed'));
+    } else if (result === 'not_found' || result === 'empty') {
       setScanError(t('errNoCarFound'));
     }
   };
@@ -1132,7 +1167,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
         {/* QUICK ACTIONS BAR */}
         <div className="valet-actions-bar">
           <button
-            onClick={() => { setScanError(''); setScanMatches([]); setScanParkedMap({}); setShowScannerModal(true); }}
+            onClick={openScannerModal}
             className="btn-green"
             style={{ padding: '13px 14px', fontSize: '0.92rem' }}
           >
@@ -1627,26 +1662,42 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
             </div>
 
             {scanError && (
-              <div className="inline-icon-row" style={{ width: '100%', boxSizing: 'border-box', justifyContent: 'center', background: '#fef2f2', color: 'var(--danger-red)', padding: '10px', borderRadius: '8px', marginBottom: '12px', fontSize: '0.85rem', fontWeight: 700 }}>
-                <AlertTriangle size={15} strokeWidth={2.4} />
+              <div className="scanner-error-banner" role="alert" aria-live="polite">
+                <AlertTriangle size={15} strokeWidth={2.4} style={{ flexShrink: 0 }} />
                 <span>{scanError}</span>
               </div>
             )}
 
-            <form onSubmit={handleVipScanLookup} style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+            <form onSubmit={handleVipScanLookup} className="scanner-lookup-form">
               <input
                 type="text"
+                dir={scanInputCode ? 'ltr' : undefined}
                 placeholder={t('passCodeOrPlatePlaceholder')}
-                className="vibrant-input"
-                style={{ textTransform: 'uppercase', fontWeight: 700 }}
+                className="vibrant-input scanner-lookup-input"
+                style={scanInputCode ? { unicodeBidi: 'isolate' } : undefined}
                 value={scanInputCode}
-                onChange={(e) => { setScanInputCode(e.target.value); setScanMatches([]); setScanParkedMap({}); setScanError(''); }}
+                readOnly={isLoading}
+                onChange={(e) => {
+                  if (isLoading) return;
+                  setScanInputCode(e.target.value);
+                  setScanMatches([]);
+                  setScanParkedMap({});
+                  setScanError('');
+                }}
               />
-              <button type="submit" className="btn-green" style={{ width: 'auto', padding: '0 20px' }}>{t('loadBtn')}</button>
+              <button
+                type="submit"
+                className="btn-green scanner-load-btn"
+                disabled={isLoading}
+                aria-busy={isLoading ? 'true' : 'false'}
+              >
+                {isLoading && <span className="scanner-load-spinner" aria-hidden="true" />}
+                <span>{t('loadBtn')}</span>
+              </button>
             </form>
 
             {scanMatches.length > 0 && (
-              <div style={{ textAlign: isRtl ? 'right' : 'left', marginBottom: '16px' }}>
+              <div style={{ textAlign: 'start', marginBlockEnd: '16px' }}>
                 {scanMatches.length > 1 && (
                   <p className="inline-icon-row" style={{ margin: '0 0 8px 0', fontSize: '0.82rem', fontWeight: 800, color: 'var(--warning-yellow)', textTransform: 'uppercase' }}>
                     <AlertTriangle size={14} strokeWidth={2.4} />
@@ -1664,7 +1715,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
                         onClick={() => selectMatchedCar(car, scanParkedMap)}
                         style={{
                           width: '100%',
-                          textAlign: isRtl ? 'right' : 'left',
+                          textAlign: 'start',
                           padding: '12px 14px',
                           borderRadius: '12px',
                           border: isParked ? '1.5px solid rgba(239, 68, 68, 0.55)' : '1.5px solid var(--card-border)',
@@ -1686,7 +1737,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
                             {car.isVipMember && <Crown size={14} strokeWidth={2.4} color="#f59e0b" />}
                           </div>
                           <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                            {car.color || '-'} • {car.ownerName} • {car.vipCode}
+                            {car.color || '-'} • {car.ownerName} • <span dir="ltr" style={{ unicodeBidi: 'isolate' }}>{car.vipCode}</span>
                           </div>
                         </div>
                         {isParked ? (
@@ -1720,7 +1771,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
               </div>
             )}
 
-            <button onClick={() => { setShowScannerModal(false); setScanMatches([]); setScanParkedMap({}); setScanError(''); }} className="btn-outline" style={{ width: '100%', padding: '14px' }}>{t('closeScanner')}</button>
+            <button type="button" onClick={closeScannerModal} className="btn-outline" style={{ width: '100%', padding: '14px' }}>{t('closeScanner')}</button>
           </div>
         </div>
       )}

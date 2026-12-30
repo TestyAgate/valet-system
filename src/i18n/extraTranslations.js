@@ -83,7 +83,11 @@ export const EXTRA_TRANSLATIONS = {
     b2bEyebrow: 'For Hotels, Resorts & Fine Dining',
     b2bTitle: 'Upgrade Your Venue to Tapbring SaaS',
     b2bDesc: 'Multi-tenant cloud dispatch, custom interactive floor maps, dedicated wash bay pipelines, and instant mobile tipping for your valet runners.',
-    partnerPortalLogin: 'Partner Portal Login'
+    partnerPortalLogin: 'Partner Portal Login',
+    downloadOnThe: 'Download on the',
+    comingSoon: 'Coming Soon',
+    appStoreAriaLabel: 'Download Tapbring on the App Store',
+    googlePlayComingSoonAria: 'Google Play — Coming Soon'
   },
   ar: {
     backToHome: 'العودة للرئيسية',
@@ -169,7 +173,11 @@ export const EXTRA_TRANSLATIONS = {
     b2bEyebrow: 'للفنادق والمنتجعات والمطاعم الفاخرة',
     b2bTitle: 'ارتقِ بمنشأتك مع Tapbring SaaS',
     b2bDesc: 'إدارة سحابية متكاملة، خرائط مواقف تفاعلية، مسار غسيل مخصص، وإكراميات فورية لفريقك.',
-    partnerPortalLogin: 'دخول بوابة الشركاء'
+    partnerPortalLogin: 'دخول بوابة الشركاء',
+    downloadOnThe: 'حمّله من',
+    comingSoon: 'قريباً',
+    appStoreAriaLabel: 'حمّل Tapbring من App Store',
+    googlePlayComingSoonAria: 'Google Play — قريباً'
   },
   he: {
     backToHome: 'חזרה לדף הבית',
@@ -255,7 +263,11 @@ export const EXTRA_TRANSLATIONS = {
     b2bEyebrow: 'למלונות, ריזורטים ומסעדות יוקרה',
     b2bTitle: 'שדרג את המתחם שלך ל-Tapbring SaaS',
     b2bDesc: 'ניהול ענן, מפות חניה אינטראקטיביות, מערך שטיפה וטיפים דיגיטליים לצוות.',
-    partnerPortalLogin: 'כניסת פורטל שותפים'
+    partnerPortalLogin: 'כניסת פורטל שותפים',
+    downloadOnThe: 'הורדה מ-',
+    comingSoon: 'בקרוב',
+    appStoreAriaLabel: 'הורד את Tapbring מ-App Store',
+    googlePlayComingSoonAria: 'Google Play — בקרוב'
   },
   ru: {
     backToHome: 'На главную',
@@ -341,7 +353,11 @@ export const EXTRA_TRANSLATIONS = {
     b2bEyebrow: 'Для отелей, курортов и ресторанов',
     b2bTitle: 'Подключите ваш объект к Tapbring SaaS',
     b2bDesc: 'Облачная диспетчерская, интерактивные карты парковок, автомойка и мобильные чаевые.',
-    partnerPortalLogin: 'Вход для партнеров'
+    partnerPortalLogin: 'Вход для партнеров',
+    downloadOnThe: 'Загрузить в',
+    comingSoon: 'Скоро',
+    appStoreAriaLabel: 'Загрузить Tapbring в App Store',
+    googlePlayComingSoonAria: 'Google Play — Скоро'
   },
   fr: {
     backToHome: 'Retour à l’accueil',
@@ -427,7 +443,11 @@ export const EXTRA_TRANSLATIONS = {
     b2bEyebrow: 'Pour Hôtels, Resorts & Restaurants',
     b2bTitle: 'Passez Votre Établissement à Tapbring SaaS',
     b2bDesc: 'Dispatch cloud, plans interactifs, suivi de lavage et pourboires mobiles.',
-    partnerPortalLogin: 'Portail Partenaires'
+    partnerPortalLogin: 'Portail Partenaires',
+    downloadOnThe: 'Télécharger dans',
+    comingSoon: 'Bientôt disponible',
+    appStoreAriaLabel: 'Télécharger Tapbring sur l’App Store',
+    googlePlayComingSoonAria: 'Google Play — Bientôt disponible'
   },
   zh: {
     backToHome: '返回首页',
@@ -513,7 +533,11 @@ export const EXTRA_TRANSLATIONS = {
     b2bEyebrow: '面向酒店、度假村与高端餐厅',
     b2bTitle: '升级至 Tapbring SaaS 系统',
     b2bDesc: '云端多租户调度、交互式车位地图、洗车流程及移动小费系统。',
-    partnerPortalLogin: '合作伙伴登录'
+    partnerPortalLogin: '合作伙伴登录',
+    downloadOnThe: '前往下载',
+    comingSoon: '即将推出',
+    appStoreAriaLabel: '在 App Store 下载 Tapbring',
+    googlePlayComingSoonAria: 'Google Play — 即将推出'
   },
   hi: {
     backToHome: 'होम पर वापस',
@@ -599,7 +623,11 @@ export const EXTRA_TRANSLATIONS = {
     b2bEyebrow: 'होटल, रिसॉर्ट और रेस्तरां के लिए',
     b2bTitle: 'अपने वेन्यू को Tapbring SaaS से अपग्रेड करें',
     b2bDesc: 'क्लाउड डिस्पैच, इंटरैक्टिव पार्किंग मैप, वॉश बे और मोबाइल टिपिंग।',
-    partnerPortalLogin: 'पार्टनर पोर्टल लॉगिन'
+    partnerPortalLogin: 'पार्टनर पोर्टल लॉगिन',
+    downloadOnThe: 'डाउनलोड करें',
+    comingSoon: 'जल्द आ रहा है',
+    appStoreAriaLabel: 'App Store से Tapbring डाउनलोड करें',
+    googlePlayComingSoonAria: 'Google Play — जल्द आ रहा है'
   },
   ur: {
     backToHome: 'ہوم پر واپس',
@@ -685,7 +713,11 @@ export const EXTRA_TRANSLATIONS = {
     b2bEyebrow: 'ہوٹلز، ریزورٹس اور ریسٹورنٹس کے لیے',
     b2bTitle: 'اپنے مقام کو Tapbring SaaS پر اپ گریڈ کریں',
     b2bDesc: 'کلاؤڈ ڈسپیچ، انٹرایکٹو پارکنگ میپ، واش بے اور موبائل ٹپنگ۔',
-    partnerPortalLogin: 'پارٹنر پورٹل لاگ ان'
+    partnerPortalLogin: 'پارٹنر پورٹل لاگ ان',
+    downloadOnThe: 'ڈاؤن لوڈ کریں',
+    comingSoon: 'جلد آ رہا ہے',
+    appStoreAriaLabel: 'App Store سے Tapbring ڈاؤن لوڈ کریں',
+    googlePlayComingSoonAria: 'Google Play — جلد آ رہا ہے'
   },
   es: {
     backToHome: 'Volver al inicio',
@@ -771,7 +803,11 @@ export const EXTRA_TRANSLATIONS = {
     b2bEyebrow: 'Para Hoteles, Resorts y Restaurantes',
     b2bTitle: 'Lleva tu Local a Tapbring SaaS',
     b2bDesc: 'Despacho en la nube, mapas interactivos, lavado y propinas móviles.',
-    partnerPortalLogin: 'Portal de Socios'
+    partnerPortalLogin: 'Portal de Socios',
+    downloadOnThe: 'Descárgalo en',
+    comingSoon: 'Próximamente',
+    appStoreAriaLabel: 'Descargar Tapbring en App Store',
+    googlePlayComingSoonAria: 'Google Play — Próximamente'
   },
   de: {
     backToHome: 'Zur Startseite',
@@ -857,7 +893,11 @@ export const EXTRA_TRANSLATIONS = {
     b2bEyebrow: 'Für Hotels, Resorts & Gastronomie',
     b2bTitle: 'Upgraden Sie Ihr Haus auf Tapbring SaaS',
     b2bDesc: 'Cloud-Dispatch, interaktive Parkpläne, Waschstraßen-Pipeline und mobiles Trinkgeld.',
-    partnerPortalLogin: 'Partner-Portal Login'
+    partnerPortalLogin: 'Partner-Portal Login',
+    downloadOnThe: 'Laden im',
+    comingSoon: 'Demnächst',
+    appStoreAriaLabel: 'Tapbring im App Store laden',
+    googlePlayComingSoonAria: 'Google Play — Demnächst'
   },
   it: {
     backToHome: 'Torna alla home',
@@ -943,7 +983,11 @@ export const EXTRA_TRANSLATIONS = {
     b2bEyebrow: 'Per Hotel, Resort e Ristoranti',
     b2bTitle: 'Porta la tua Struttura su Tapbring SaaS',
     b2bDesc: 'Gestione cloud, mappe interattive, lavaggio dedicato e mance digitali.',
-    partnerPortalLogin: 'Portale Partner'
+    partnerPortalLogin: 'Portale Partner',
+    downloadOnThe: 'Scarica su',
+    comingSoon: 'Prossimamente',
+    appStoreAriaLabel: 'Scarica Tapbring su App Store',
+    googlePlayComingSoonAria: 'Google Play — Prossimamente'
   },
   tr: {
     backToHome: 'Ana Sayfaya Dön',
@@ -1029,6 +1073,10 @@ export const EXTRA_TRANSLATIONS = {
     b2bEyebrow: 'Oteller, Tatil Köyleri ve Restoranlar İçin',
     b2bTitle: 'Mekanınızı Tapbring SaaS ile Yükseltin',
     b2bDesc: 'Bulut tabanlı yönetim, interaktif otopark haritası, yıkama takibi ve mobil bahşiş.',
-    partnerPortalLogin: 'İş Ortağı Girişi'
+    partnerPortalLogin: 'İş Ortağı Girişi',
+    downloadOnThe: 'İndirin',
+    comingSoon: 'Yakında',
+    appStoreAriaLabel: 'Tapbring’i App Store’dan indirin',
+    googlePlayComingSoonAria: 'Google Play — Yakında'
   }
 };
