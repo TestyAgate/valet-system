@@ -17,6 +17,15 @@ admin.initializeApp();
 const db = admin.database();
 const messaging = admin.messaging();
 
+function normalizeLookupToken(value) {
+  return String(value || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[\s\-–—._/]+/g, "");
+}
+
+const MAX_PARTIAL_PLATE_MATCHES = 10;
+
 exports.lookupGuestPass = onCall(
   { region: "europe-west1", enforceAppCheck: true },
   async (request) => {
@@ -32,8 +41,14 @@ exports.lookupGuestPass = onCall(
     }
 
     const rawQuery = String(request.data?.codeOrPlate || "").trim().toUpperCase();
-    const cleanQuery = rawQuery.replace(/\s+/g, "");
+    const cleanQuery = normalizeLookupToken(rawQuery);
     if (cleanQuery.length < 3) return { matches: [] };
+
+    const isExplicitVipCode = /^VIP[\s\-–—]*\d+$/i.test(rawQuery);
+    const queryDigits = rawQuery.replace(/\D/g, "");
+    const isPureDigits = /^\d+$/.test(cleanQuery);
+    const codeLookupDigits = (isExplicitVipCode || isPureDigits) ? queryDigits : "";
+    const allowPartialPlate = !isExplicitVipCode && cleanQuery.length >= 4;
 
     let staffVenueId = String(caller.venueId || "");
     if (caller.role === "developer" && request.data?.venueId) {
@@ -48,7 +63,8 @@ exports.lookupGuestPass = onCall(
 
     const usersSnap = await db.ref("users").get();
     const codeMatches = [];
-    const plateMatches = [];
+    const exactPlateMatches = [];
+    const partialPlateMatches = [];
 
     usersSnap.forEach((child) => {
       const uid = child.key;
@@ -57,9 +73,10 @@ exports.lookupGuestPass = onCall(
       const isVip = Boolean(u.isVipMember);
 
       Object.values(u.garage).forEach((car) => {
+        if (!car || typeof car !== "object") return;
         const rawDigits = String(car.vipCode || u.vipCode || "").replace(/\D/g, "");
         const formattedVip = isVip ? `VIP-${rawDigits}` : rawDigits;
-        const plateClean = String(car.licensePlate || "").replace(/\s+/g, "").toUpperCase();
+        const plateClean = normalizeLookupToken(car.licensePlate);
 
         const item = {
           id: car.id || "",
@@ -75,28 +92,64 @@ exports.lookupGuestPass = onCall(
           isVipMember: isVip
         };
 
-        if ((formattedVip && formattedVip.toUpperCase() === rawQuery) || (rawDigits && rawDigits === cleanQuery)) {
+        const matchesPassCode =
+          Boolean(rawDigits) &&
+          Boolean(codeLookupDigits) &&
+          rawDigits === codeLookupDigits;
+        const matchesExactPlate = Boolean(plateClean) && plateClean === cleanQuery;
+
+        if (matchesPassCode) {
           codeMatches.push(item);
-        } else if (plateClean && plateClean === cleanQuery) {
-          plateMatches.push(item);
+        } else if (matchesExactPlate) {
+          exactPlateMatches.push(item);
+        } else if (allowPartialPlate && plateClean && plateClean.includes(cleanQuery)) {
+          const rank = plateClean.endsWith(cleanQuery)
+            ? 0
+            : plateClean.startsWith(cleanQuery)
+              ? 1
+              : 2;
+          partialPlateMatches.push({ item, rank });
         }
       });
     });
 
-    const matches = codeMatches.length > 0 ? codeMatches : plateMatches;
+    const seenTier1 = new Set();
+    const tier1Matches = [];
+    [...codeMatches, ...exactPlateMatches].forEach((car) => {
+      const dedupeKey = `${car.customerId}::${car.id || normalizeLookupToken(car.licensePlate)}::${car.make}::${car.model}`;
+      if (!seenTier1.has(dedupeKey)) {
+        seenTier1.add(dedupeKey);
+        tier1Matches.push(car);
+      }
+    });
+
+    let matches = tier1Matches;
+    if (matches.length === 0 && partialPlateMatches.length > 0) {
+      partialPlateMatches.sort((a, b) => a.rank - b.rank);
+      matches = partialPlateMatches.slice(0, MAX_PARTIAL_PLATE_MATCHES).map((entry) => entry.item);
+    }
+
     if (matches.length === 0) return { matches: [] };
 
     const results = [];
     for (const car of matches) {
-      const plateKey = String(car.licensePlate || "").trim().toUpperCase();
-      const targetPlate = plateKey.replace(/\s+/g, "");
+      const rawPlateKey = String(car.licensePlate || "").trim().toUpperCase();
+      const targetPlate = normalizeLookupToken(rawPlateKey);
       const targetMake = String(car.make || "").trim().toUpperCase();
       const targetModel = String(car.model || "").trim().toUpperCase();
 
-      const snaps = await Promise.all([
-        plateKey ? db.ref("tickets").orderByChild("plateKey").equalTo(plateKey).get() : null,
-        car.customerId ? db.ref("tickets").orderByChild("customerId").equalTo(car.customerId).get() : null
-      ]);
+      const queryPromises = [];
+      if (rawPlateKey) {
+        queryPromises.push(db.ref("tickets").orderByChild("plateKey").equalTo(rawPlateKey).get());
+      }
+      if (targetPlate && targetPlate !== rawPlateKey) {
+        queryPromises.push(db.ref("tickets").orderByChild("plateKey").equalTo(targetPlate).get());
+      }
+      if (car.customerId) {
+        queryPromises.push(db.ref("tickets").orderByChild("customerId").equalTo(car.customerId).get());
+      }
+
+      const snaps = await Promise.all(queryPromises);
 
       let activeHit = null;
       snaps.forEach((snap) => {
@@ -105,8 +158,8 @@ exports.lookupGuestPass = onCall(
           if (activeHit) return;
           const tk = tkSnap.val();
           if (!tk || tk.status === "retrieved") return;
-          const tkPlate = String(tk.vehicle?.licensePlate || "").replace(/\s+/g, "").toUpperCase();
-          if (tkPlate !== targetPlate) return;
+          const tkPlate = normalizeLookupToken(tk.vehicle?.licensePlate || tk.plateKey);
+          if (!tkPlate || tkPlate !== targetPlate) return;
           const tkMake = String(tk.vehicle?.make || "").trim().toUpperCase();
           const tkModel = String(tk.vehicle?.model || "").trim().toUpperCase();
           if (tkMake && targetMake && tkMake !== targetMake) return;
