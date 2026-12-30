@@ -27,6 +27,7 @@ import CustomConfirmWidget from '../common/CustomConfirmWidget';
 import { useTheme } from '../../context/ThemeContext';
 import { BRAND_CONFIG } from '../../config/brandConfig';
 import { TapbringWordmark } from '../common/TapbringMark';
+import { doesTicketMatchCar } from '../../utils/plateUtils';
 
 
 export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket, isAppMode = false, initialTab = 'garage' }) {
@@ -180,7 +181,11 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
     return '#34d399';
   };
 
-  const garageCars = userProfile?.garage ? Object.values(userProfile.garage) : [];
+  const garageCars = userProfile?.garage
+    ? Object.entries(userProfile.garage)
+        .filter(([, car]) => car && typeof car === 'object')
+        .map(([carKey, car]) => ({ ...car, id: car?.id || carKey }))
+    : [];
   const myPlates = garageCars.map(c => (c.licensePlate || '').toUpperCase()).filter(Boolean);
 
   useEffect(() => {
@@ -813,8 +818,8 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
             {/* UPGRADED LUXURY FLEET CARDS */}
             <div className="garage-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: '18px' }}>
               {garageCars.map(car => {
-                const isThisCarParked = activeParkedTickets.some(
-                  tk => (tk.vehicle?.licensePlate || '').toUpperCase() === (car.licensePlate || '').toUpperCase()
+                const isThisCarParked = activeParkedTickets.some((tk) =>
+                  doesTicketMatchCar(tk, { ...car, customerId: uid })
                 );
                 return (
                   <div key={car.id} className="garage-car-card-pro">

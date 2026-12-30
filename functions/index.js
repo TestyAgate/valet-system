@@ -24,6 +24,54 @@ function normalizeLookupToken(value) {
     .replace(/[\s\-–—._/]+/g, "");
 }
 
+function normalizePassCode(value) {
+  const raw = String(value || "").trim().toUpperCase();
+  if (!raw) return "";
+  return raw.replace(/^VIP[\s\-–—]*/i, "").replace(/[\s\-–—._/]+/g, "");
+}
+
+function doesTicketMatchCar(tk, car) {
+  if (!tk || !car || tk.status === "retrieved") return false;
+
+  const tkCustomerId = String(tk.customerId || "").trim();
+  const targetCustomerId = String(car.customerId || "").trim();
+
+  // Tier 1: Strict carId / garageCarId match
+  const tkCarId = String(tk.carId || tk.garageCarId || "").trim();
+  if (tkCarId) {
+    const targetCarId = String(car.id || car.carId || car.garageCarId || "").trim();
+    if (!targetCarId || tkCarId !== targetCarId) return false;
+    if (tkCustomerId && targetCustomerId && tkCustomerId !== targetCustomerId) return false;
+    return true;
+  }
+
+  // Tier 2: Strict vipCode / rawCode match
+  const tkCode = normalizePassCode(tk.vipCode || tk.rawCode);
+  if (tkCode) {
+    const targetCode = normalizePassCode(car.rawCode || car.vipCode);
+    if (!targetCode || tkCode !== targetCode) return false;
+    if (tkCustomerId && targetCustomerId && tkCustomerId !== targetCustomerId) return false;
+    return true;
+  }
+
+  // Tier 3: Legacy iOS 1.0 / manual walk-up fallback
+  if (tkCustomerId && targetCustomerId && tkCustomerId !== targetCustomerId) return false;
+
+  const tkPlate = normalizeLookupToken(tk.vehicle?.licensePlate || tk.plateKey);
+  const targetPlate = normalizeLookupToken(car.licensePlate);
+  if (!tkPlate || !targetPlate || tkPlate !== targetPlate) return false;
+
+  const tkMake = String(tk.vehicle?.make || "").trim().toUpperCase();
+  const targetMake = String(car.make || "").trim().toUpperCase();
+  if (tkMake && targetMake && tkMake !== targetMake) return false;
+
+  const tkModel = String(tk.vehicle?.model || "").trim().toUpperCase();
+  const targetModel = String(car.model || "").trim().toUpperCase();
+  if (tkModel && targetModel && tkModel !== targetModel) return false;
+
+  return true;
+}
+
 const MAX_PARTIAL_PLATE_MATCHES = 10;
 
 exports.lookupGuestPass = onCall(
@@ -72,14 +120,14 @@ exports.lookupGuestPass = onCall(
       if (!u || !u.garage) return;
       const isVip = Boolean(u.isVipMember);
 
-      Object.values(u.garage).forEach((car) => {
+      Object.entries(u.garage).forEach(([carKey, car]) => {
         if (!car || typeof car !== "object") return;
         const rawDigits = String(car.vipCode || u.vipCode || "").replace(/\D/g, "");
         const formattedVip = isVip ? `VIP-${rawDigits}` : rawDigits;
         const plateClean = normalizeLookupToken(car.licensePlate);
 
         const item = {
-          id: car.id || "",
+          id: car.id || carKey || "",
           make: car.make || "",
           model: car.model || "",
           color: car.color || "",
@@ -116,7 +164,7 @@ exports.lookupGuestPass = onCall(
     const seenTier1 = new Set();
     const tier1Matches = [];
     [...codeMatches, ...exactPlateMatches].forEach((car) => {
-      const dedupeKey = `${car.customerId}::${car.id || normalizeLookupToken(car.licensePlate)}::${car.make}::${car.model}`;
+      const dedupeKey = `${car.customerId}::${car.id || car.rawCode || normalizeLookupToken(car.licensePlate)}::${car.make}::${car.model}`;
       if (!seenTier1.has(dedupeKey)) {
         seenTier1.add(dedupeKey);
         tier1Matches.push(car);
@@ -135,8 +183,6 @@ exports.lookupGuestPass = onCall(
     for (const car of matches) {
       const rawPlateKey = String(car.licensePlate || "").trim().toUpperCase();
       const targetPlate = normalizeLookupToken(rawPlateKey);
-      const targetMake = String(car.make || "").trim().toUpperCase();
-      const targetModel = String(car.model || "").trim().toUpperCase();
 
       const queryPromises = [];
       if (rawPlateKey) {
@@ -153,23 +199,19 @@ exports.lookupGuestPass = onCall(
 
       let activeHit = null;
       snaps.forEach((snap) => {
-        if (!snap || !snap.exists() || activeHit) return;
+        if (!snap || !snap.exists() || activeHit?.isSameVenue) return;
         snap.forEach((tkSnap) => {
-          if (activeHit) return;
+          if (activeHit?.isSameVenue) return;
           const tk = tkSnap.val();
-          if (!tk || tk.status === "retrieved") return;
-          const tkPlate = normalizeLookupToken(tk.vehicle?.licensePlate || tk.plateKey);
-          if (!tkPlate || tkPlate !== targetPlate) return;
-          const tkMake = String(tk.vehicle?.make || "").trim().toUpperCase();
-          const tkModel = String(tk.vehicle?.model || "").trim().toUpperCase();
-          if (tkMake && targetMake && tkMake !== targetMake) return;
-          if (tkModel && targetModel && tkModel !== targetModel) return;
+          if (!doesTicketMatchCar(tk, car)) return;
 
           const isSameVenue = tk.venueId === staffVenueId;
-          activeHit = {
-            isSameVenue,
-            spot: isSameVenue ? (tk.parkingSpot || "Draft") : null
-          };
+          if (!activeHit || isSameVenue) {
+            activeHit = {
+              isSameVenue,
+              spot: isSameVenue ? (tk.parkingSpot || "Draft") : null
+            };
+          }
         });
       });
 

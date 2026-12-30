@@ -10,15 +10,22 @@ export function normalizePlateKey(value) {
     .replace(/[\s\-–—._/]+/g, '');
 }
 
+export function normalizePassCode(value) {
+  const raw = String(value || '').trim().toUpperCase();
+  if (!raw) return '';
+  return raw.replace(/^VIP[\s\-–—]*/i, '').replace(/[\s\-–—._/]+/g, '');
+}
+
 export function buildCarMatchKey(car) {
   if (!car || typeof car !== 'object') return '';
   const idPart = String(car.id || '').trim();
+  const codePart = normalizePassCode(car.rawCode || car.vipCode);
   const customerPart = String(car.customerId || '').trim();
   const platePart = normalizePlateKey(car.licensePlate);
   const makePart = String(car.make || '').trim().toUpperCase();
   const modelPart = String(car.model || '').trim().toUpperCase();
   const colorPart = String(car.color || '').trim().toUpperCase();
-  return `${idPart}_${customerPart}_${platePart}_${makePart}_${modelPart}_${colorPart}`;
+  return `${idPart}_${codePart}_${customerPart}_${platePart}_${makePart}_${modelPart}_${colorPart}`;
 }
 
 /**
@@ -71,6 +78,57 @@ export function getCarColorHex(colorName = '') {
 }
 
 /**
+ * Strict 3-tier ID-first occupancy matching between an active ticket and a garage car:
+ *  - Tier 1: If the active ticket has `carId` / `garageCarId`, match ONLY if it equals `car.id`
+ *            (and `customerId` matches when present). Never fall back to plate/make/model/customerId.
+ *  - Tier 2: Else if the active ticket has `vipCode` / `rawCode`, match ONLY if the normalized
+ *            pass code matches the car's `rawCode` / `vipCode` (and `customerId` matches when present).
+ *  - Tier 3: Legacy iOS 1.0 / manual walk-up fallback ONLY when the active ticket has NEITHER
+ *            `carId`/`garageCarId` NOR `vipCode`/`rawCode`.
+ */
+export function doesTicketMatchCar(tk, car) {
+  if (!tk || !car || tk.status === 'retrieved') return false;
+
+  const tkCustomerId = String(tk.customerId || '').trim();
+  const targetCustomerId = String(car.customerId || '').trim();
+
+  // Tier 1: Strict carId / garageCarId match
+  const tkCarId = String(tk.carId || tk.garageCarId || '').trim();
+  if (tkCarId) {
+    const targetCarId = String(car.id || car.carId || car.garageCarId || '').trim();
+    if (!targetCarId || tkCarId !== targetCarId) return false;
+    if (tkCustomerId && targetCustomerId && tkCustomerId !== targetCustomerId) return false;
+    return true;
+  }
+
+  // Tier 2: Strict vipCode / rawCode match
+  const tkCode = normalizePassCode(tk.vipCode || tk.rawCode);
+  if (tkCode) {
+    const targetCode = normalizePassCode(car.rawCode || car.vipCode);
+    if (!targetCode || tkCode !== targetCode) return false;
+    if (tkCustomerId && targetCustomerId && tkCustomerId !== targetCustomerId) return false;
+    return true;
+  }
+
+  // Tier 3: Legacy iOS 1.0 / manual walk-up fallback
+  if (tkCustomerId && targetCustomerId && tkCustomerId !== targetCustomerId) return false;
+
+  const tkPlate = normalizePlateKey(tk.vehicle?.licensePlate || tk.plateKey);
+  const targetPlate = normalizePlateKey(car.licensePlate);
+  if (!tkPlate || !targetPlate || tkPlate !== targetPlate) return false;
+
+  const tkMake = String(tk.vehicle?.make || '').trim().toUpperCase();
+  const targetMake = String(car.make || '').trim().toUpperCase();
+  if (tkMake && targetMake && tkMake !== targetMake) return false;
+
+  const tkModel = String(tk.vehicle?.model || '').trim().toUpperCase();
+  const targetModel = String(car.model || '').trim().toUpperCase();
+  if (tkModel && targetModel && tkModel !== targetModel) return false;
+
+  return true;
+}
+
+/**
  * Resolves whether a matched vehicle is currently parked either per the
  * backend `lookupGuestPass` snapshot OR live active tickets at the current venue
  * (catching multi-valet race conditions while the disambiguation modal is open).
@@ -78,24 +136,9 @@ export function getCarColorHex(colorName = '') {
 export function resolveCarParkedStatus(car, precheckedMap = {}, liveVenueTickets = []) {
   if (!car) return null;
 
-  const targetPlate = normalizePlateKey(car.licensePlate);
-  const targetMake = String(car.make || '').trim().toUpperCase();
-  const targetModel = String(car.model || '').trim().toUpperCase();
-
   // 1. Live same-venue tickets take freshest precedence
-  if (Array.isArray(liveVenueTickets) && liveVenueTickets.length > 0 && targetPlate) {
-    const liveHit = liveVenueTickets.find((tk) => {
-      if (!tk || tk.status === 'retrieved') return false;
-      const tkPlate = normalizePlateKey(tk.vehicle?.licensePlate || tk.plateKey);
-      if (!tkPlate || tkPlate !== targetPlate) return false;
-
-      const tkMake = String(tk.vehicle?.make || '').trim().toUpperCase();
-      const tkModel = String(tk.vehicle?.model || '').trim().toUpperCase();
-      if (tkMake && targetMake && tkMake !== targetMake) return false;
-      if (tkModel && targetModel && tkModel !== targetModel) return false;
-
-      return true;
-    });
+  if (Array.isArray(liveVenueTickets) && liveVenueTickets.length > 0) {
+    const liveHit = liveVenueTickets.find((tk) => doesTicketMatchCar(tk, car));
 
     if (liveHit) {
       return {

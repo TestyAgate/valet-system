@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   KeyRound, Crown, Zap, Lock, ShieldCheck, Camera, Check, AlertTriangle, MapPin, Building2
 } from 'lucide-react';
@@ -6,6 +6,7 @@ import { db, auth } from '../../firebase';
 import { ref, get, update, set, query, orderByChild, equalTo } from 'firebase/database';
 import { CAR_DATABASE, COUNTRY_CODES } from '../../config/valetConfig';
 import { useLanguage } from '../../context/LanguageContext';
+import { doesTicketMatchCar, normalizePlateKey } from '../../utils/plateUtils';
 import Autocomplete from '../common/Autocomplete';
 
 const TOTAL_KEY_HOOKS = 60;
@@ -51,6 +52,8 @@ export default function LogArrivalModal({
   const [isMapOpen, setIsMapOpen] = useState(false);
   const [isHookPickerOpen, setIsHookPickerOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [damagePhotos, setDamagePhotos] = useState({
     front: editingTicket?.damagePhotos?.front || null,
     back: editingTicket?.damagePhotos?.back || null,
@@ -101,7 +104,10 @@ export default function LogArrivalModal({
     roomNumber: '',
     guestName: '',
     noQrMode: false,
-    customerId: null
+    customerId: null,
+    carId: null,
+    vipCode: null,
+    isVipMember: false
   });
 
   useEffect(() => {
@@ -119,7 +125,10 @@ export default function LogArrivalModal({
         roomNumber: editingTicket.roomNumber || '',
         guestName: editingTicket.guestName || '',
         noQrMode: Boolean(editingTicket.noQrMode),
-        customerId: editingTicket.customerId || null
+        customerId: editingTicket.customerId || null,
+        carId: editingTicket.carId || editingTicket.garageCarId || null,
+        vipCode: editingTicket.vipCode || editingTicket.rawCode || null,
+        isVipMember: Boolean(editingTicket.isVipMember)
       });
     } else if (prefillVipData) {
       const phoneParts = (prefillVipData.phone || '').split(' ');
@@ -136,6 +145,8 @@ export default function LogArrivalModal({
         guestName: prefillVipData.ownerName || '',
         noQrMode: false,
         customerId: prefillVipData.customerId || null,
+        carId: prefillVipData.id || prefillVipData.carId || null,
+        vipCode: prefillVipData.vipCode || prefillVipData.rawCode || null,
         isVipMember: Boolean(prefillVipData.isVipMember)
       });
     }
@@ -147,6 +158,7 @@ export default function LogArrivalModal({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setErrorMsg('');
 
     const cleanRoom = formData.roomNumber.trim();
@@ -173,6 +185,23 @@ export default function LogArrivalModal({
     }
 
     const normalizedPlate = formData.plate.trim().toUpperCase();
+    const candidateCar = {
+      id: formData.carId || '',
+      vipCode: formData.vipCode || '',
+      customerId: formData.customerId || '',
+      licensePlate: normalizedPlate,
+      make: formData.make,
+      model: formData.model
+    };
+    const hasVehicleIdentity = Boolean(
+      String(candidateCar.id || '').trim() || String(candidateCar.vipCode || '').trim()
+    );
+    const normalizedCandidatePlate = normalizePlateKey(normalizedPlate);
+    const candidateMake = String(formData.make || '').trim().toUpperCase();
+    const candidateModel = String(formData.model || '').trim().toUpperCase();
+
+    submittingRef.current = true;
+    setIsSubmitting(true);
 
     try {
       const venueSnap = await get(query(ref(db, 'tickets'), orderByChild('venueId'), equalTo(venueId)));
@@ -180,10 +209,22 @@ export default function LogArrivalModal({
 
       const duplicateId = Object.keys(venueTickets).find((id) => {
         const tk = venueTickets[id];
-        const samePlate = tk.vehicle?.licensePlate?.trim().toUpperCase() === normalizedPlate;
-        const isStillParked = tk.status !== 'retrieved';
+        if (!tk || tk.status === 'retrieved') return false;
         const isNotCurrentEdit = !editingTicket || id !== editingTicket.id;
-        return samePlate && isStillParked && isNotCurrentEdit;
+        if (!isNotCurrentEdit) return false;
+
+        if (hasVehicleIdentity) {
+          return doesTicketMatchCar(tk, candidateCar);
+        }
+
+        // Manual walk-up arrival (no carId/vipCode): guard by normalized plate + make/model when present
+        const tkPlate = normalizePlateKey(tk.vehicle?.licensePlate || tk.plateKey);
+        if (!tkPlate || !normalizedCandidatePlate || tkPlate !== normalizedCandidatePlate) return false;
+        const tkMake = String(tk.vehicle?.make || '').trim().toUpperCase();
+        const tkModel = String(tk.vehicle?.model || '').trim().toUpperCase();
+        if (tkMake && candidateMake && tkMake !== candidateMake) return false;
+        if (tkModel && candidateModel && tkModel !== candidateModel) return false;
+        return true;
       });
 
       if (duplicateId) {
@@ -219,6 +260,8 @@ export default function LogArrivalModal({
               guestName: cleanGuestName || null,
               noQrMode: Boolean(formData.noQrMode),
               customerId: formData.customerId || null,
+              carId: formData.carId || null,
+              vipCode: formData.vipCode || null,
               vehicle: { make: formData.make, model: formData.model, color: formData.color, licensePlate: normalizedPlate },
               parkingSpot: formData.spot,
               keyHook: cleanedHook,
@@ -251,6 +294,8 @@ export default function LogArrivalModal({
           guestName: cleanGuestName || null,
           noQrMode: Boolean(formData.noQrMode),
           customerId: formData.customerId || null,
+          carId: formData.carId || null,
+          vipCode: formData.vipCode || null,
           isVipMember: Boolean(formData.isVipMember),
           vehicle: { make: formData.make, model: formData.model, color: formData.color, licensePlate: normalizedPlate },
           parkingSpot: formData.spot,
@@ -275,6 +320,9 @@ export default function LogArrivalModal({
     } catch (err) {
       console.error('Failed to save arrival ticket:', err);
       setErrorMsg(err?.message || 'Could not park vehicle. Please try again.');
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
     }
   };
 
@@ -704,12 +752,45 @@ export default function LogArrivalModal({
             </div>
 
             <div style={{ display: 'flex', gap: '12px' }}>
-              <button type="submit" className="btn-green" style={{ flex: 2 }}>
-                {editingTicket && editingTicket.id !== 'new'
-                  ? (lockDetails ? t('updateSpotAndHook') : t('saveUpdate'))
-                  : (prefillVipData || formData.customerId || formData.noQrMode) ? t('parkVehicle') : t('generateTicket')}
+              <button
+                type="submit"
+                className="btn-green"
+                disabled={isSubmitting}
+                aria-busy={isSubmitting ? 'true' : 'false'}
+                style={{
+                  flex: 2,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  opacity: isSubmitting ? 0.78 : 1,
+                  cursor: isSubmitting ? 'wait' : 'pointer'
+                }}
+              >
+                {isSubmitting && (
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: '15px',
+                      height: '15px',
+                      borderRadius: '50%',
+                      border: '2px solid rgba(255, 255, 255, 0.35)',
+                      borderTopColor: '#ffffff',
+                      animation: 'tbSpinnerRotate 0.7s linear infinite',
+                      flexShrink: 0,
+                      boxSizing: 'border-box'
+                    }}
+                  />
+                )}
+                <span>
+                  {editingTicket && editingTicket.id !== 'new'
+                    ? (lockDetails ? t('updateSpotAndHook') : t('saveUpdate'))
+                    : (prefillVipData || formData.customerId || formData.noQrMode) ? t('parkVehicle') : t('generateTicket')}
+                </span>
               </button>
-              <button type="button" onClick={onClose} className="btn-outline" style={{ flex: 1 }}>{t('cancel')}</button>
+              <button type="button" onClick={onClose} disabled={isSubmitting} className="btn-outline" style={{ flex: 1 }}>
+                {t('cancel')}
+              </button>
             </div>
           </form>
         )}
