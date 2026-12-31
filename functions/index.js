@@ -5,7 +5,7 @@ const admin = require("firebase-admin");
 
 const resendApiKey = defineSecret("RESEND_API_KEY");
 const LEAD_ALERT_EMAILS = [
-  "tarek11225@hotmail.com",
+  "shaded.11225@gmail.com",
   // Add more recipients here after verifying tapbring.com in Resend:
   // "partner@example.com",
   // "sales@tapbring.com"
@@ -745,6 +745,14 @@ async function sendLeadAlertEmail(app) {
     return;
   }
 
+  const recipients = LEAD_ALERT_EMAILS
+    .map((addr) => String(addr || "").trim())
+    .filter(Boolean);
+  if (recipients.length === 0) {
+    console.warn("LEAD_ALERT_EMAILS is empty; skipping email alert.");
+    return;
+  }
+
   const venueName = escapeHtml(app.venueName || "New Property");
   const venueType = escapeHtml(app.venueType || "Hospitality Property");
   const contactName = escapeHtml(app.contactName || "-");
@@ -880,25 +888,36 @@ async function sendLeadAlertEmail(app) {
   </body>
   </html>`;
 
+  const rawReplyTo = String(app.email || "").trim();
+  const validReplyTo = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawReplyTo) ? rawReplyTo : undefined;
+
+  const payload = {
+    from: LEAD_FROM_EMAIL,
+    to: recipients,
+    subject: `New Tapbring Lead: ${app.venueName || "Property"} (${app.planName || app.planId || "Signature"})`,
+    html
+  };
+  if (validReplyTo) {
+    payload.reply_to = validReplyTo;
+  }
+
   const resp = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
       "Authorization": `Bearer ${apiKey}`,
       "Content-Type": "application/json"
     },
-    body: JSON.stringify({
-      from: LEAD_FROM_EMAIL,
-      to: LEAD_ALERT_EMAILS,
-      reply_to: app.email || undefined,
-      subject: `New Tapbring Lead: ${app.venueName || "Property"} (${app.planName || app.planId || "Signature"})`,
-      html
-    })
+    body: JSON.stringify(payload)
   });
 
   if (!resp.ok) {
     const errText = await resp.text().catch(() => "");
     console.error("Resend lead email failed:", resp.status, errText);
+    return;
   }
+
+  const respData = await resp.json().catch(() => ({}));
+  console.log("Resend lead email sent:", respData?.id || "ok");
 }
 
 exports.onPartnerApplicationCreated = onValueCreated(
@@ -933,7 +952,7 @@ exports.onPartnerApplicationCreated = onValueCreated(
       })().catch((err) => console.error("Developer push alert error:", err))
     );
 
-    // 2. Instant HTML Email Alert to tarek11225@hotmail.com
+    // 2. Instant HTML Email Alert to configured lead recipients
     tasks.push(
       sendLeadAlertEmail(app).catch((err) => console.error("Lead email alert error:", err))
     );
