@@ -20,11 +20,13 @@ import WashBayView from './components/views/WashBayView';
 import ValetDashboardView from './components/views/ValetDashboardView';
 import HostessView from './components/views/HostessView';
 import PushPermissionBanner from './components/common/PushPermissionBanner';
+import AppVersionGate from './components/common/AppVersionGate';
 
 
 function App() {
   const [isAppMode] = useState(() => detectAppMode());
   const [showIntro, setShowIntro] = useState(() => detectAppMode());
+  const [hardUpdateActive, setHardUpdateActive] = useState(false);
 
   const [userRole, setUserRole] = useState(null);
   const [userVenueId, setUserVenueId] = useState(null);
@@ -283,7 +285,8 @@ function App() {
       )}
       <NetworkStatusBanner />
       <LiveNotificationToast isAppMode={isAppMode} />
-      {!authLoading && (
+      <AppVersionGate introDone={!showIntro} onHardGateChange={setHardUpdateActive} />
+      {!authLoading && !hardUpdateActive && (
         <PushPermissionBanner uid={currentUid} ticketId={activeTicketOverlay} introDone={!showIntro} />
       )}
       {activeScreen}

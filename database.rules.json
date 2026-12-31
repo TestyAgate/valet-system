@@ -1,5 +1,14 @@
 {
   "rules": {
+    "appConfig": {
+      "clientVersions": {
+        ".read": true,
+        ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() == 'developer'",
+        "$platform": {
+          ".validate": "($platform == 'ios' || $platform == 'android') && newData.hasChildren(['minBuild', 'recommendedBuild']) && newData.child('minBuild').isNumber() && newData.child('minBuild').val() >= 0 && newData.child('recommendedBuild').isNumber() && newData.child('recommendedBuild').val() >= 0 && (!newData.child('storeUrl').exists() || (newData.child('storeUrl').isString() && newData.child('storeUrl').val().length <= 300)) && (!newData.child('message').exists() || (newData.child('message').isString() && newData.child('message').val().length <= 300)) && (!newData.child('updatedAt').exists() || newData.child('updatedAt').isNumber())"
+        }
+      }
+    },
     "venues": {
       ".read": true,
       "$venueId": {
