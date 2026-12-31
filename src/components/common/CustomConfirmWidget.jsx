@@ -7,6 +7,8 @@ export default function CustomConfirmWidget({
   onConfirm,
   onCancel,
   confirmText = 'Confirm',
+  cancelText = 'Cancel',
+  workingText = 'Working...',
   isDanger = true,
   singleButton = false
 }) {
@@ -73,7 +75,7 @@ export default function CustomConfirmWidget({
             className={`confirm-modal-btn ${isDanger ? 'confirm-modal-btn--danger' : 'confirm-modal-btn--ok'}`}
           >
             {isSubmitting && <span className="confirm-modal-spinner" aria-hidden="true" />}
-            <span>{isSubmitting ? 'Working...' : confirmText}</span>
+            <span>{isSubmitting ? workingText : confirmText}</span>
           </button>
           {!singleButton && (
             <button
@@ -82,7 +84,7 @@ export default function CustomConfirmWidget({
               onClick={onCancel}
               className="confirm-modal-btn confirm-modal-btn--cancel"
             >
-              Cancel
+              {cancelText}
             </button>
           )}
         </div>

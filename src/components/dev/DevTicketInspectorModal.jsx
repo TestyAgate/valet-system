@@ -22,28 +22,47 @@ import {
 } from 'lucide-react';
 import ArrivalPhotoImage from '../common/ArrivalPhotoImage';
 import { downloadArrivalPhoto, isPhotoUrlExpired } from '../../utils/photoStorage';
+import { useLanguage } from '../../context/LanguageContext';
 
-function getTicketStatusMeta(status) {
+function getTicketStatusMeta(status, t) {
   const normalized = String(status || 'unknown').toLowerCase();
   if (normalized === 'requested') {
-    return { tone: 'crimson', label: 'Requested' };
+    return { tone: 'crimson', label: t('dpStatusRequested') };
   }
   if (normalized === 'incoming') {
-    return { tone: 'amber', label: 'On Way' };
+    return { tone: 'amber', label: t('dpStatusOnWay') };
   }
   if (normalized === 'ready') {
-    return { tone: 'emerald', label: 'Ready' };
+    return { tone: 'emerald', label: t('dpStatusReady') };
   }
   if (normalized === 'parked') {
-    return { tone: 'emerald', label: 'Parked' };
+    return { tone: 'emerald', label: t('dpStatusParked') };
   }
   if (normalized === 'draft') {
-    return { tone: 'violet', label: 'Draft' };
+    return { tone: 'violet', label: t('dpStatusDraft') };
   }
   if (normalized === 'retrieved') {
-    return { tone: 'neutral', label: 'Delivered' };
+    return { tone: 'neutral', label: t('dpStatusDelivered') };
   }
-  return { tone: 'neutral', label: status || 'Unknown' };
+  return { tone: 'neutral', label: status || t('dpUnknown') };
+}
+
+function getServiceStatusLabel(status, t) {
+  const normalized = String(status || 'queued').toLowerCase();
+  if (normalized === 'washing') return t('dpSvcWashing');
+  if (normalized === 'charging') return t('dpSvcCharging');
+  if (normalized === 'completed') return t('dpSvcCompleted');
+  return t('dpSvcQueued');
+}
+
+function getAngleLabel(angle, t) {
+  const map = {
+    front: t('dpAngleFront'),
+    back: t('dpAngleBack'),
+    left: t('dpAngleLeft'),
+    right: t('dpAngleRight')
+  };
+  return map[angle] || angle;
 }
 
 function sanitizeTicketForJson(ticket) {
@@ -76,6 +95,7 @@ export default function DevTicketInspectorModal({
   onDeleteTicket,
   formatTxDateTime
 }) {
+  const { t } = useLanguage();
   const [rawJsonTicketId, setRawJsonTicketId] = useState(null);
   const [copyState, setCopyState] = useState({ ticketId: null, status: 'idle' });
   const [unavailablePhotos, setUnavailablePhotos] = useState({});
@@ -103,20 +123,31 @@ export default function DevTicketInspectorModal({
   const tk = ticket;
   const showRawJson = rawJsonTicketId === tk.id;
   const copyStatus = copyState.ticketId === tk.id ? copyState.status : 'idle';
-  const st = getTicketStatusMeta(tk.status);
+  const st = getTicketStatusMeta(tk.status, t);
   const carIdentifier = tk.carId || tk.garageCarId || '';
   const passCode = tk.vipCode || tk.rawCode || '';
+  const washStatusText = getServiceStatusLabel(tk.washStatus, t);
+  const evStatusText = getServiceStatusLabel(tk.evStatus, t);
 
   const timelineSteps = [
-    { label: 'Ticket Created (Arrival)', ts: tk.timestamps?.created || tk.timestamps?.parkedAt },
-    { label: 'Vehicle Parked', ts: tk.timestamps?.parkedAt },
-    ...(tk.wantsWash ? [{ label: `Car Wash (${tk.washStatus || 'queued'})`, ts: tk.timestamps?.washRequestedAt }] : []),
-    ...(tk.wantsEvCharge ? [{ label: `EV Charging (${tk.evStatus || 'queued'})`, ts: tk.timestamps?.evRequestedAt }] : []),
-    ...(tk.timestamps?.billSyncAt ? [{ label: `Bill-Sync Pre-Stage (${tk.tableNumber || 'Table'})`, ts: tk.timestamps?.billSyncAt }] : []),
-    { label: `Retrieval Requested (${tk.returnLocation || 'Main Entrance'})`, ts: tk.timestamps?.requestedAt },
-    { label: 'Valet On The Way', ts: tk.timestamps?.incomingAt },
-    { label: 'Car Ready at Door', ts: tk.timestamps?.readyAt },
-    { label: 'Vehicle Delivered / Retrieved', ts: tk.timestamps?.retrievedAt }
+    { label: t('dpTimelineCreated'), ts: tk.timestamps?.created || tk.timestamps?.parkedAt },
+    { label: t('dpTimelineParked'), ts: tk.timestamps?.parkedAt },
+    ...(tk.wantsWash
+      ? [{ label: t('dpTimelineWash', { status: washStatusText }), ts: tk.timestamps?.washRequestedAt }]
+      : []),
+    ...(tk.wantsEvCharge
+      ? [{ label: t('dpTimelineEv', { status: evStatusText }), ts: tk.timestamps?.evRequestedAt }]
+      : []),
+    ...(tk.timestamps?.billSyncAt
+      ? [{ label: t('dpTimelineBillSync', { table: tk.tableNumber || t('dpTableLabel') }), ts: tk.timestamps?.billSyncAt }]
+      : []),
+    {
+      label: t('dpTimelineRequested', { location: tk.returnLocation || t('dpMainEntrance') }),
+      ts: tk.timestamps?.requestedAt
+    },
+    { label: t('dpTimelineIncoming'), ts: tk.timestamps?.incomingAt },
+    { label: t('dpTimelineReady'), ts: tk.timestamps?.readyAt },
+    { label: t('dpTimelineDelivered'), ts: tk.timestamps?.retrievedAt }
   ];
 
   const handleCopyJson = async () => {
@@ -167,24 +198,26 @@ export default function DevTicketInspectorModal({
           <div className="dti-modal-header-copy">
             <div className="dti-eyebrow">
               <MapPin size={14} aria-hidden="true" />
-              <span>{tk._venueName}</span>
+              <span>{tk._venueName || t('dpUnknownVenue')}</span>
               <span aria-hidden="true">&bull;</span>
-              <span>Spot</span>
+              <span>{t('dpSpotLabel')}</span>
               <span dir="ltr" className="dti-ltr dti-num">{tk.parkingSpot || '-'}</span>
               {tk.keyHook && (
                 <>
                   <span aria-hidden="true">&bull;</span>
-                  <span dir="ltr" className="dti-ltr dti-num">Hook #{tk.keyHook}</span>
+                  <span dir="ltr" className="dti-ltr dti-num">
+                    {t('dpHookLabel', { hook: tk.keyHook })}
+                  </span>
                 </>
               )}
             </div>
 
             <div className="dti-modal-title-row">
               <h3 id="dti-modal-title" className="dti-modal-title">
-                {tk.vehicle?.make || 'Draft'} {tk.vehicle?.model || ''}
+                {tk.vehicle?.make || t('dpStatusDraft')} {tk.vehicle?.model || ''}
               </h3>
               <span dir="ltr" className="dti-plate dti-ltr dti-num">
-                {tk.vehicle?.licensePlate || 'NO PLATE'}
+                {tk.vehicle?.licensePlate || t('dpNoPlate')}
               </span>
             </div>
 
@@ -193,12 +226,12 @@ export default function DevTicketInspectorModal({
               {tk.handoverPin && (
                 <span className="dti-chip dti-chip--sapphire">
                   <KeyRound size={12} aria-hidden="true" />
-                  <span>Handover PIN</span>
+                  <span>{t('dpHandoverPinLabel')}</span>
                   <strong dir="ltr" className="dti-ltr dti-num">{tk.handoverPin}</strong>
                 </span>
               )}
               <span className="dti-id-inline">
-                <span>ID:</span>
+                <span>{t('dpIdPrefix')}</span>
                 <code dir="ltr" className="dti-ltr dti-num dti-inline-code">{tk.id}</code>
               </span>
             </div>
@@ -208,7 +241,7 @@ export default function DevTicketInspectorModal({
             type="button"
             onClick={onClose}
             className="dti-icon-close"
-            aria-label="Close ticket inspector"
+            aria-label={t('dpCloseInspectorAria')}
           >
             <X size={20} strokeWidth={2.4} aria-hidden="true" />
           </button>
@@ -219,16 +252,16 @@ export default function DevTicketInspectorModal({
           <div className="dti-panel">
             <div className="dti-panel-heading">
               <User size={14} aria-hidden="true" />
-              <span>Customer Details</span>
+              <span>{t('dpCustomerDetails')}</span>
             </div>
-            <div className="dti-primary-text">{tk._customerName}</div>
-            <div className="dti-email">{tk._customerEmail}</div>
+            <div className="dti-primary-text">{tk._customerName || t('dpWalkInGuest')}</div>
+            <div dir="ltr" className="dti-email dti-ltr">{tk._customerEmail}</div>
             <div dir="ltr" className="dti-muted-text dti-ltr dti-num">
               {tk._customerPhone}
             </div>
             {tk.customerId && (
               <div className="dti-kv-inline">
-                <span className="dti-muted-text">UID:</span>
+                <span className="dti-muted-text">{t('dpUidPrefix')}</span>
                 <code dir="ltr" className="dti-ltr dti-num dti-inline-code">{tk.customerId}</code>
               </div>
             )}
@@ -237,17 +270,17 @@ export default function DevTicketInspectorModal({
           <div className="dti-panel">
             <div className="dti-panel-heading">
               <Car size={14} aria-hidden="true" />
-              <span>Valet Chain of Custody</span>
+              <span>{t('dpValetChainCustody')}</span>
             </div>
             <div className="dti-custody-line">
-              <span className="dti-muted-text">Parked By:</span>{' '}
+              <span className="dti-muted-text">{t('dpParkedBy')}</span>{' '}
               <strong className="dti-primary-text">{tk._parkedByName}</strong>
               {tk._parkedByPhone && (
                 <span dir="ltr" className="dti-muted-text dti-ltr dti-num"> ({tk._parkedByPhone})</span>
               )}
             </div>
             <div className="dti-custody-line">
-              <span className="dti-muted-text">Delivered By:</span>{' '}
+              <span className="dti-muted-text">{t('dpDeliveredBy')}</span>{' '}
               <strong className="dti-text-emerald">{tk._retrievedByName}</strong>
               {tk._retrievedByPhone && (
                 <span dir="ltr" className="dti-muted-text dti-ltr dti-num"> ({tk._retrievedByPhone})</span>
@@ -258,27 +291,27 @@ export default function DevTicketInspectorModal({
           <div className="dti-panel dti-panel--full">
             <div className="dti-panel-heading">
               <Hash size={14} aria-hidden="true" />
-              <span>Identifiers &amp; Services</span>
+              <span>{t('dpIdentifiersServices')}</span>
             </div>
             <div className="dti-ident-grid">
               <div className="dti-ident-item">
-                <span className="dti-ident-label">Ticket ID</span>
+                <span className="dti-ident-label">{t('dpTicketIdLabel')}</span>
                 <code dir="ltr" className="dti-ltr dti-num dti-inline-code">{tk.id}</code>
               </div>
               <div className="dti-ident-item">
-                <span className="dti-ident-label">Car ID</span>
+                <span className="dti-ident-label">{t('dpCarIdLabel')}</span>
                 <code dir="ltr" className="dti-ltr dti-num dti-inline-code">
                   {carIdentifier || '-'}
                 </code>
               </div>
               <div className="dti-ident-item">
-                <span className="dti-ident-label">VIP / Pass Code</span>
+                <span className="dti-ident-label">{t('dpVipPassCodeLabel')}</span>
                 <code dir="ltr" className="dti-ltr dti-num dti-inline-code">
                   {passCode || '-'}
                 </code>
               </div>
               <div className="dti-ident-item">
-                <span className="dti-ident-label">Handover PIN</span>
+                <span className="dti-ident-label">{t('dpHandoverPinLabel')}</span>
                 {tk.handoverPin ? (
                   <span className="dti-chip dti-chip--sapphire">
                     <KeyRound size={11} aria-hidden="true" />
@@ -291,7 +324,7 @@ export default function DevTicketInspectorModal({
               {(tk.roomNumber || tk.tableNumber) && (
                 <div className="dti-ident-item">
                   <span className="dti-ident-label">
-                    {tk.roomNumber ? 'Room' : 'Table'}
+                    {tk.roomNumber ? t('dpRoomLabel') : t('dpTableLabel')}
                   </span>
                   <code dir="ltr" className="dti-ltr dti-num dti-inline-code">
                     {tk.roomNumber || tk.tableNumber}
@@ -300,7 +333,7 @@ export default function DevTicketInspectorModal({
               )}
               {(tk.wantsWash || tk.wantsEvCharge) && (
                 <div className="dti-ident-item">
-                  <span className="dti-ident-label">Add-On Services</span>
+                  <span className="dti-ident-label">{t('dpAddOnServices')}</span>
                   <div className="dti-badge-wrap">
                     {tk.wantsWash && (
                       <span
@@ -313,7 +346,7 @@ export default function DevTicketInspectorModal({
                         }`}
                       >
                         <Droplets size={11} aria-hidden="true" />
-                        <span>Wash: {tk.washStatus || 'queued'}</span>
+                        <span>{t('dpWashStatusBadge', { status: washStatusText })}</span>
                       </span>
                     )}
                     {tk.wantsEvCharge && (
@@ -323,7 +356,7 @@ export default function DevTicketInspectorModal({
                         }`}
                       >
                         <Zap size={11} aria-hidden="true" />
-                        <span>EV: {tk.evStatus || 'queued'}</span>
+                        <span>{t('dpEvStatusBadge', { status: evStatusText })}</span>
                       </span>
                     )}
                   </div>
@@ -337,7 +370,7 @@ export default function DevTicketInspectorModal({
         <div className="dti-panel dti-section-gap">
           <div className="dti-panel-heading dti-panel-heading--strong">
             <Clock size={15} className="dti-icon-emerald" aria-hidden="true" />
-            <span>Full Ticket Timeline</span>
+            <span>{t('dpFullTimeline')}</span>
           </div>
           <ol className="dti-timeline-list">
             {timelineSteps.map((step, idx) => {
@@ -353,7 +386,7 @@ export default function DevTicketInspectorModal({
                     <span>{step.label}</span>
                   </span>
                   <span dir="ltr" className="dti-timeline-ts dti-ltr dti-num">
-                    {done ? `${dt.date} • ${dt.time}` : 'Pending'}
+                    {done ? `${dt.date} • ${dt.time}` : t('dpPending')}
                   </span>
                 </li>
               );
@@ -366,12 +399,12 @@ export default function DevTicketInspectorModal({
           <div className="dti-photos-header">
             <span className="dti-panel-heading dti-panel-heading--strong">
               <ShieldCheck size={15} className="dti-icon-emerald" aria-hidden="true" />
-              <span className="dti-num">Arrival Photos ({tk._photos.length}/4)</span>
+              <span className="dti-num">{t('dpArrivalPhotosCount', { count: tk._photos.length })}</span>
             </span>
             {tk.photosLocked && (
               <span className="dti-chip dti-chip--amber">
                 <Lock size={11} aria-hidden="true" />
-                <span>Locked</span>
+                <span>{t('dpLocked')}</span>
                 {tk.photosLockedAt && (
                   <span dir="ltr" className="dti-ltr dti-num">
                     &bull; {formatTxDateTime(tk.photosLockedAt).time}
@@ -385,16 +418,17 @@ export default function DevTicketInspectorModal({
             <div className="dti-callout dti-callout--amber">
               <FileText size={15} aria-hidden="true" />
               <span>
-                <strong>Note:</strong> {tk.damageNotes}
+                <strong>{t('dpNotePrefix')}</strong> {tk.damageNotes}
               </span>
             </div>
           )}
 
           {tk._photos.length === 0 ? (
-            <p className="dti-empty-photos">No arrival photos attached to this ticket.</p>
+            <p className="dti-empty-photos">{t('dpNoArrivalPhotos')}</p>
           ) : (
             <div className="dti-photos-grid">
               {tk._photos.map(({ angle, src }) => {
+                const angleLabel = getAngleLabel(angle, t);
                 const safePlate = (tk.vehicle?.licensePlate || 'vehicle').replace(/[^a-zA-Z0-9_-]/g, '');
                 const photoKey = `${tk.id}::${angle}::${src}`;
                 const isUnavailable = isPhotoUrlExpired(tk, src) || Boolean(unavailablePhotos[photoKey]);
@@ -404,7 +438,7 @@ export default function DevTicketInspectorModal({
                       <ArrivalPhotoImage
                         src={src}
                         ticket={tk}
-                        alt={`${angle} arrival evidence`}
+                        alt={t('dpPhotoAltEvidence', { angle: angleLabel })}
                         variant="card"
                         surface="dark"
                         className="dti-photo-img"
@@ -415,12 +449,12 @@ export default function DevTicketInspectorModal({
                         target="_blank"
                         rel="noreferrer"
                         className="dti-photo-img-link"
-                        aria-label={`Open full-size ${angle} arrival photo`}
+                        aria-label={t('dpOpenPhotoAria', { angle: angleLabel })}
                       >
                         <ArrivalPhotoImage
                           src={src}
                           ticket={tk}
-                          alt={`${angle} arrival evidence`}
+                          alt={t('dpPhotoAltEvidence', { angle: angleLabel })}
                           variant="card"
                           surface="dark"
                           className="dti-photo-img"
@@ -431,7 +465,7 @@ export default function DevTicketInspectorModal({
                       </a>
                     )}
                     <div className="dti-photo-footer">
-                      <span className="dti-photo-angle">{angle}</span>
+                      <span className="dti-photo-angle">{angleLabel}</span>
                       {isUnavailable ? (
                         <span
                           style={{
@@ -441,7 +475,7 @@ export default function DevTicketInspectorModal({
                             letterSpacing: '0.3px'
                           }}
                         >
-                          Expired
+                          {t('photoExpiredShort')}
                         </span>
                       ) : (
                         <button
@@ -451,7 +485,7 @@ export default function DevTicketInspectorModal({
                           style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontFamily: 'inherit' }}
                         >
                           <Download size={14} aria-hidden="true" />
-                          <span>Save</span>
+                          <span>{t('dpSave')}</span>
                         </button>
                       )}
                     </div>
@@ -472,7 +506,7 @@ export default function DevTicketInspectorModal({
               onClick={() => setRawJsonTicketId((prev) => (prev === tk.id ? null : tk.id))}
             >
               <Code2 size={15} aria-hidden="true" />
-              <span>Raw Ticket JSON</span>
+              <span>{t('dpRawTicketJson')}</span>
               {showRawJson ? (
                 <ChevronUp size={15} aria-hidden="true" />
               ) : (
@@ -488,12 +522,12 @@ export default function DevTicketInspectorModal({
               {copyStatus === 'copied' ? (
                 <>
                   <Check size={14} aria-hidden="true" />
-                  <span>Copied</span>
+                  <span>{t('dpCopied')}</span>
                 </>
               ) : (
                 <>
                   <Copy size={14} aria-hidden="true" />
-                  <span>Copy JSON</span>
+                  <span>{t('dpCopyJson')}</span>
                 </>
               )}
             </button>
@@ -501,7 +535,7 @@ export default function DevTicketInspectorModal({
 
           {copyStatus === 'error' && (
             <div role="status" className="dti-callout dti-callout--crimson">
-              Clipboard access blocked by browser. Select and copy directly from the JSON block below.
+              {t('dpClipboardBlocked')}
             </div>
           )}
 
@@ -520,7 +554,7 @@ export default function DevTicketInspectorModal({
               onClick={() => onForceRelease(tk)}
               className="dti-btn dti-btn--emerald dti-modal-footer-btn"
             >
-              Force Release
+              {t('dpForceReleaseBtn')}
             </button>
           )}
           <button
@@ -529,14 +563,14 @@ export default function DevTicketInspectorModal({
             className="dti-btn dti-btn--crimson dti-modal-footer-btn"
           >
             <Trash2 size={15} aria-hidden="true" />
-            <span>Delete Ticket</span>
+            <span>{t('dpDeleteTicketBtn')}</span>
           </button>
           <button
             type="button"
             onClick={onClose}
             className="dti-btn dti-btn--neutral dti-modal-footer-btn"
           >
-            Close
+            {t('dpClose')}
           </button>
         </div>
       </div>

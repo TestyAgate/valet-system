@@ -13,28 +13,39 @@ import {
 } from 'lucide-react';
 import ArrivalPhotoImage from '../common/ArrivalPhotoImage';
 import { isPhotoUrlExpired } from '../../utils/photoStorage';
+import { useLanguage } from '../../context/LanguageContext';
 
-function getTicketStatusMeta(status) {
+function getTicketStatusMeta(status, t) {
   const normalized = String(status || 'unknown').toLowerCase();
   if (normalized === 'requested') {
-    return { tone: 'crimson', label: 'Requested' };
+    return { tone: 'crimson', label: t('dpStatusRequested') };
   }
   if (normalized === 'incoming') {
-    return { tone: 'amber', label: 'On Way' };
+    return { tone: 'amber', label: t('dpStatusOnWay') };
   }
   if (normalized === 'ready') {
-    return { tone: 'emerald', label: 'Ready' };
+    return { tone: 'emerald', label: t('dpStatusReady') };
   }
   if (normalized === 'parked') {
-    return { tone: 'emerald', label: 'Parked' };
+    return { tone: 'emerald', label: t('dpStatusParked') };
   }
   if (normalized === 'draft') {
-    return { tone: 'violet', label: 'Draft' };
+    return { tone: 'violet', label: t('dpStatusDraft') };
   }
   if (normalized === 'retrieved') {
-    return { tone: 'neutral', label: 'Delivered' };
+    return { tone: 'neutral', label: t('dpStatusDelivered') };
   }
-  return { tone: 'neutral', label: status || 'Unknown' };
+  return { tone: 'neutral', label: status || t('dpUnknown') };
+}
+
+function getAngleLabel(angle, t) {
+  const map = {
+    front: t('dpAngleFront'),
+    back: t('dpAngleBack'),
+    left: t('dpAngleLeft'),
+    right: t('dpAngleRight')
+  };
+  return map[angle] || angle;
 }
 
 export default function DevTicketInspectorTab({
@@ -53,6 +64,7 @@ export default function DevTicketInspectorTab({
   onDeleteTicket,
   formatTxDateTime
 }) {
+  const { t } = useLanguage();
   const q = ticketSearch.trim().toLowerCase();
 
   const filtered = enrichedTickets.filter((tk) => {
@@ -86,8 +98,8 @@ export default function DevTicketInspectorTab({
     );
   });
 
-  const liveCount = enrichedTickets.filter((t) => t.status !== 'retrieved').length;
-  const withPhotosCount = enrichedTickets.filter((t) => t._photos.length > 0).length;
+  const liveCount = enrichedTickets.filter((tk) => tk.status !== 'retrieved').length;
+  const withPhotosCount = enrichedTickets.filter((tk) => tk._photos.length > 0).length;
   const hasActiveFilters =
     ticketVenueCategory !== 'all' ||
     ticketVenueFilter !== 'all' ||
@@ -102,41 +114,39 @@ export default function DevTicketInspectorTab({
   };
 
   const statusFilters = [
-    { id: 'all', label: `All (${enrichedTickets.length})` },
-    { id: 'live', label: `Live Active (${liveCount})` },
-    { id: 'parked', label: `Parked (${enrichedTickets.filter((t) => t.status === 'parked').length})` },
-    { id: 'requested', label: `Requested (${enrichedTickets.filter((t) => t.status === 'requested').length})` },
+    { id: 'all', label: `${t('dpAll')} (${enrichedTickets.length})` },
+    { id: 'live', label: `${t('dpStatusLiveActive')} (${liveCount})` },
+    { id: 'parked', label: `${t('dpStatusParked')} (${enrichedTickets.filter((tk) => tk.status === 'parked').length})` },
+    { id: 'requested', label: `${t('dpStatusRequested')} (${enrichedTickets.filter((tk) => tk.status === 'requested').length})` },
     {
       id: 'transit',
-      label: `On Way / Ready (${enrichedTickets.filter((t) => t.status === 'incoming' || t.status === 'ready').length})`
+      label: `${t('dpStatusTransit')} (${enrichedTickets.filter((tk) => tk.status === 'incoming' || tk.status === 'ready').length})`
     },
-    { id: 'retrieved', label: `Delivered (${enrichedTickets.filter((t) => t.status === 'retrieved').length})` },
-    { id: 'photos', label: `Photos Only (${withPhotosCount})` }
+    { id: 'retrieved', label: `${t('dpStatusDelivered')} (${enrichedTickets.filter((tk) => tk.status === 'retrieved').length})` },
+    { id: 'photos', label: `${t('dpStatusPhotosOnly')} (${withPhotosCount})` }
   ];
 
   return (
     <div className="dev-ticket-inspector animate-slide-up">
       {/* HEADER, KPI SUMMARY & FILTERS CARD */}
-      <section className="dti-card" aria-label="Ticket inspector controls">
+      <section className="dti-card" aria-label={t('dpTicketsControlsAria')}>
         <div className="dti-header-row">
           <div className="dti-header-copy">
-            <h2 className="dti-title">Ticket Timeline &amp; Photo Evidence Tracker</h2>
-            <p className="dti-subtitle">
-              Inspect every arrival photo, full stage-by-stage timeline, customer profile, handover PIN, and valet chain of custody per venue.
-            </p>
+            <h2 className="dti-title">{t('dpTicketsTitle')}</h2>
+            <p className="dti-subtitle">{t('dpTicketsSubtitle')}</p>
           </div>
 
-          <div className="dti-kpi-row" aria-label="Ticket counts">
+          <div className="dti-kpi-row" aria-label={t('dpTicketsCountsAria')}>
             <div className="dti-kpi dti-kpi--emerald">
-              <div className="dti-kpi-label">Live Now</div>
+              <div className="dti-kpi-label">{t('dpKpiLiveNow')}</div>
               <div className="dti-kpi-value dti-num">{liveCount}</div>
             </div>
             <div className="dti-kpi dti-kpi--sapphire">
-              <div className="dti-kpi-label">With Photos</div>
+              <div className="dti-kpi-label">{t('dpKpiWithPhotos')}</div>
               <div className="dti-kpi-value dti-num">{withPhotosCount}</div>
             </div>
             <div className="dti-kpi dti-kpi--neutral">
-              <div className="dti-kpi-label">Total</div>
+              <div className="dti-kpi-label">{t('dpKpiTotal')}</div>
               <div className="dti-kpi-value dti-num">{enrichedTickets.length}</div>
             </div>
           </div>
@@ -144,14 +154,14 @@ export default function DevTicketInspectorTab({
 
         {/* VENUE CATEGORY PILLS + VENUE SELECT */}
         <div className="dti-filter-bar">
-          <div className="dti-pill-group" role="group" aria-label="Filter by venue category">
+          <div className="dti-pill-group" role="group" aria-label={t('dpFilterCategoryAria')}>
             <button
               type="button"
               className={`dti-pill ${ticketVenueCategory === 'all' ? 'is-active' : ''}`}
               aria-pressed={ticketVenueCategory === 'all'}
               onClick={() => setTicketVenueCategory('all')}
             >
-              All Categories
+              {t('dpAllCategories')}
             </button>
             <button
               type="button"
@@ -160,7 +170,7 @@ export default function DevTicketInspectorTab({
               onClick={() => setTicketVenueCategory('hotel')}
             >
               <Building2 size={15} aria-hidden="true" />
-              <span>Hotels</span>
+              <span>{t('dpHotels')}</span>
             </button>
             <button
               type="button"
@@ -169,13 +179,13 @@ export default function DevTicketInspectorTab({
               onClick={() => setTicketVenueCategory('restaurant')}
             >
               <UtensilsCrossed size={15} aria-hidden="true" />
-              <span>Restaurants</span>
+              <span>{t('dpRestaurants')}</span>
             </button>
           </div>
 
           <div className="dti-venue-select-wrap">
             <label htmlFor="dti-venue-select" className="dti-sr-only">
-              Filter by venue
+              {t('dpFilterVenueAria')}
             </label>
             <select
               id="dti-venue-select"
@@ -183,10 +193,10 @@ export default function DevTicketInspectorTab({
               value={ticketVenueFilter}
               onChange={(e) => setTicketVenueFilter(e.target.value)}
             >
-              <option value="all">All Venues ({enrichedTickets.length})</option>
+              <option value="all">{t('dpAllVenuesCount', { count: enrichedTickets.length })}</option>
               {allVenues.map((v) => (
                 <option key={v.id} value={v.id}>
-                  {v.name || v.id} ({enrichedTickets.filter((t) => t.venueId === v.id).length})
+                  {v.name || v.id} ({enrichedTickets.filter((tk) => tk.venueId === v.id).length})
                 </option>
               ))}
             </select>
@@ -194,7 +204,7 @@ export default function DevTicketInspectorTab({
         </div>
 
         {/* STATUS FILTER PILLS */}
-        <div className="dti-pill-group dti-status-pills" role="group" aria-label="Filter by ticket status">
+        <div className="dti-pill-group dti-status-pills" role="group" aria-label={t('dpFilterStatusAria')}>
           {statusFilters.map((st) => (
             <button
               key={st.id}
@@ -214,12 +224,12 @@ export default function DevTicketInspectorTab({
           <div className="dti-search-field">
             <Search size={16} className="dti-search-icon" aria-hidden="true" />
             <label htmlFor="dti-search-input" className="dti-sr-only">
-              Search tickets
+              {t('dpSearchTicketsAria')}
             </label>
             <input
               id="dti-search-input"
               type="text"
-              placeholder="Search plate, ticket ID, PIN, car ID, VIP code, venue, spot, valet, or customer..."
+              placeholder={t('dpSearchTicketsPh')}
               className="dti-control dti-search-input"
               value={ticketSearch}
               onChange={(e) => setTicketSearch(e.target.value)}
@@ -229,7 +239,7 @@ export default function DevTicketInspectorTab({
 
           <div className="dti-result-meta">
             <span className="dti-result-count dti-num">
-              Showing {filtered.length} of {enrichedTickets.length}
+              {t('dpShowingOf', { shown: filtered.length, total: enrichedTickets.length })}
             </span>
             {hasActiveFilters && (
               <button
@@ -238,7 +248,7 @@ export default function DevTicketInspectorTab({
                 onClick={resetFilters}
               >
                 <RotateCcw size={14} aria-hidden="true" />
-                <span>Reset</span>
+                <span>{t('dpReset')}</span>
               </button>
             )}
           </div>
@@ -246,10 +256,10 @@ export default function DevTicketInspectorTab({
       </section>
 
       {/* TICKETS TABLE */}
-      <section className="dti-table-card" aria-label="Tickets list">
+      <section className="dti-table-card" aria-label={t('dpTicketsListAria')}>
         {filtered.length === 0 ? (
           <div className="dti-empty-state">
-            <p className="dti-empty-text">No tickets match the current filters.</p>
+            <p className="dti-empty-text">{t('dpNoTicketsMatch')}</p>
             {hasActiveFilters && (
               <button
                 type="button"
@@ -257,7 +267,7 @@ export default function DevTicketInspectorTab({
                 onClick={resetFilters}
               >
                 <RotateCcw size={14} aria-hidden="true" />
-                <span>Clear Filters</span>
+                <span>{t('dpClearFilters')}</span>
               </button>
             )}
           </div>
@@ -266,21 +276,23 @@ export default function DevTicketInspectorTab({
             <table className="dti-table">
               <thead>
                 <tr>
-                  <th scope="col">Status &amp; Place</th>
-                  <th scope="col">Vehicle</th>
-                  <th scope="col">Customer &amp; Email</th>
-                  <th scope="col">Valet Custody</th>
-                  <th scope="col">Key Timeline</th>
-                  <th scope="col">Arrival Photos</th>
-                  <th scope="col">Actions</th>
+                  <th scope="col">{t('dpColStatusPlace')}</th>
+                  <th scope="col">{t('dpColVehicle')}</th>
+                  <th scope="col">{t('dpColCustomerEmail')}</th>
+                  <th scope="col">{t('dpColValetCustody')}</th>
+                  <th scope="col">{t('dpColKeyTimeline')}</th>
+                  <th scope="col">{t('dpColArrivalPhotos')}</th>
+                  <th scope="col">{t('dpColActions')}</th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((tk) => {
-                  const st = getTicketStatusMeta(tk.status);
+                  const st = getTicketStatusMeta(tk.status, t);
                   const parkedDt = formatTxDateTime(tk.timestamps?.parkedAt || tk.timestamps?.created);
                   const reqDt = formatTxDateTime(tk.timestamps?.requestedAt);
                   const retDt = formatTxDateTime(tk.timestamps?.retrievedAt);
+                  const venueDisplay = tk._venueName || t('dpUnknownVenue');
+                  const customerDisplay = tk._customerName || t('dpWalkInGuest');
                   return (
                     <tr key={tk.id}>
                       {/* STATUS & PLACE */}
@@ -289,14 +301,16 @@ export default function DevTicketInspectorTab({
                           <span className={`dti-chip dti-chip--${st.tone}`}>
                             {st.label}
                           </span>
-                          <div className="dti-primary-text">{tk._venueName}</div>
+                          <div className="dti-primary-text">{venueDisplay}</div>
                           <div className="dti-muted-text dti-inline-meta">
-                            <span>Spot</span>
+                            <span>{t('dpSpotLabel')}</span>
                             <span dir="ltr" className="dti-ltr dti-num">{tk.parkingSpot || '-'}</span>
                             {tk.keyHook && (
                               <>
                                 <span aria-hidden="true">&bull;</span>
-                                <span dir="ltr" className="dti-ltr dti-num">Hook #{tk.keyHook}</span>
+                                <span dir="ltr" className="dti-ltr dti-num">
+                                  {t('dpHookLabel', { hook: tk.keyHook })}
+                                </span>
                               </>
                             )}
                           </div>
@@ -307,19 +321,21 @@ export default function DevTicketInspectorTab({
                       <td>
                         <div className="dti-cell-stack">
                           <div className="dti-primary-text">
-                            {tk.vehicle?.make || 'Draft'} {tk.vehicle?.model || ''}
+                            {tk.vehicle?.make || t('dpStatusDraft')} {tk.vehicle?.model || ''}
                           </div>
                           <div className="dti-badge-wrap">
                             <span dir="ltr" className="dti-plate dti-ltr dti-num">
-                              {tk.vehicle?.licensePlate || 'NO PLATE'}
+                              {tk.vehicle?.licensePlate || t('dpNoPlate')}
                             </span>
                             {tk.handoverPin && (
                               <span
                                 className="dti-chip dti-chip--sapphire"
-                                title="4-digit anti-theft handover PIN"
+                                title={t('dpPinTooltip')}
                               >
                                 <KeyRound size={11} aria-hidden="true" />
-                                <span dir="ltr" className="dti-ltr dti-num">PIN {tk.handoverPin}</span>
+                                <span dir="ltr" className="dti-ltr dti-num">
+                                  {t('dpPinBadge', { pin: tk.handoverPin })}
+                                </span>
                               </span>
                             )}
                           </div>
@@ -330,7 +346,7 @@ export default function DevTicketInspectorTab({
                                 className={`dti-chip ${tk.evStatus === 'completed' ? 'dti-chip--emerald' : 'dti-chip--amber'}`}
                               >
                                 <Zap size={11} aria-hidden="true" />
-                                <span>EV</span>
+                                <span>{t('dpEvShort')}</span>
                               </span>
                             )}
                             {tk.wantsWash && (
@@ -338,7 +354,7 @@ export default function DevTicketInspectorTab({
                                 className={`dti-chip ${tk.washStatus === 'completed' ? 'dti-chip--emerald' : 'dti-chip--sapphire'}`}
                               >
                                 <Droplets size={11} aria-hidden="true" />
-                                <span>Wash</span>
+                                <span>{t('dpWashShort')}</span>
                               </span>
                             )}
                           </div>
@@ -348,8 +364,8 @@ export default function DevTicketInspectorTab({
                       {/* CUSTOMER & EMAIL */}
                       <td>
                         <div className="dti-cell-stack">
-                          <div className="dti-primary-text">{tk._customerName}</div>
-                          <div className="dti-email">{tk._customerEmail}</div>
+                          <div className="dti-primary-text">{customerDisplay}</div>
+                          <div dir="ltr" className="dti-email dti-ltr">{tk._customerEmail}</div>
                           <div dir="ltr" className="dti-muted-text dti-ltr dti-num">
                             {tk._customerPhone}
                           </div>
@@ -360,11 +376,11 @@ export default function DevTicketInspectorTab({
                       <td>
                         <div className="dti-cell-stack">
                           <div className="dti-secondary-text">
-                            <strong>In:</strong> {tk._parkedByName}
+                            <strong>{t('dpCustodyIn')}</strong> {tk._parkedByName}
                           </div>
                           {tk._retrievedByName !== '-' && (
                             <div className="dti-text-emerald">
-                              <strong>Out:</strong> {tk._retrievedByName}
+                              <strong>{t('dpCustodyOut')}</strong> {tk._retrievedByName}
                             </div>
                           )}
                         </div>
@@ -377,18 +393,18 @@ export default function DevTicketInspectorTab({
                             {parkedDt.date}
                           </div>
                           <div className="dti-muted-text dti-inline-meta">
-                            <span>Arrived:</span>
+                            <span>{t('dpTimeArrived')}</span>
                             <span dir="ltr" className="dti-ltr dti-num">{parkedDt.time}</span>
                           </div>
                           {tk.timestamps?.requestedAt && (
                             <div className="dti-muted-text dti-inline-meta">
-                              <span>Req:</span>
+                              <span>{t('dpTimeReq')}</span>
                               <span dir="ltr" className="dti-ltr dti-num">{reqDt.time}</span>
                             </div>
                           )}
                           {tk.timestamps?.retrievedAt && (
                             <div className="dti-text-emerald dti-inline-meta">
-                              <span>Done:</span>
+                              <span>{t('dpTimeDone')}</span>
                               <span dir="ltr" className="dti-ltr dti-num">{retDt.time}</span>
                             </div>
                           )}
@@ -404,7 +420,10 @@ export default function DevTicketInspectorTab({
                               type="button"
                               onClick={() => onInspectTicket(tk)}
                               className="dti-photo-trigger"
-                              aria-label={`Inspect ${tk._photos.length} arrival photos for ${tk.vehicle?.licensePlate || tk.id}`}
+                              aria-label={t('dpInspectPhotosAria', {
+                                count: tk._photos.length,
+                                target: tk.vehicle?.licensePlate || tk.id
+                              })}
                             >
                               <span className="dti-thumb-strip">
                                 {tk._photos.slice(0, 3).map((p) => (
@@ -412,7 +431,7 @@ export default function DevTicketInspectorTab({
                                     key={p.angle}
                                     src={p.src}
                                     ticket={tk}
-                                    alt={`${p.angle} arrival view`}
+                                    alt={t('dpPhotoAltArrival', { angle: getAngleLabel(p.angle, t) })}
                                     variant="thumb"
                                     surface="auto"
                                     className="dti-thumb-img"
@@ -423,14 +442,14 @@ export default function DevTicketInspectorTab({
                                 <ShieldCheck size={13} aria-hidden="true" />
                                 <span>
                                   {allExpired
-                                    ? `${tk._photos.length}/4 Expired`
-                                    : `${tk._photos.length}/4 ${tk.photosLocked ? 'Locked' : ''}`.trim()}
+                                    ? `${tk._photos.length}/4 ${t('photoExpiredShort')}`
+                                    : `${tk._photos.length}/4 ${tk.photosLocked ? t('dpLocked') : ''}`.trim()}
                                 </span>
                               </span>
                             </button>
                           );
                         })() : (
-                          <span className="dti-muted-text">No photos</span>
+                          <span className="dti-muted-text">{t('dpNoPhotos')}</span>
                         )}
                       </td>
 
@@ -443,7 +462,7 @@ export default function DevTicketInspectorTab({
                             className="dti-btn dti-btn--sapphire"
                           >
                             <Eye size={14} aria-hidden="true" />
-                            <span>Inspect</span>
+                            <span>{t('dpInspectBtn')}</span>
                           </button>
                           {tk.status !== 'retrieved' && (
                             <button
@@ -451,7 +470,7 @@ export default function DevTicketInspectorTab({
                               onClick={() => onForceRelease(tk)}
                               className="dti-btn dti-btn--neutral"
                             >
-                              Release
+                              {t('dpReleaseBtn')}
                             </button>
                           )}
                           <button
@@ -460,7 +479,7 @@ export default function DevTicketInspectorTab({
                             className="dti-btn dti-btn--crimson"
                           >
                             <Trash2 size={14} aria-hidden="true" />
-                            <span>Delete</span>
+                            <span>{t('dpDelete')}</span>
                           </button>
                         </div>
                       </td>

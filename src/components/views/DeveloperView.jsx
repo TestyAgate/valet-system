@@ -1,9 +1,9 @@
 import { signOutAndUnbindPush } from '../../utils/fcm';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Building2, UtensilsCrossed, Star, MapPin, Droplets, Zap, Banknote,
   Car, Briefcase, Crown, BarChart3, ReceiptText, ArrowRight, Check, X, Plus,
-  Lock, Phone, Clock, Trash2,
+  Lock, Phone, Clock, Trash2, Search,
   Inbox, Mail, MessageCircle, Bell, Globe, Save, Layers, Sun, Moon
 } from 'lucide-react';
 import { db, auth } from '../../firebase';
@@ -16,23 +16,24 @@ import PasswordStrengthMeter, { evaluatePasswordStrength } from '../common/Passw
 import DevTicketInspectorTab from '../dev/DevTicketInspectorTab';
 import DevTicketInspectorModal from '../dev/DevTicketInspectorModal';
 import { useTheme } from '../../context/ThemeContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { BRAND_CONFIG } from '../../config/brandConfig';
-import { STARTUP_PLANS, getPlanById, isPlanAtLeast } from '../../config/planConfig';
+import { STARTUP_PLANS, getPlanById, getLocalizedPlan, isPlanAtLeast } from '../../config/planConfig';
 
 const APP_STATUS_META = {
-  new: { label: 'New Lead', bg: '#ecfdf5', color: '#059669', border: '#a7f3d0' },
-  contacted: { label: 'Contacted', bg: '#eff6ff', color: '#2563eb', border: '#bfdbfe' },
-  demo_scheduled: { label: 'Demo Scheduled', bg: '#fffbeb', color: '#d97706', border: '#fde68a' },
-  approved: { label: 'Approved', bg: '#f5f3ff', color: '#7c3aed', border: '#ddd6fe' },
-  archived: { label: 'Archived', bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' }
+  new: { labelKey: 'dpAppStatusNew', tone: 'emerald' },
+  contacted: { labelKey: 'dpAppStatusContacted', tone: 'sapphire' },
+  demo_scheduled: { labelKey: 'dpAppStatusDemo', tone: 'amber' },
+  approved: { labelKey: 'dpAppStatusApproved', tone: 'violet' },
+  archived: { labelKey: 'dpAppStatusArchived', tone: 'neutral' }
 };
 
-const PLAN_BADGE_STYLES = {
-  essential: { bg: '#e2e8f0', color: '#334155' },
-  boutique: { bg: '#dbeafe', color: '#1d4ed8' },
-  signature: { bg: '#d1fae5', color: '#047857' },
-  elite: { bg: '#fef3c7', color: '#b45309' },
-  enterprise: { bg: '#ede9fe', color: '#6d28d9' }
+const PLAN_TONE_MAP = {
+  essential: 'neutral',
+  boutique: 'sapphire',
+  signature: 'emerald',
+  elite: 'amber',
+  enterprise: 'violet'
 };
 
 const resolveVenuePlanId = (venue) => {
@@ -52,10 +53,54 @@ const sanitizePortfolioId = (val = '') =>
 const PLATFORM_WIDE_ROLES = new Set(['developer']);
 const isPlatformWideRole = (role) => PLATFORM_WIDE_ROLES.has(role);
 
+const getRoleDisplayLabel = (role, t) => {
+  const map = {
+    valet_runner: t('dpRoleValet'),
+    wash_team: t('dpRoleWash'),
+    hostess: t('dpRoleHostess'),
+    master_admin: t('dpRoleMasterAdmin'),
+    group_admin: t('dpRoleGroupAdmin'),
+    developer: t('dpRoleDeveloper')
+  };
+  return map[role] || (role ? String(role).replace(/_/g, ' ') : t('dpUnknown'));
+};
+
+const getServiceDisplayLabel = (type, t) => {
+  if (type === 'Car Wash') return t('dpSvcCarWash');
+  if (type === 'EV Charge') return t('dpSvcEvCharge');
+  if (type === 'Valet Tip') return t('dpSvcValetTip');
+  return type;
+};
+
+const getPaymentStatusLabel = (status, t) => {
+  const normalized = String(status || '').toLowerCase();
+  if (normalized === 'done') return t('dpStatusDone');
+  if (normalized === 'active') return t('dpStatusActive');
+  if (normalized === 'revoked') return t('dpStatusRevoked');
+  if (normalized === 'canceled' || normalized === 'cancelled') return t('dpStatusCanceled');
+  return status || t('dpUnknown');
+};
+
+const getLiveTicketStatusLabel = (status, t) => {
+  const normalized = String(status || '').toLowerCase();
+  if (normalized === 'requested') return t('dpStatusRequested');
+  if (normalized === 'incoming') return t('dpStatusOnWay');
+  if (normalized === 'ready') return t('dpStatusReady');
+  if (normalized === 'parked') return t('dpStatusParked');
+  if (normalized === 'draft') return t('dpStatusDraft');
+  if (normalized === 'retrieved') return t('dpStatusDelivered');
+  return status || t('dpUnknown');
+};
+
 export default function DeveloperView({ userProfile }) {
   const { isDark, setTheme } = useTheme();
+  const { t, lang } = useLanguage();
+
   const [activeTab, setActiveTab] = useState(() => {
     if (typeof window !== 'undefined') {
+      if (window.__tapbringFocusDevTab === 'applications') {
+        return 'applications';
+      }
       const tab = new URLSearchParams(window.location.search).get('tab');
       if (['venues', 'applications', 'tickets', 'users', 'finance', 'customers'].includes(tab)) {
         return tab;
@@ -86,6 +131,7 @@ export default function DeveloperView({ userProfile }) {
   const [editingStaff, setEditingStaff] = useState(null);
   const [newStaffPortfolioId, setNewStaffPortfolioId] = useState('');
   const [isCreatingStaff, setIsCreatingStaff] = useState(false);
+  const [isSavingStaff, setIsSavingStaff] = useState(false);
 
   // Ticket & Photo Audit tab filters
   const [ticketVenueCategory, setTicketVenueCategory] = useState('all');
@@ -100,7 +146,7 @@ export default function DeveloperView({ userProfile }) {
     onConfirm: null,
     isDanger: true,
     singleButton: false,
-    confirmText: 'Confirm'
+    confirmText: ''
   });
 
   // Venue creation & editing (5 Startup Plans — Developer-Only)
@@ -111,7 +157,11 @@ export default function DeveloperView({ userProfile }) {
   const [newVenueLocation, setNewVenueLocation] = useState('');
   const [editingVenue, setEditingVenue] = useState(null);
   const [vipTrackerUser, setVipTrackerUser] = useState(null);
+  const [vipTrackerNow, setVipTrackerNow] = useState(0);
   const [newVenuePortfolioId, setNewVenuePortfolioId] = useState('');
+  const [isCreatingVenue, setIsCreatingVenue] = useState(false);
+  const [isSavingVenue, setIsSavingVenue] = useState(false);
+  const [isLoggingRenewal, setIsLoggingRenewal] = useState(false);
 
   // Category & search filters per tab
   const [venueCategoryFilter, setVenueCategoryFilter] = useState('all');
@@ -174,7 +224,6 @@ export default function DeveloperView({ userProfile }) {
 
   useEffect(() => {
     if (window.__tapbringFocusDevTab === 'applications') {
-      setActiveTab('applications');
       window.__tapbringFocusDevTab = null;
     }
     const handleNavTab = (e) => {
@@ -186,6 +235,11 @@ export default function DeveloperView({ userProfile }) {
     return () => window.removeEventListener('tapbring-navigate-tab', handleNavTab);
   }, []);
 
+  const handleOpenVipTracker = useCallback((user) => {
+    setVipTrackerNow(Date.now());
+    setVipTrackerUser(user);
+  }, []);
+
   const showNotice = (title, message, isDanger = false) => {
     setDevConfirm({
       isOpen: true,
@@ -193,99 +247,141 @@ export default function DeveloperView({ userProfile }) {
       message,
       isDanger,
       singleButton: true,
-      confirmText: 'OK',
+      confirmText: t('dpOk'),
       onConfirm: () => setDevConfirm((prev) => ({ ...prev, isOpen: false })),
       onCancel: () => setDevConfirm((prev) => ({ ...prev, isOpen: false }))
     });
   };
 
+  const formatPlanOptionLabel = (plan) => {
+    const loc = getLocalizedPlan(plan, lang);
+    return `${loc.name} (${loc.price}${loc.period || ''})`;
+  };
+
   const handleCreateVenue = async (e) => {
     e.preventDefault();
+    if (isCreatingVenue) return;
     const cleanId = newVenueId.trim();
+    const cleanName = newVenueName.trim();
+    if (!cleanId || !cleanName) return;
+
     const coords = parseCoords(newVenueLocation);
     const hasWashEv = isPlanAtLeast(newVenuePlanId, 'signature');
     const selectedPlan = getPlanById(newVenuePlanId);
     const cleanPortfolio = sanitizePortfolioId(newVenuePortfolioId);
 
-    await set(ref(db, `venues/${cleanId}`), {
-      name: newVenueName,
-      category: newVenueCategory,
-      type: newVenueCategory,
-      location: newVenueLocation.trim(),
-      ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
-      ...(cleanPortfolio ? { portfolioId: cleanPortfolio } : {}),
-      isActive: true,
-      settings: {
-        planId: selectedPlan.id,
-        tier: hasWashEv ? 2 : 1,
-        carWashEnabled: hasWashEv,
-        carWashPrice: 25,
-        evChargingEnabled: hasWashEv,
-        evChargingPrice: 20,
-        washFeePercent: 5,
-        evFeePercent: 5,
-        tipFeePercent: 5,
-        returnLocations: ['Main Entrance']
-      }
-    });
-    setNewVenueId('');
-    setNewVenueName('');
-    setNewVenueLocation('');
-    setNewVenuePortfolioId('');
-    showNotice(
-      'Venue Created',
-      `${newVenueName} (${cleanId}) is now live on the ${selectedPlan.name} plan${cleanPortfolio ? ` under group "${cleanPortfolio}"` : ''}.`,
-      false
-    );
+    setIsCreatingVenue(true);
+    try {
+      await set(ref(db, `venues/${cleanId}`), {
+        name: cleanName,
+        category: newVenueCategory,
+        type: newVenueCategory,
+        location: newVenueLocation.trim(),
+        ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),
+        ...(cleanPortfolio ? { portfolioId: cleanPortfolio } : {}),
+        isActive: true,
+        settings: {
+          planId: selectedPlan.id,
+          tier: hasWashEv ? 2 : 1,
+          carWashEnabled: hasWashEv,
+          carWashPrice: 25,
+          evChargingEnabled: hasWashEv,
+          evChargingPrice: 20,
+          washFeePercent: 5,
+          evFeePercent: 5,
+          tipFeePercent: 5,
+          returnLocations: ['Main Entrance']
+        }
+      });
+      setNewVenueId('');
+      setNewVenueName('');
+      setNewVenueLocation('');
+      setNewVenuePortfolioId('');
+      showNotice(
+        t('dpNoticeVenueCreatedTitle'),
+        cleanPortfolio
+          ? t('dpNoticeVenueCreatedGroupMsg', {
+              name: cleanName,
+              id: cleanId,
+              plan: selectedPlan.name,
+              group: cleanPortfolio
+            })
+          : t('dpNoticeVenueCreatedMsg', {
+              name: cleanName,
+              id: cleanId,
+              plan: selectedPlan.name
+            }),
+        false
+      );
+    } catch (err) {
+      showNotice(t('dpNoticeSaveFailedTitle'), err?.message || t('dpNoticeSaveFailedMsg'), true);
+    } finally {
+      setIsCreatingVenue(false);
+    }
   };
 
   const handleSaveVenueEdit = async (e) => {
     e.preventDefault();
-    if (!editingVenue) return;
+    if (!editingVenue || isSavingVenue) return;
     const coords = parseCoords(editingVenue.location);
     const planId = editingVenue.planId || 'essential';
     const legacyTier = isPlanAtLeast(planId, 'signature') ? 2 : 1;
     const cleanPortfolio = sanitizePortfolioId(editingVenue.portfolioId);
 
-    await update(ref(db, `venues/${editingVenue.id}`), {
-      name: editingVenue.name,
-      category: editingVenue.category,
-      type: editingVenue.category,
-      location: (editingVenue.location || '').trim(),
-      lat: coords ? coords.lat : null,
-      lng: coords ? coords.lng : null,
-      portfolioId: cleanPortfolio || null,
-      'settings/planId': planId,
-      'settings/tier': legacyTier,
-      'settings/carWashPrice': Math.max(0, Number(editingVenue.carWashPrice) || 0),
-      'settings/evChargingPrice': Math.max(0, Number(editingVenue.evChargingPrice) || 0),
-      'settings/washFeePercent': Math.min(100, Math.max(0, Number(editingVenue.washFeePercent) || 0)),
-      'settings/evFeePercent': Math.min(100, Math.max(0, Number(editingVenue.evFeePercent) || 0)),
-      'settings/tipFeePercent': Math.min(100, Math.max(0, Number(editingVenue.tipFeePercent) || 0))
-    });
-    setEditingVenue(null);
-    showNotice('Venue Updated', 'Plan tier, portfolio group, location, service rates, and HQ splits saved.', false);
+    setIsSavingVenue(true);
+    try {
+      await update(ref(db, `venues/${editingVenue.id}`), {
+        name: editingVenue.name,
+        category: editingVenue.category,
+        type: editingVenue.category,
+        location: (editingVenue.location || '').trim(),
+        lat: coords ? coords.lat : null,
+        lng: coords ? coords.lng : null,
+        portfolioId: cleanPortfolio || null,
+        'settings/planId': planId,
+        'settings/tier': legacyTier,
+        'settings/carWashPrice': Math.max(0, Number(editingVenue.carWashPrice) || 0),
+        'settings/evChargingPrice': Math.max(0, Number(editingVenue.evChargingPrice) || 0),
+        'settings/washFeePercent': Math.min(100, Math.max(0, Number(editingVenue.washFeePercent) || 0)),
+        'settings/evFeePercent': Math.min(100, Math.max(0, Number(editingVenue.evFeePercent) || 0)),
+        'settings/tipFeePercent': Math.min(100, Math.max(0, Number(editingVenue.tipFeePercent) || 0))
+      });
+      setEditingVenue(null);
+      showNotice(t('dpNoticeVenueUpdatedTitle'), t('dpNoticeVenueUpdatedMsg'), false);
+    } catch (err) {
+      showNotice(t('dpNoticeSaveFailedTitle'), err?.message || t('dpNoticeSaveFailedMsg'), true);
+    } finally {
+      setIsSavingVenue(false);
+    }
   };
 
   const handleQuickPlanChange = (venue, nextPlanId) => {
     const currentPlanId = resolveVenuePlanId(venue);
     if (currentPlanId === nextPlanId) return;
-    const targetPlan = getPlanById(nextPlanId);
+    const targetPlan = getLocalizedPlan(getPlanById(nextPlanId), lang);
     const legacyTier = isPlanAtLeast(nextPlanId, 'signature') ? 2 : 1;
 
     setDevConfirm({
       isOpen: true,
       singleButton: false,
-      confirmText: `Set ${targetPlan.name}`,
-      title: 'Change Property Plan',
-      message: `Switch ${venue.name || venue.id} to the ${targetPlan.name} (${targetPlan.price}${targetPlan.period}) plan? Feature access updates immediately.`,
+      confirmText: t('dpConfirmPlanBtn', { plan: targetPlan.name }),
+      title: t('dpConfirmPlanTitle'),
+      message: t('dpConfirmPlanMsg', {
+        venue: venue.name || venue.id,
+        plan: targetPlan.name,
+        price: `${targetPlan.price}${targetPlan.period || ''}`
+      }),
       isDanger: false,
       onConfirm: async () => {
-        await update(ref(db, `venues/${venue.id}/settings`), {
-          planId: targetPlan.id,
-          tier: legacyTier
-        });
-        setDevConfirm((prev) => ({ ...prev, isOpen: false }));
+        try {
+          await update(ref(db, `venues/${venue.id}/settings`), {
+            planId: targetPlan.id,
+            tier: legacyTier
+          });
+          setDevConfirm((prev) => ({ ...prev, isOpen: false }));
+        } catch (err) {
+          showNotice(t('dpNoticeSaveFailedTitle'), err?.message || t('dpNoticeSaveFailedMsg'), true);
+        }
       },
       onCancel: () => setDevConfirm((prev) => ({ ...prev, isOpen: false }))
     });
@@ -293,7 +389,11 @@ export default function DeveloperView({ userProfile }) {
 
   // Application actions
   const handleUpdateApplicationStatus = async (appId, nextStatus) => {
-    await update(ref(db, `partnerApplications/${appId}`), { status: nextStatus });
+    try {
+      await update(ref(db, `partnerApplications/${appId}`), { status: nextStatus });
+    } catch (err) {
+      showNotice(t('dpNoticeSaveFailedTitle'), err?.message || t('dpNoticeSaveFailedMsg'), true);
+    }
   };
 
   const handleSaveApplicationNotes = async (appId, currentSavedNote = '') => {
@@ -306,6 +406,8 @@ export default function DeveloperView({ userProfile }) {
         delete copy[appId];
         return copy;
       });
+    } catch (err) {
+      showNotice(t('dpNoticeSaveFailedTitle'), err?.message || t('dpNoticeSaveFailedMsg'), true);
     } finally {
       setSavingNoteId(null);
     }
@@ -315,13 +417,20 @@ export default function DeveloperView({ userProfile }) {
     setDevConfirm({
       isOpen: true,
       singleButton: false,
-      confirmText: 'Delete Lead',
-      title: 'Delete Partner Application?',
-      message: `Permanently delete the application from ${app.venueName} (${app.contactName})?`,
+      confirmText: t('dpConfirmDeleteAppBtn'),
+      title: t('dpConfirmDeleteAppTitle'),
+      message: t('dpConfirmDeleteAppMsg', {
+        venue: app.venueName || t('dpUnknown'),
+        contact: app.contactName || t('dpUnknown')
+      }),
       isDanger: true,
       onConfirm: async () => {
-        await remove(ref(db, `partnerApplications/${app.id}`));
-        setDevConfirm((prev) => ({ ...prev, isOpen: false }));
+        try {
+          await remove(ref(db, `partnerApplications/${app.id}`));
+          setDevConfirm((prev) => ({ ...prev, isOpen: false }));
+        } catch (err) {
+          showNotice(t('dpErrDeleteFailedTitle'), err?.message || t('dpNoticeSaveFailedMsg'), true);
+        }
       },
       onCancel: () => setDevConfirm((prev) => ({ ...prev, isOpen: false }))
     });
@@ -353,19 +462,15 @@ export default function DeveloperView({ userProfile }) {
     const cleanPortfolio = isGroupAdmin ? sanitizePortfolioId(newStaffPortfolioId) : '';
 
     if (isGroupAdmin && !cleanPortfolio) {
-      return showNotice('Group ID Required', 'Enter or pick a Portfolio / Group ID for this Enterprise Group Admin.', true);
+      return showNotice(t('dpErrGroupRequiredTitle'), t('dpErrGroupRequiredMsg'), true);
     }
     if (!isGroupAdmin && !isPlatformWide && !newUserVenue) {
-      return showNotice('Venue Required', 'Please select a venue to assign this staff account to.', true);
+      return showNotice(t('dpErrVenueRequiredTitle'), t('dpErrVenueRequiredMsg'), true);
     }
 
     const strength = evaluatePasswordStrength(newPassword);
     if (!strength.isAcceptable) {
-      return showNotice(
-        'Weak Password Blocked',
-        'Use at least 8 characters with uppercase, lowercase, and a number (avoid common breached passwords like 123456).',
-        true
-      );
+      return showNotice(t('dpErrWeakPwTitle'), t('dpErrWeakPwMsg'), true);
     }
 
     const resolvedVenueId = isPlatformWide
@@ -407,16 +512,16 @@ export default function DeveloperView({ userProfile }) {
         setNewUserVenue('');
       }
       showNotice(
-        'Account Created',
+        t('dpNoticeAccountCreatedTitle'),
         isPlatformWide
-          ? `Platform-Wide account for ${createdEmail} is ready (Global access — no venue assigned).`
+          ? t('dpNoticeAccountGlobalMsg', { email: createdEmail })
           : isGroupAdmin
-            ? `Enterprise Group Admin login for ${createdEmail} is ready for group "${cleanPortfolio}".`
-            : `Staff login for ${createdEmail} has been provisioned and linked to ${resolvedVenueId}.`,
+            ? t('dpNoticeAccountGroupMsg', { email: createdEmail, group: cleanPortfolio })
+            : t('dpNoticeAccountVenueMsg', { email: createdEmail, venue: resolvedVenueId }),
         false
       );
     } catch (error) {
-      showNotice('Creation Error', error.message, true);
+      showNotice(t('dpErrCreationTitle'), error.message, true);
     } finally {
       if (secondaryAuth) {
         await secondaryAuth.signOut().catch(() => {});
@@ -427,14 +532,14 @@ export default function DeveloperView({ userProfile }) {
 
   const handleSaveStaffEdit = async (e) => {
     e.preventDefault();
-    if (!editingStaff) return;
+    if (!editingStaff || isSavingStaff) return;
     const cleanPhone = (editingStaff.phone || '').trim();
     const isGroupAdmin = editingStaff.role === 'group_admin';
     const isPlatformWide = isPlatformWideRole(editingStaff.role);
     const cleanPortfolio = isGroupAdmin ? sanitizePortfolioId(editingStaff.portfolioId) : '';
 
     if (isGroupAdmin && !cleanPortfolio) {
-      return showNotice('Group ID Required', 'Enter or pick a Portfolio / Group ID for an Enterprise Group Admin.', true);
+      return showNotice(t('dpErrGroupRequiredTitle'), t('dpErrGroupRequiredMsg'), true);
     }
 
     const updates = {
@@ -448,18 +553,26 @@ export default function DeveloperView({ userProfile }) {
       updates.venueId = null;
     }
 
-    await update(ref(db, `users/${editingStaff.uid}`), updates);
-    setEditingStaff(null);
-    showNotice('Staff Updated', 'Staff profile, role, phone lock, and scope saved.', false);
+    setIsSavingStaff(true);
+    try {
+      await update(ref(db, `users/${editingStaff.uid}`), updates);
+      setEditingStaff(null);
+      showNotice(t('dpNoticeStaffUpdatedTitle'), t('dpNoticeStaffUpdatedMsg'), false);
+    } catch (err) {
+      showNotice(t('dpNoticeSaveFailedTitle'), err?.message || t('dpNoticeSaveFailedMsg'), true);
+    } finally {
+      setIsSavingStaff(false);
+    }
   };
 
   const promptDeleteTicket = (ticket) => {
+    const vehicleDesc = `${ticket.vehicle?.make || t('dpVehicleFallback')} ${ticket.vehicle?.licensePlate || ''}`.trim();
     setDevConfirm({
       isOpen: true,
       singleButton: false,
-      confirmText: 'Delete Ticket',
-      title: 'Delete Ticket Permanently?',
-      message: `Permanently delete ticket ${ticket.id} (${ticket.vehicle?.make || 'Vehicle'} ${ticket.vehicle?.licensePlate || ''}) including all arrival photos and timeline records?`,
+      confirmText: t('dpDeleteTicketBtn'),
+      title: t('dpConfirmDeleteTicketTitle'),
+      message: t('dpConfirmDeleteTicketMsg', { id: ticket.id, vehicle: vehicleDesc }),
       isDanger: true,
       onConfirm: async () => {
         try {
@@ -467,7 +580,7 @@ export default function DeveloperView({ userProfile }) {
           setInspectDevTicketId((prev) => (prev === ticket.id ? null : prev));
           setDevConfirm((prev) => ({ ...prev, isOpen: false }));
         } catch (err) {
-          showNotice('Delete Failed', err?.message || 'Unable to delete ticket. Check connection and try again.', true);
+          showNotice(t('dpErrDeleteFailedTitle'), err?.message || t('dpErrDeleteTicketMsg'), true);
         }
       },
       onCancel: () => setDevConfirm((prev) => ({ ...prev, isOpen: false }))
@@ -476,17 +589,13 @@ export default function DeveloperView({ userProfile }) {
 
   const handleResetPassword = async (emailToReset) => {
     if (!emailToReset) {
-      return showNotice(
-        'Missing Email',
-        'This legacy user has no email stored in the database. Delete the account and recreate it to enable password resets.',
-        true
-      );
+      return showNotice(t('dpErrMissingEmailTitle'), t('dpErrMissingEmailMsg'), true);
     }
     try {
       await sendPasswordResetEmail(auth, emailToReset);
-      showNotice('Reset Email Sent', `A password reset link has been emailed to ${emailToReset}.`, false);
+      showNotice(t('dpNoticeResetSentTitle'), t('dpNoticeResetSentMsg', { email: emailToReset }), false);
     } catch (err) {
-      showNotice('Reset Failed', err.message, true);
+      showNotice(t('dpErrResetFailedTitle'), err.message, true);
     }
   };
 
@@ -494,13 +603,17 @@ export default function DeveloperView({ userProfile }) {
     setDevConfirm({
       isOpen: true,
       singleButton: false,
-      confirmText: 'Delete Venue',
-      title: 'Delete Venue?',
-      message: `CRITICAL: Are you sure you want to completely delete ${venueId}? This will destroy all their settings and parking maps.`,
+      confirmText: t('dpConfirmDeleteVenueBtn'),
+      title: t('dpConfirmDeleteVenueTitle'),
+      message: t('dpConfirmDeleteVenueMsg', { venueId }),
       isDanger: true,
       onConfirm: async () => {
-        await remove(ref(db, `venues/${venueId}`));
-        setDevConfirm((prev) => ({ ...prev, isOpen: false }));
+        try {
+          await remove(ref(db, `venues/${venueId}`));
+          setDevConfirm((prev) => ({ ...prev, isOpen: false }));
+        } catch (err) {
+          showNotice(t('dpErrDeleteFailedTitle'), err?.message || t('dpNoticeSaveFailedMsg'), true);
+        }
       },
       onCancel: () => setDevConfirm((prev) => ({ ...prev, isOpen: false }))
     });
@@ -510,13 +623,17 @@ export default function DeveloperView({ userProfile }) {
     setDevConfirm({
       isOpen: true,
       singleButton: false,
-      confirmText: 'Delete Account',
-      title: 'Delete Staff Account?',
-      message: `Are you sure you want to remove access for ${email || uid}? They will immediately be locked out of the platform.`,
+      confirmText: t('dpConfirmDeleteStaffBtn'),
+      title: t('dpConfirmDeleteStaffTitle'),
+      message: t('dpConfirmDeleteStaffMsg', { target: email || uid }),
       isDanger: true,
       onConfirm: async () => {
-        await remove(ref(db, `users/${uid}`));
-        setDevConfirm((prev) => ({ ...prev, isOpen: false }));
+        try {
+          await remove(ref(db, `users/${uid}`));
+          setDevConfirm((prev) => ({ ...prev, isOpen: false }));
+        } catch (err) {
+          showNotice(t('dpErrDeleteFailedTitle'), err?.message || t('dpNoticeSaveFailedMsg'), true);
+        }
       },
       onCancel: () => setDevConfirm((prev) => ({ ...prev, isOpen: false }))
     });
@@ -526,13 +643,17 @@ export default function DeveloperView({ userProfile }) {
     setDevConfirm({
       isOpen: true,
       singleButton: false,
-      confirmText: 'Delete Customer',
-      title: 'Delete Customer Account?',
-      message: `Permanently delete ${email || uid} and their saved garage? This cannot be undone.`,
+      confirmText: t('dpConfirmDeleteCustomerBtn'),
+      title: t('dpConfirmDeleteCustomerTitle'),
+      message: t('dpConfirmDeleteCustomerMsg', { target: email || uid }),
       isDanger: true,
       onConfirm: async () => {
-        await remove(ref(db, `users/${uid}`));
-        setDevConfirm((prev) => ({ ...prev, isOpen: false }));
+        try {
+          await remove(ref(db, `users/${uid}`));
+          setDevConfirm((prev) => ({ ...prev, isOpen: false }));
+        } catch (err) {
+          showNotice(t('dpErrDeleteFailedTitle'), err?.message || t('dpNoticeSaveFailedMsg'), true);
+        }
       },
       onCancel: () => setDevConfirm((prev) => ({ ...prev, isOpen: false }))
     });
@@ -540,50 +661,55 @@ export default function DeveloperView({ userProfile }) {
 
   const promptToggleCustomerVip = (customer) => {
     const currentlyVip = Boolean(customer.isVipMember);
+    const target = customer.email || customer.name || customer.uid;
     setDevConfirm({
       isOpen: true,
       singleButton: false,
-      confirmText: currentlyVip ? 'Revoke VIP' : 'Activate VIP',
-      title: currentlyVip ? 'Revoke Black Card?' : 'Grant Black Card VIP?',
+      confirmText: currentlyVip ? t('dpConfirmRevokeVipBtn') : t('dpConfirmGrantVipBtn'),
+      title: currentlyVip ? t('dpConfirmRevokeVipTitle') : t('dpConfirmGrantVipTitle'),
       message: currentlyVip
-        ? `Remove VIP Black Card privileges for ${customer.email || customer.name}?`
-        : `Manually activate VIP Black Card for ${customer.email || customer.name}?`,
+        ? t('dpConfirmRevokeVipMsg', { target })
+        : t('dpConfirmGrantVipMsg', { target }),
       isDanger: currentlyVip,
       onConfirm: async () => {
         const now = Date.now();
-        if (currentlyVip) {
-          const revokeLog = {
-            id: `pay_${now}`,
-            plan: BRAND_CONFIG.vipPlanName,
-            price: 0,
-            method: 'Admin Action',
-            last4: '----',
-            date: now,
-            status: 'Revoked'
-          };
-          await update(ref(db, `users/${customer.uid}`), {
-            isVipMember: false,
-            'vipSubscription/status': 'Revoked',
-            [`vipPayments/${revokeLog.id}`]: revokeLog
-          });
-        } else {
-          const grantLog = {
-            id: `pay_${now}`,
-            plan: BRAND_CONFIG.vipPlanName,
-            price: 49,
-            method: customer.vipSubscription?.method || 'Admin Override',
-            last4: customer.vipSubscription?.last4 || 'COMP',
-            date: now,
-            nextRenewal: now + 30 * 24 * 60 * 60 * 1000,
-            status: 'Done'
-          };
-          await update(ref(db, `users/${customer.uid}`), {
-            isVipMember: true,
-            vipSubscription: grantLog,
-            [`vipPayments/${grantLog.id}`]: grantLog
-          });
+        try {
+          if (currentlyVip) {
+            const revokeLog = {
+              id: `pay_${now}`,
+              plan: BRAND_CONFIG.vipPlanName,
+              price: 0,
+              method: 'Admin Action',
+              last4: '----',
+              date: now,
+              status: 'Revoked'
+            };
+            await update(ref(db, `users/${customer.uid}`), {
+              isVipMember: false,
+              'vipSubscription/status': 'Revoked',
+              [`vipPayments/${revokeLog.id}`]: revokeLog
+            });
+          } else {
+            const grantLog = {
+              id: `pay_${now}`,
+              plan: BRAND_CONFIG.vipPlanName,
+              price: 49,
+              method: customer.vipSubscription?.method || 'Admin Override',
+              last4: customer.vipSubscription?.last4 || 'COMP',
+              date: now,
+              nextRenewal: now + 30 * 24 * 60 * 60 * 1000,
+              status: 'Done'
+            };
+            await update(ref(db, `users/${customer.uid}`), {
+              isVipMember: true,
+              vipSubscription: grantLog,
+              [`vipPayments/${grantLog.id}`]: grantLog
+            });
+          }
+          setDevConfirm((prev) => ({ ...prev, isOpen: false }));
+        } catch (err) {
+          showNotice(t('dpNoticeSaveFailedTitle'), err?.message || t('dpNoticeSaveFailedMsg'), true);
         }
-        setDevConfirm((prev) => ({ ...prev, isOpen: false }));
       },
       onCancel: () => setDevConfirm((prev) => ({ ...prev, isOpen: false }))
     });
@@ -593,9 +719,13 @@ export default function DeveloperView({ userProfile }) {
     setDevConfirm({
       isOpen: true,
       singleButton: false,
-      confirmText: 'Force Release',
-      title: 'Force Release Vehicle?',
-      message: `Mark ${ticket.vehicle?.make} (${ticket.vehicle?.licensePlate}) as Delivered to clear it from ${ticket.parkingSpot || 'active queue'}?`,
+      confirmText: t('dpForceReleaseBtn'),
+      title: t('dpConfirmForceReleaseTitle'),
+      message: t('dpConfirmForceReleaseMsg', {
+        vehicle: ticket.vehicle?.make || t('dpVehicleFallback'),
+        plate: ticket.vehicle?.licensePlate || t('dpNoPlate'),
+        spot: ticket.parkingSpot || t('dpActiveQueue')
+      }),
       isDanger: false,
       onConfirm: async () => {
         try {
@@ -605,7 +735,7 @@ export default function DeveloperView({ userProfile }) {
           });
           setDevConfirm((prev) => ({ ...prev, isOpen: false }));
         } catch (err) {
-          showNotice('Release Failed', err?.message || 'Unable to update ticket status. Check connection and try again.', true);
+          showNotice(t('dpErrReleaseFailedTitle'), err?.message || t('dpErrReleaseFailedMsg'), true);
         }
       },
       onCancel: () => setDevConfirm((prev) => ({ ...prev, isOpen: false }))
@@ -615,43 +745,18 @@ export default function DeveloperView({ userProfile }) {
   const formatTxDateTime = (timestamp) => {
     if (!timestamp) return { date: '-', time: '-' };
     const d = new Date(timestamp);
-    return {
-      date: d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }),
-      time: d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    };
+    try {
+      return {
+        date: d.toLocaleDateString(lang || undefined, { month: 'short', day: 'numeric', year: 'numeric' }),
+        time: d.toLocaleTimeString(lang || undefined, { hour: '2-digit', minute: '2-digit' })
+      };
+    } catch {
+      return {
+        date: d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }),
+        time: d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+    }
   };
-
-  const lightPillStyle = (isActive) => ({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '6px',
-    padding: '7px 14px',
-    borderRadius: '999px',
-    border: isActive ? '1.5px solid #10b981' : '1.5px solid #e2e8f0',
-    background: isActive ? '#0f172a' : '#f8fafc',
-    color: isActive ? '#34d399' : '#475569',
-    fontWeight: 800,
-    fontSize: '0.8rem',
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-    fontFamily: 'var(--font-ui)'
-  });
-
-  const darkSubTabStyle = (isActive) => ({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '7px',
-    padding: '10px 18px',
-    borderRadius: '12px',
-    border: isActive ? '1.5px solid #34d399' : '1.5px solid rgba(255,255,255,0.14)',
-    background: isActive ? 'rgba(16, 185, 129, 0.18)' : 'rgba(255,255,255,0.04)',
-    color: isActive ? '#34d399' : '#cbd5e1',
-    fontWeight: 800,
-    fontSize: '0.86rem',
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-    fontFamily: 'var(--font-ui)'
-  });
 
   const existingPortfolios = Array.from(
     new Set(
@@ -710,9 +815,9 @@ export default function DeveloperView({ userProfile }) {
           0;
         return {
           ...tk,
-          _venueName: venue.name || tk.venueId || 'Unknown Venue',
+          _venueName: venue.name || tk.venueId || '',
           _venueCategory: venueCat,
-          _customerName: customer?.name || 'Walk-In Guest',
+          _customerName: customer?.name || '',
           _customerEmail: customer?.email || '-',
           _customerPhone: customer?.phone || tk.guestPhone || '-',
           _parkedByName: tk.parkedByName || parkedStaff?.name || parkedStaff?.email || '-',
@@ -727,9 +832,20 @@ export default function DeveloperView({ userProfile }) {
   }, [allTickets, allVenues, allUsers]);
 
   const activeInspectedTicket = useMemo(
-    () => (inspectDevTicketId ? enrichedTickets.find((t) => t.id === inspectDevTicketId) || null : null),
+    () => (inspectDevTicketId ? enrichedTickets.find((tk) => tk.id === inspectDevTicketId) || null : null),
     [enrichedTickets, inspectDevTicketId]
   );
+
+  const primaryTabs = [
+    { id: 'venues', label: `${t('dpTabVenues')} (${allVenues.length})` },
+    { id: 'applications', label: `${t('dpTabApplications')} (${allApplications.length})`, badge: newAppsCount },
+    { id: 'tickets', label: t('dpTabTickets') },
+    { id: 'users', label: t('dpTabStaff') },
+    { id: 'finance', label: t('dpTabRevenue') },
+    { id: 'customers', label: t('dpTabCustomers') }
+  ];
+
+  const operatorEmail = userProfile?.email || auth.currentUser?.email;
 
   return (
     <div className={`app-container dev-portal-scope ${activeTab === 'tickets' ? 'dev-portal-scope--tickets' : ''}`}>
@@ -738,112 +854,88 @@ export default function DeveloperView({ userProfile }) {
           <option key={pid} value={pid} />
         ))}
       </datalist>
+
       <div className="dashboard-wrapper">
         {/* TOP HEADER */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '26px', flexWrap: 'wrap', gap: '16px' }}>
+        <header className="dp-header">
           <div>
-            <span style={{ color: '#34d399', fontWeight: 800, fontSize: '0.8rem', letterSpacing: '1.2px', textTransform: 'uppercase', display: 'block' }}>
-              {BRAND_CONFIG.appName} HQ • {userProfile?.email || auth.currentUser?.email || 'Super Admin'}
+            <span className="dp-header-eyebrow">
+              <span>{BRAND_CONFIG.appName} {t('dpHqBadge')}</span>
+              <span aria-hidden="true">&bull;</span>
+              {operatorEmail ? (
+                <span dir="ltr" className="dp-ltr">{operatorEmail}</span>
+              ) : (
+                <span>{t('dpSuperAdmin')}</span>
+              )}
             </span>
-            <h1 className="heading-dashboard" style={{ color: 'white' }}>SaaS Control Room</h1>
+            <h1 className="dp-header-title">{t('dpControlRoomTitle')}</h1>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+
+          <div className="dp-header-actions">
             <span
-              title="Devices registered to receive instant push alerts for new hotel applications"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '7px 12px',
-                borderRadius: '999px',
-                fontSize: '0.78rem',
-                fontWeight: 800,
-                background: devPushTokenCount > 0 ? 'rgba(16, 185, 129, 0.16)' : 'rgba(245, 158, 11, 0.16)',
-                color: devPushTokenCount > 0 ? '#34d399' : '#fbbf24',
-                border: `1px solid ${devPushTokenCount > 0 ? 'rgba(52, 211, 153, 0.35)' : 'rgba(251, 191, 36, 0.35)'}`
-              }}
+              title={t('dpPushTooltip')}
+              className={`dp-push-badge dp-num ${devPushTokenCount > 0 ? 'dp-push-badge--armed' : 'dp-push-badge--unarmed'}`}
             >
-              <Bell size={13} />
+              <Bell size={14} aria-hidden="true" />
               <span>
                 {devPushTokenCount > 0
-                  ? `Lead Push Armed (${devPushTokenCount} ${devPushTokenCount === 1 ? 'device' : 'devices'})`
-                  : 'Sign in on iPhone to Arm Push'}
+                  ? t(devPushTokenCount === 1 ? 'dpPushArmedSingle' : 'dpPushArmedPlural', { count: devPushTokenCount })
+                  : t('dpPushUnarmed')}
               </span>
             </span>
+
             <LanguageSwitcher
               className="dev-lang-toggle-btn"
               iconSize={16}
-              iconColor="#34d399"
+              iconColor={isDark ? '#34d399' : '#047857'}
             />
+
             <button
               type="button"
               onClick={() => setTheme(isDark ? 'light' : 'dark')}
               className="dev-theme-toggle-btn"
-              aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              aria-label={isDark ? t('dpSwitchToLight') : t('dpSwitchToDark')}
+              title={isDark ? t('dpSwitchToLight') : t('dpSwitchToDark')}
             >
               {isDark ? (
-                <Sun size={16} color="#fcd34d" aria-hidden="true" />
+                <Sun size={16} className="dp-theme-icon-sun" aria-hidden="true" />
               ) : (
-                <Moon size={16} color="#93c5fd" aria-hidden="true" />
+                <Moon size={16} className="dp-theme-icon-moon" aria-hidden="true" />
               )}
-              <span>{isDark ? 'Light Mode' : 'Dark Mode'}</span>
+              <span>{isDark ? t('dpLightMode') : t('dpDarkMode')}</span>
             </button>
+
             <button
+              type="button"
               onClick={() => signOutAndUnbindPush()}
               className="dev-header-logout-btn"
             >
-              Logout
+              {t('dpLogout')}
             </button>
           </div>
-        </div>
+        </header>
 
         {/* PRIMARY NAVIGATION TABS */}
-        <div style={{ display: 'flex', gap: '12px', marginBottom: '24px', overflowX: 'auto', paddingBottom: '6px' }}>
-          {[
-            { id: 'venues', label: `Client Venues (${allVenues.length})` },
-            { id: 'applications', label: `Applications (${allApplications.length})`, badge: newAppsCount },
-            { id: 'tickets', label: 'Tickets & Photos' },
-            { id: 'users', label: 'Staff Creation' },
-            { id: 'finance', label: 'Global Revenue' },
-            { id: 'customers', label: 'Customers & Support' }
-          ].map((tab) => (
+        <nav className="dp-nav-tabs" aria-label={t('dpControlRoomTitle')}>
+          {primaryTabs.map((tab) => (
             <button
               key={tab.id}
-              className={activeTab === tab.id ? 'btn-dev' : 'btn-outline'}
-              style={{
-                ...(activeTab !== tab.id
-                  ? { background: 'transparent', color: 'white', borderColor: 'rgba(255,255,255,0.2)', width: 'auto', boxShadow: 'none' }
-                  : { background: 'white', color: 'var(--dev-black)', width: 'auto' }),
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                whiteSpace: 'nowrap'
-              }}
+              type="button"
+              className={`dp-nav-tab dp-num ${activeTab === tab.id ? 'is-active' : ''}`}
+              aria-current={activeTab === tab.id ? 'page' : undefined}
               onClick={() => setActiveTab(tab.id)}
             >
               <span>{tab.label}</span>
               {tab.badge > 0 && (
-                <span
-                  style={{
-                    background: '#10b981',
-                    color: '#052e16',
-                    fontSize: '0.7rem',
-                    fontWeight: 900,
-                    padding: '2px 7px',
-                    borderRadius: '999px',
-                    lineHeight: 1.2
-                  }}
-                >
-                  {tab.badge} NEW
+                <span className="dp-nav-badge dp-num">
+                  {t('dpNewTag', { count: tab.badge })}
                 </span>
               )}
             </button>
           ))}
-        </div>
+        </nav>
 
         <div>
-
           {/* ===================== 1. CLIENT VENUES (5-PLAN CONTROL) ===================== */}
           {activeTab === 'venues' && (() => {
             const q = venueSearch.trim().toLowerCase();
@@ -869,147 +961,266 @@ export default function DeveloperView({ userProfile }) {
             });
 
             return (
-              <div className="animate-slide-up" style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '20px' }}>
-                <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'start', boxSizing: 'border-box', background: '#ffffff' }}>
-                  <h3 style={{ marginTop: 0, fontWeight: 800, color: 'var(--dev-black)' }}>Add New Client Venue</h3>
-                  <form onSubmit={handleCreateVenue} style={{ display: 'flex', gap: '12px', alignItems: 'flex-start', flexWrap: 'wrap' }}>
-                    <input placeholder="Venue ID (e.g. venue_002)" required className="vibrant-input dev-focus" value={newVenueId} onChange={(e) => setNewVenueId(e.target.value.toLowerCase().replace(/\s+/g, '_'))} style={{ flex: 1, minWidth: '140px' }} />
-                    <input placeholder="Display Name (e.g. Grand Horizon Hotel)" required className="vibrant-input dev-focus" value={newVenueName} onChange={(e) => setNewVenueName(e.target.value)} style={{ flex: 2, minWidth: '180px' }} />
-                    <select className="vibrant-input dev-focus" value={newVenueCategory} onChange={(e) => setNewVenueCategory(e.target.value)} style={{ flex: 1, minWidth: '130px' }}>
-                      <option value="hotel">Hotel</option>
-                      <option value="restaurant">Restaurant</option>
-                    </select>
-                    <input placeholder="Google Maps Link or Lat, Lng" className="vibrant-input dev-focus" value={newVenueLocation} onChange={(e) => setNewVenueLocation(e.target.value)} style={{ flex: 2, minWidth: '210px' }} />
-                    <select className="vibrant-input dev-focus" value={newVenuePlanId} onChange={(e) => setNewVenuePlanId(e.target.value)} style={{ flex: 1, minWidth: '175px' }}>
-                      {STARTUP_PLANS.map((plan) => (
-                        <option key={plan.id} value={plan.id}>
-                          {plan.name} ({plan.price}{plan.period})
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      list="dev-portfolio-options"
-                      placeholder="Portfolio Group ID (Enterprise, optional)"
-                      className="vibrant-input dev-focus"
-                      value={newVenuePortfolioId}
-                      onChange={(e) => setNewVenuePortfolioId(e.target.value)}
-                      style={{ flex: 1, minWidth: '185px' }}
-                      autoComplete="off"
-                    />
-                    <button type="submit" className="btn-dev" style={{ width: 'auto', whiteSpace: 'nowrap' }}>Create Venue</button>
+              <div className="dp-stack animate-slide-up">
+                {/* ADD NEW CLIENT VENUE */}
+                <section className="dp-card">
+                  <h2 className="dp-card-title">{t('dpAddVenueTitle')}</h2>
+                  <form onSubmit={handleCreateVenue} className="dp-form-grid">
+                    <div className="dp-field">
+                      <label htmlFor="dp-new-venue-id" className="dp-field-label">
+                        {t('dpFieldVenueId')}
+                      </label>
+                      <input
+                        id="dp-new-venue-id"
+                        type="text"
+                        dir="ltr"
+                        required
+                        className="dp-input dp-ltr"
+                        value={newVenueId}
+                        onChange={(e) => setNewVenueId(e.target.value.toLowerCase().replace(/\s+/g, '_'))}
+                        autoComplete="off"
+                      />
+                    </div>
+
+                    <div className="dp-field">
+                      <label htmlFor="dp-new-venue-name" className="dp-field-label">
+                        {t('dpFieldDisplayName')}
+                      </label>
+                      <input
+                        id="dp-new-venue-name"
+                        type="text"
+                        required
+                        className="dp-input"
+                        value={newVenueName}
+                        onChange={(e) => setNewVenueName(e.target.value)}
+                        autoComplete="off"
+                      />
+                    </div>
+
+                    <div className="dp-field">
+                      <label htmlFor="dp-new-venue-cat" className="dp-field-label">
+                        {t('dpFieldCategory')}
+                      </label>
+                      <select
+                        id="dp-new-venue-cat"
+                        className="dp-select"
+                        value={newVenueCategory}
+                        onChange={(e) => setNewVenueCategory(e.target.value)}
+                      >
+                        <option value="hotel">{t('dpHotel')}</option>
+                        <option value="restaurant">{t('dpRestaurant')}</option>
+                      </select>
+                    </div>
+
+                    <div className="dp-field">
+                      <label htmlFor="dp-new-venue-loc" className="dp-field-label">
+                        {t('dpFieldLocationGps')}
+                      </label>
+                      <input
+                        id="dp-new-venue-loc"
+                        type="text"
+                        placeholder={t('dpLocationPlaceholder')}
+                        className="dp-input"
+                        value={newVenueLocation}
+                        onChange={(e) => setNewVenueLocation(e.target.value)}
+                        autoComplete="off"
+                      />
+                    </div>
+
+                    <div className="dp-field">
+                      <label htmlFor="dp-new-venue-plan" className="dp-field-label">
+                        {t('dpFieldSaasPlan')}
+                      </label>
+                      <select
+                        id="dp-new-venue-plan"
+                        className="dp-select"
+                        value={newVenuePlanId}
+                        onChange={(e) => setNewVenuePlanId(e.target.value)}
+                      >
+                        {STARTUP_PLANS.map((plan) => (
+                          <option key={plan.id} value={plan.id}>
+                            {formatPlanOptionLabel(plan)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="dp-field">
+                      <label htmlFor="dp-new-venue-portfolio" className="dp-field-label">
+                        <span>{t('dpFieldPortfolioGroup')}</span>
+                        <span className="dp-field-optional">({t('dpOptional')})</span>
+                      </label>
+                      <input
+                        id="dp-new-venue-portfolio"
+                        list="dev-portfolio-options"
+                        dir="ltr"
+                        className="dp-input dp-ltr"
+                        value={newVenuePortfolioId}
+                        onChange={(e) => setNewVenuePortfolioId(e.target.value)}
+                        autoComplete="off"
+                      />
+                    </div>
+
+                    <div className="dp-field">
+                      <button
+                        type="submit"
+                        disabled={isCreatingVenue}
+                        aria-busy={isCreatingVenue}
+                        className="dp-btn dp-btn--emerald"
+                      >
+                        {isCreatingVenue && <span className="dev-spinner" aria-hidden="true" />}
+                        <span>{isCreatingVenue ? t('dpCreating') : t('dpCreateVenueBtn')}</span>
+                      </button>
+                    </div>
                   </form>
-                </div>
+                </section>
 
                 {/* VENUE DIRECTORY WITH CATEGORIES & SEARCH */}
-                <div style={{ background: '#ffffff', borderRadius: '18px', overflow: 'hidden', boxShadow: 'var(--shadow-lg)' }}>
-                  <div style={{ padding: '18px 22px', borderBottom: '1px solid var(--card-border)', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <section className="dp-table-card">
+                  <div className="dp-table-card-toolbar">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                        <button type="button" style={lightPillStyle(venueCategoryFilter === 'all')} onClick={() => setVenueCategoryFilter('all')}>All ({allVenues.length})</button>
-                        <button type="button" style={lightPillStyle(venueCategoryFilter === 'hotel')} onClick={() => setVenueCategoryFilter('hotel')}>
-                          <Building2 size={14} strokeWidth={2.2} /><span>Hotels ({hotelsCount})</span>
+                      <div className="dp-pill-group">
+                        <button
+                          type="button"
+                          className={`dp-pill dp-num ${venueCategoryFilter === 'all' ? 'is-active' : ''}`}
+                          onClick={() => setVenueCategoryFilter('all')}
+                        >
+                          {t('dpAll')} ({allVenues.length})
                         </button>
-                        <button type="button" style={lightPillStyle(venueCategoryFilter === 'restaurant')} onClick={() => setVenueCategoryFilter('restaurant')}>
-                          <UtensilsCrossed size={14} strokeWidth={2.2} /><span>Restaurants ({restCount})</span>
+                        <button
+                          type="button"
+                          className={`dp-pill dp-num ${venueCategoryFilter === 'hotel' ? 'is-active' : ''}`}
+                          onClick={() => setVenueCategoryFilter('hotel')}
+                        >
+                          <Building2 size={14} strokeWidth={2.2} aria-hidden="true" />
+                          <span>{t('dpHotels')} ({hotelsCount})</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`dp-pill dp-num ${venueCategoryFilter === 'restaurant' ? 'is-active' : ''}`}
+                          onClick={() => setVenueCategoryFilter('restaurant')}
+                        >
+                          <UtensilsCrossed size={14} strokeWidth={2.2} aria-hidden="true" />
+                          <span>{t('dpRestaurants')} ({restCount})</span>
                         </button>
                         {STARTUP_PLANS.map((plan) => {
                           const cnt = allVenues.filter((v) => resolveVenuePlanId(v) === plan.id).length;
                           return (
-                            <button key={plan.id} type="button" style={lightPillStyle(venueCategoryFilter === plan.id)} onClick={() => setVenueCategoryFilter(plan.id)}>
-                              {plan.id === 'signature' || plan.id === 'elite' || plan.id === 'enterprise' ? <Star size={13} strokeWidth={2.2} /> : null}
+                            <button
+                              key={plan.id}
+                              type="button"
+                              className={`dp-pill dp-num ${venueCategoryFilter === plan.id ? 'is-active' : ''}`}
+                              onClick={() => setVenueCategoryFilter(plan.id)}
+                            >
+                              {(plan.id === 'signature' || plan.id === 'elite' || plan.id === 'enterprise') && (
+                                <Star size={13} strokeWidth={2.2} aria-hidden="true" />
+                              )}
                               <span>{plan.name} ({cnt})</span>
                             </button>
                           );
                         })}
                       </div>
-                      <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-muted)' }}>
-                        Showing {filteredVenues.length} of {allVenues.length} venues
+                      <span className="dp-text-muted dp-num" style={{ fontSize: '0.82rem' }}>
+                        {t('dpShowingVenuesOf', { shown: filteredVenues.length, total: allVenues.length })}
                       </span>
                     </div>
-                    <input
-                      type="text"
-                      placeholder="Search venues by name, ID, location, portfolio group, or plan..."
-                      className="vibrant-input dev-focus"
-                      value={venueSearch}
-                      onChange={(e) => setVenueSearch(e.target.value)}
-                      autoComplete="off"
-                    />
+
+                    <div className="dp-search-wrap">
+                      <Search size={16} className="dp-search-icon" aria-hidden="true" />
+                      <input
+                        type="text"
+                        placeholder={t('dpSearchVenuesPh')}
+                        className="dp-input dp-search-input"
+                        value={venueSearch}
+                        onChange={(e) => setVenueSearch(e.target.value)}
+                        autoComplete="off"
+                      />
+                    </div>
                   </div>
 
                   {filteredVenues.length === 0 ? (
-                    <p style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)', margin: 0 }}>No client venues match this category or search.</p>
+                    <p className="dp-empty-state">{t('dpNoVenuesMatch')}</p>
                   ) : (
-                    <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-                      <table className="luxury-table" style={{ boxShadow: 'none', margin: 0, borderRadius: 0 }}>
+                    <div className="dp-table-scroll">
+                      <table className="dp-table">
                         <thead>
                           <tr>
-                            <th>Venue ID</th>
-                            <th>Display Name</th>
-                            <th>Category</th>
-                            <th>Location / GPS</th>
-                            <th>HQ Splits</th>
-                            <th>SaaS Plan (Dev-Only)</th>
-                            <th>Actions</th>
+                            <th>{t('dpColVenueId')}</th>
+                            <th>{t('dpColDisplayName')}</th>
+                            <th>{t('dpColCategory')}</th>
+                            <th>{t('dpColLocationGps')}</th>
+                            <th>{t('dpColHqSplits')}</th>
+                            <th>{t('dpColSaasPlan')}</th>
+                            <th>{t('dpColActions')}</th>
                           </tr>
                         </thead>
                         <tbody>
                           {filteredVenues.map((v) => {
                             const planId = resolveVenuePlanId(v);
-                            const planBadge = PLAN_BADGE_STYLES[planId] || PLAN_BADGE_STYLES.essential;
+                            const isRestaurant = (v.category || v.type || 'hotel') === 'restaurant';
                             return (
                               <tr key={v.id}>
-                                <td style={{ fontWeight: '800', color: 'var(--dev-black)' }}>{v.id}</td>
-                                <td style={{ fontWeight: '700', color: 'var(--dev-black)' }}>
-                                  <div>{v.name || 'Unnamed Venue'}</div>
+                                <td>
+                                  <span dir="ltr" className="dp-text-primary dp-ltr dp-mono" style={{ fontSize: '0.86rem' }}>
+                                    {v.id}
+                                  </span>
+                                </td>
+                                <td>
+                                  <div className="dp-text-primary">{v.name || t('dpUnnamedVenue')}</div>
                                   {v.portfolioId && (
-                                    <span
-                                      className="inline-icon-row"
-                                      style={{
-                                        marginTop: '4px',
-                                        background: '#ede9fe',
-                                        color: '#6d28d9',
-                                        padding: '2px 8px',
-                                        borderRadius: '999px',
-                                        fontSize: '0.7rem',
-                                        fontWeight: 800
-                                      }}
-                                    >
-                                      <Layers size={11} />
-                                      <span>Group: {v.portfolioId}</span>
+                                    <span className="dp-chip dp-chip--violet" style={{ marginBlockStart: '5px' }}>
+                                      <Layers size={11} aria-hidden="true" />
+                                      <span dir="ltr" className="dp-ltr">
+                                        {t('dpGroupLabel', { id: v.portfolioId })}
+                                      </span>
                                     </span>
                                   )}
                                 </td>
-                                <td style={{ fontWeight: '700', textTransform: 'capitalize', color: 'var(--dev-black)' }}>
-                                  <span className="inline-icon-row">
-                                    {(v.category || v.type || 'hotel') === 'restaurant' ? (
-                                      <><UtensilsCrossed size={14} strokeWidth={2.2} /><span>Restaurant</span></>
+                                <td>
+                                  <span className="inline-icon-row dp-text-secondary" style={{ fontSize: '0.88rem' }}>
+                                    {isRestaurant ? (
+                                      <>
+                                        <UtensilsCrossed size={14} strokeWidth={2.2} aria-hidden="true" />
+                                        <span>{t('dpRestaurant')}</span>
+                                      </>
                                     ) : (
-                                      <><Building2 size={14} strokeWidth={2.2} /><span>Hotel</span></>
+                                      <>
+                                        <Building2 size={14} strokeWidth={2.2} aria-hidden="true" />
+                                        <span>{t('dpHotel')}</span>
+                                      </>
                                     )}
                                   </span>
                                 </td>
-                                <td style={{ fontSize: '0.82rem', color: v.lat ? 'var(--accent-green)' : 'var(--text-muted)', fontWeight: 600 }}>
+                                <td>
                                   {v.lat && v.lng ? (
-                                    <span className="inline-icon-row"><MapPin size={13} strokeWidth={2.4} /><span>GPS Linked</span></span>
+                                    <span className="inline-icon-row dp-text-emerald" style={{ fontSize: '0.82rem' }}>
+                                      <MapPin size={13} strokeWidth={2.4} aria-hidden="true" />
+                                      <span>{t('dpGpsLinked')}</span>
+                                    </span>
                                   ) : v.location ? (
-                                    <span className="inline-icon-row"><MapPin size={13} strokeWidth={2.4} /><span>Address Set</span></span>
+                                    <span className="inline-icon-row dp-text-secondary" style={{ fontSize: '0.82rem' }}>
+                                      <MapPin size={13} strokeWidth={2.4} aria-hidden="true" />
+                                      <span>{t('dpAddressSet')}</span>
+                                    </span>
                                   ) : (
-                                    'Not set'
+                                    <span className="dp-text-muted" style={{ fontSize: '0.82rem' }}>
+                                      {t('dpNotSet')}
+                                    </span>
                                   )}
                                 </td>
-                                <td style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--dev-black)', whiteSpace: 'nowrap' }}>
-                                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '12px' }}>
-                                    <span className="inline-icon-row" title="Car Wash HQ Cut" style={{ gap: '4px' }}>
-                                      <Droplets size={14} color="var(--accent-blue)" />
-                                      <span>{v.settings?.washFeePercent ?? 5}%</span>
+                                <td style={{ whiteSpace: 'nowrap' }}>
+                                  <div className="dp-num" style={{ display: 'inline-flex', alignItems: 'center', gap: '12px', fontSize: '0.82rem', fontWeight: 700 }}>
+                                    <span className="inline-icon-row dp-text-link" title={t('dpSplitWashTitle')} style={{ gap: '4px' }}>
+                                      <Droplets size={14} aria-hidden="true" />
+                                      <span dir="ltr" className="dp-ltr">{v.settings?.washFeePercent ?? 5}%</span>
                                     </span>
-                                    <span className="inline-icon-row" title="EV Charging HQ Cut" style={{ gap: '4px' }}>
-                                      <Zap size={14} color="#f59e0b" />
-                                      <span>{v.settings?.evFeePercent ?? 5}%</span>
+                                    <span className="inline-icon-row dp-text-amber" title={t('dpSplitEvTitle')} style={{ gap: '4px' }}>
+                                      <Zap size={14} aria-hidden="true" />
+                                      <span dir="ltr" className="dp-ltr">{v.settings?.evFeePercent ?? 5}%</span>
                                     </span>
-                                    <span className="inline-icon-row" title="Valet Tip HQ Cut" style={{ gap: '4px' }}>
-                                      <Banknote size={14} color="var(--accent-green)" />
-                                      <span>{v.settings?.tipFeePercent ?? 5}%</span>
+                                    <span className="inline-icon-row dp-text-emerald" title={t('dpSplitTipTitle')} style={{ gap: '4px' }}>
+                                      <Banknote size={14} aria-hidden="true" />
+                                      <span dir="ltr" className="dp-ltr">{v.settings?.tipFeePercent ?? 5}%</span>
                                     </span>
                                   </div>
                                 </td>
@@ -1017,28 +1228,20 @@ export default function DeveloperView({ userProfile }) {
                                   <select
                                     value={planId}
                                     onChange={(e) => handleQuickPlanChange(v, e.target.value)}
-                                    style={{
-                                      background: planBadge.bg,
-                                      color: planBadge.color,
-                                      border: '1px solid rgba(15,23,42,0.12)',
-                                      borderRadius: '8px',
-                                      padding: '5px 10px',
-                                      fontWeight: 800,
-                                      fontSize: '0.8rem',
-                                      cursor: 'pointer',
-                                      fontFamily: 'var(--font-ui)'
-                                    }}
+                                    className={`dp-plan-select dp-plan-select--${planId}`}
+                                    aria-label={t('dpFieldSaasPlan')}
                                   >
                                     {STARTUP_PLANS.map((p) => (
                                       <option key={p.id} value={p.id}>
-                                        {p.name} ({p.price}{p.period})
+                                        {formatPlanOptionLabel(p)}
                                       </option>
                                     ))}
                                   </select>
                                 </td>
                                 <td>
-                                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                                  <div className="dp-row-actions">
                                     <button
+                                      type="button"
                                       onClick={() =>
                                         setEditingVenue({
                                           id: v.id,
@@ -1054,13 +1257,16 @@ export default function DeveloperView({ userProfile }) {
                                           tipFeePercent: v.settings?.tipFeePercent ?? 5
                                         })
                                       }
-                                      className="btn-outline"
-                                      style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}
+                                      className="dp-btn dp-btn--neutral dp-btn--sm"
                                     >
-                                      Edit & Pricing
+                                      {t('dpEditPricingBtn')}
                                     </button>
-                                    <button onClick={() => promptDeleteVenue(v.id)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>
-                                      Delete
+                                    <button
+                                      type="button"
+                                      onClick={() => promptDeleteVenue(v.id)}
+                                      className="dp-btn dp-btn--crimson dp-btn--sm"
+                                    >
+                                      {t('dpDelete')}
                                     </button>
                                   </div>
                                 </td>
@@ -1071,12 +1277,12 @@ export default function DeveloperView({ userProfile }) {
                       </table>
                     </div>
                   )}
-                </div>
+                </section>
               </div>
             );
           })()}
 
-          {/* ===================== 1A. PARTNER APPLICATIONS & LEAD PIPELINE ===================== */}
+          {/* ===================== 2. PARTNER APPLICATIONS & LEAD PIPELINE ===================== */}
           {activeTab === 'applications' && (() => {
             const q = appSearch.trim().toLowerCase();
             const counts = {
@@ -1106,246 +1312,250 @@ export default function DeveloperView({ userProfile }) {
             });
 
             return (
-              <div className="animate-slide-up" style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '20px' }}>
+              <div className="dp-stack animate-slide-up">
                 {/* HEADER & FILTERS */}
-                <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'start', boxSizing: 'border-box', background: '#ffffff' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px', marginBottom: '16px' }}>
+                <section className="dp-card">
+                  <div className="dp-card-header-row">
                     <div>
-                      <span className="inline-icon-row" style={{ fontSize: '0.74rem', fontWeight: 800, color: '#059669', textTransform: 'uppercase', letterSpacing: '1px' }}>
-                        <Inbox size={14} /><span>Hospitality Inbound Pipeline</span>
+                      <span className="inline-icon-row dp-header-eyebrow">
+                        <Inbox size={14} aria-hidden="true" />
+                        <span>{t('dpAppsEyebrow')}</span>
                       </span>
-                      <h3 style={{ margin: '4px 0 0 0', fontWeight: 900, color: 'var(--dev-black)' }}>Hotel & Property Applications</h3>
-                      <p style={{ margin: '4px 0 0 0', color: 'var(--text-muted)', fontSize: '0.88rem', fontWeight: 500 }}>
-                        Every inquiry from tapbring.com lands here in real time with instant phone push and email alerts.
-                      </p>
+                      <h2 className="dp-card-title" style={{ marginBlockStart: '4px' }}>{t('dpAppsTitle')}</h2>
+                      <p className="dp-card-subtitle">{t('dpAppsSubtitle')}</p>
                     </div>
-                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                      <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', padding: '8px 14px', borderRadius: '12px', textAlign: 'center' }}>
-                        <div style={{ fontSize: '0.68rem', fontWeight: 800, color: '#059669', textTransform: 'uppercase' }}>New Leads</div>
-                        <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#065f46' }}>{counts.new}</div>
+                    <div className="dp-kpi-row">
+                      <div className="dp-kpi dp-kpi--emerald">
+                        <div className="dp-kpi-label">{t('dpKpiNewLeads')}</div>
+                        <div className="dp-kpi-value dp-num">{counts.new}</div>
                       </div>
-                      <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: '8px 14px', borderRadius: '12px', textAlign: 'center' }}>
-                        <div style={{ fontSize: '0.68rem', fontWeight: 800, color: '#d97706', textTransform: 'uppercase' }}>Demos</div>
-                        <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#92400e' }}>{counts.demo_scheduled}</div>
+                      <div className="dp-kpi dp-kpi--amber">
+                        <div className="dp-kpi-label">{t('dpKpiDemos')}</div>
+                        <div className="dp-kpi-value dp-num">{counts.demo_scheduled}</div>
                       </div>
-                      <div style={{ background: '#f5f3ff', border: '1px solid #ddd6fe', padding: '8px 14px', borderRadius: '12px', textAlign: 'center' }}>
-                        <div style={{ fontSize: '0.68rem', fontWeight: 800, color: '#7c3aed', textTransform: 'uppercase' }}>Approved</div>
-                        <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#5b21b6' }}>{counts.approved}</div>
+                      <div className="dp-kpi dp-kpi--violet">
+                        <div className="dp-kpi-label">{t('dpKpiApproved')}</div>
+                        <div className="dp-kpi-value dp-num">{counts.approved}</div>
                       </div>
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
-                    <button type="button" style={lightPillStyle(appStatusFilter === 'all')} onClick={() => setAppStatusFilter('all')}>All ({counts.all})</button>
+                  <div className="dp-pill-group" style={{ marginBlockEnd: '14px' }}>
+                    <button
+                      type="button"
+                      className={`dp-pill dp-num ${appStatusFilter === 'all' ? 'is-active' : ''}`}
+                      onClick={() => setAppStatusFilter('all')}
+                    >
+                      {t('dpAll')} ({counts.all})
+                    </button>
                     {Object.entries(APP_STATUS_META).map(([statusKey, meta]) => (
                       <button
                         key={statusKey}
                         type="button"
-                        style={lightPillStyle(appStatusFilter === statusKey)}
+                        className={`dp-pill dp-num ${appStatusFilter === statusKey ? 'is-active' : ''}`}
                         onClick={() => setAppStatusFilter(statusKey)}
                       >
-                        <span>{meta.label} ({counts[statusKey] || 0})</span>
+                        <span>{t(meta.labelKey)} ({counts[statusKey] || 0})</span>
                       </button>
                     ))}
                   </div>
 
-                  <input
-                    type="text"
-                    placeholder="Search property name, contact, email, phone, city, plan, or notes..."
-                    className="vibrant-input dev-focus"
-                    value={appSearch}
-                    onChange={(e) => setAppSearch(e.target.value)}
-                    autoComplete="off"
-                  />
-                </div>
+                  <div className="dp-search-wrap">
+                    <Search size={16} className="dp-search-icon" aria-hidden="true" />
+                    <input
+                      type="text"
+                      placeholder={t('dpSearchAppsPh')}
+                      className="dp-input dp-search-input"
+                      value={appSearch}
+                      onChange={(e) => setAppSearch(e.target.value)}
+                      autoComplete="off"
+                    />
+                  </div>
+                </section>
 
                 {/* LEAD CARDS */}
                 {filteredApps.length === 0 ? (
-                  <div className="vibrant-card" style={{ maxWidth: '100%', background: '#ffffff', textAlign: 'center', padding: '44px 24px' }}>
-                    <Inbox size={34} color="#94a3b8" style={{ marginBottom: '10px' }} />
-                    <h4 style={{ margin: '0 0 6px 0', color: 'var(--dev-black)', fontWeight: 800 }}>No Partner Applications Found</h4>
-                    <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-                      Submit a test inquiry from tapbring.com or switch the status filter above.
-                    </p>
-                  </div>
+                  <section className="dp-card" style={{ textAlign: 'center', paddingBlock: '44px' }}>
+                    <Inbox size={34} className="dp-text-muted" style={{ marginBlockEnd: '10px' }} aria-hidden="true" />
+                    <h3 className="dp-card-title">{t('dpNoAppsTitle')}</h3>
+                    <p className="dp-card-subtitle">{t('dpNoAppsDesc')}</p>
+                  </section>
                 ) : (
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '16px' }}>
+                  <div className="dp-stack" style={{ gap: '16px' }}>
                     {filteredApps.map((app) => {
                       const statusKey = app.status || 'new';
                       const statusMeta = APP_STATUS_META[statusKey] || APP_STATUS_META.new;
-                      const plan = getPlanById(app.planId);
-                      const planBadge = PLAN_BADGE_STYLES[plan.id] || PLAN_BADGE_STYLES.essential;
+                      const plan = getLocalizedPlan(getPlanById(app.planId), lang);
+                      const planTone = PLAN_TONE_MAP[plan.id] || 'neutral';
                       const dt = formatTxDateTime(app.createdAt);
                       const cleanWhatsApp = String(app.phone || '').replace(/[^\d]/g, '');
                       const draftValue = noteDrafts[app.id] !== undefined ? noteDrafts[app.id] : (app.devNotes || '');
                       const isNoteDirty = noteDrafts[app.id] !== undefined && noteDrafts[app.id].trim() !== (app.devNotes || '').trim();
 
                       return (
-                        <div
+                        <article
                           key={app.id}
-                          style={{
-                            background: '#ffffff',
-                            borderRadius: '18px',
-                            padding: '22px',
-                            boxShadow: 'var(--shadow-lg)',
-                            borderInlineStart: `5px solid ${statusMeta.color}`,
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '16px'
-                          }}
+                          className={`dp-lead-card dp-lead-card--${statusMeta.tone}`}
                         >
                           {/* CARD TOP ROW */}
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '14px' }}>
                             <div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
-                                <span
-                                  style={{
-                                    background: statusMeta.bg,
-                                    color: statusMeta.color,
-                                    border: `1px solid ${statusMeta.border}`,
-                                    padding: '3px 10px',
-                                    borderRadius: '999px',
-                                    fontSize: '0.72rem',
-                                    fontWeight: 900,
-                                    textTransform: 'uppercase'
-                                  }}
-                                >
-                                  {statusMeta.label}
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBlockEnd: '6px' }}>
+                                <span className={`dp-chip dp-chip--upper dp-chip--${statusMeta.tone}`}>
+                                  {t(statusMeta.labelKey)}
                                 </span>
-                                <span
-                                  style={{
-                                    background: planBadge.bg,
-                                    color: planBadge.color,
-                                    padding: '3px 10px',
-                                    borderRadius: '999px',
-                                    fontSize: '0.72rem',
-                                    fontWeight: 800
-                                  }}
-                                >
-                                  {plan.name} ({plan.price}{plan.period})
+                                <span className={`dp-chip dp-chip--${planTone} dp-num`}>
+                                  {plan.name} ({plan.price}{plan.period || ''})
                                 </span>
-                                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 700 }}>
-                                  {app.venueType}
-                                </span>
+                                {app.venueType && (
+                                  <span className="dp-text-muted" style={{ fontSize: '0.8rem' }}>
+                                    {app.venueType}
+                                  </span>
+                                )}
                               </div>
-                              <h3 style={{ margin: '0 0 4px 0', fontSize: '1.3rem', fontWeight: 900, color: 'var(--dev-black)' }}>
+                              <h3 className="dp-card-title" style={{ fontSize: '1.28rem', marginBlockEnd: '4px' }}>
                                 {app.venueName}
                               </h3>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', fontSize: '0.84rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                                <span className="inline-icon-row"><Clock size={13} /><span>{dt.date} • {dt.time}</span></span>
-                                {app.cityCountry && <span className="inline-icon-row"><Globe size={13} /><span>{app.cityCountry}</span></span>}
-                                {app.dailyVolume && <span className="inline-icon-row"><Car size={13} /><span>{app.dailyVolume}</span></span>}
+                              <div className="dp-text-muted" style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', fontSize: '0.84rem' }}>
+                                <span className="inline-icon-row">
+                                  <Clock size={13} aria-hidden="true" />
+                                  <span dir="ltr" className="dp-ltr dp-num">{dt.date} • {dt.time}</span>
+                                </span>
+                                {app.cityCountry && (
+                                  <span className="inline-icon-row">
+                                    <Globe size={13} aria-hidden="true" />
+                                    <span>{app.cityCountry}</span>
+                                  </span>
+                                )}
+                                {app.dailyVolume && (
+                                  <span className="inline-icon-row">
+                                    <Car size={13} aria-hidden="true" />
+                                    <span className="dp-num">{app.dailyVolume}</span>
+                                  </span>
+                                )}
                               </div>
                             </div>
 
-                            {/* STATUS SELECTOR */}
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            {/* STATUS SELECTOR & ACTIONS */}
+                            <div className="dp-row-actions">
                               <select
                                 value={statusKey}
                                 onChange={(e) => handleUpdateApplicationStatus(app.id, e.target.value)}
-                                className="vibrant-input dev-focus"
-                                style={{ width: 'auto', minWidth: '165px', padding: '8px 12px', fontWeight: 800, marginBottom: 0 }}
+                                className="dp-select dp-select--inline"
+                                aria-label={t('dpColStatus')}
                               >
                                 {Object.entries(APP_STATUS_META).map(([k, m]) => (
-                                  <option key={k} value={k}>{m.label}</option>
+                                  <option key={k} value={k}>{t(m.labelKey)}</option>
                                 ))}
                               </select>
                               <button
                                 type="button"
                                 onClick={() => handleCreateVenueFromLead(app)}
-                                className="btn-green"
-                                style={{ width: 'auto', padding: '9px 14px', fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                className="dp-btn dp-btn--emerald"
                               >
-                                <Plus size={15} /><span>Create Venue</span>
+                                <Plus size={15} aria-hidden="true" />
+                                <span>{t('dpCreateVenueBtn')}</span>
                               </button>
                               <button
                                 type="button"
                                 onClick={() => promptDeleteApplication(app)}
-                                className="btn-action"
-                                style={{ width: 'auto', padding: '9px 12px', fontSize: '0.82rem', boxShadow: 'none' }}
-                                title="Delete Application"
+                                className="dp-btn dp-btn--crimson"
+                                title={t('dpDeleteAppTitle')}
+                                aria-label={t('dpDeleteAppTitle')}
                               >
-                                <Trash2 size={15} />
+                                <Trash2 size={15} aria-hidden="true" />
                               </button>
                             </div>
                           </div>
 
                           {/* CONTACT DETAILS & QUICK OUTREACH */}
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', background: '#f8fafc', border: '1px solid var(--card-border)', borderRadius: '14px', padding: '14px 16px' }}>
+                          <div className="dp-subpanel" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
                             <div>
-                              <div style={{ fontSize: '0.7rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '4px' }}>Contact Person</div>
-                              <div style={{ fontWeight: 800, color: 'var(--dev-black)', fontSize: '0.95rem' }}>{app.contactName}</div>
-                              <div style={{ fontSize: '0.84rem', color: 'var(--accent-blue)', fontWeight: 700, marginTop: '2px' }}>{app.email}</div>
-                              <div style={{ fontSize: '0.84rem', color: 'var(--dev-black)', fontWeight: 700, marginTop: '2px' }} dir="ltr">{app.phone}</div>
+                              <div className="dp-field-label" style={{ marginBlockEnd: '4px' }}>{t('dpContactPerson')}</div>
+                              <div className="dp-text-primary" style={{ fontSize: '0.96rem' }}>{app.contactName}</div>
+                              <div dir="ltr" className="dp-text-link dp-ltr" style={{ fontSize: '0.84rem', marginBlockStart: '2px' }}>
+                                {app.email}
+                              </div>
+                              <div dir="ltr" className="dp-text-primary dp-ltr dp-num" style={{ fontSize: '0.84rem', marginBlockStart: '2px' }}>
+                                {app.phone}
+                              </div>
                             </div>
 
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-start' }}>
+                            <div className="dp-row-actions">
                               {cleanWhatsApp && (
                                 <a
-                                  href={`https://wa.me/${cleanWhatsApp}?text=${encodeURIComponent(`Hi ${app.contactName}, thank you for applying to bring Tapbring to ${app.venueName}! When works best for a quick private walkthrough?`)}`}
+                                  href={`https://wa.me/${cleanWhatsApp}?text=${encodeURIComponent(
+                                    t('dpWhatsappDraft', { contact: app.contactName || '', venue: app.venueName || '' })
+                                  )}`}
                                   target="_blank"
                                   rel="noreferrer"
-                                  className="btn-green"
-                                  style={{ width: 'auto', padding: '8px 14px', fontSize: '0.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                  className="dp-btn dp-btn--emerald dp-btn--sm"
                                 >
-                                  <MessageCircle size={14} /><span>WhatsApp</span>
+                                  <MessageCircle size={14} aria-hidden="true" />
+                                  <span>{t('dpWhatsapp')}</span>
                                 </a>
                               )}
                               <a
                                 href={`tel:${app.phone}`}
-                                className="btn-outline"
-                                style={{ width: 'auto', padding: '8px 14px', fontSize: '0.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: 'none' }}
+                                className="dp-btn dp-btn--neutral dp-btn--sm"
                               >
-                                <Phone size={14} /><span>Call</span>
+                                <Phone size={14} aria-hidden="true" />
+                                <span>{t('dpCall')}</span>
                               </a>
                               <a
-                                href={`mailto:${app.email}?subject=${encodeURIComponent(`Tapbring Private Demo — ${app.venueName}`)}`}
-                                className="btn-outline"
-                                style={{ width: 'auto', padding: '8px 14px', fontSize: '0.8rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: 'none' }}
+                                href={`mailto:${app.email}?subject=${encodeURIComponent(
+                                  t('dpEmailSubject', { venue: app.venueName || '' })
+                                )}`}
+                                className="dp-btn dp-btn--neutral dp-btn--sm"
                               >
-                                <Mail size={14} /><span>Email</span>
+                                <Mail size={14} aria-hidden="true" />
+                                <span>{t('dpEmail')}</span>
                               </a>
                             </div>
                           </div>
 
                           {/* CLIENT NOTES */}
                           {app.notes && (
-                            <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '12px', padding: '10px 14px', fontSize: '0.86rem', color: '#92400e', fontWeight: 600 }}>
-                              <strong>Property Note:</strong> {app.notes}
+                            <div className="dp-callout dp-callout--amber">
+                              <span>
+                                <strong>{t('dpPropertyNote')}</strong> {app.notes}
+                              </span>
                             </div>
                           )}
 
                           {/* PRIVATE DEVELOPER NOTES */}
-                          <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', flexWrap: 'wrap' }}>
-                            <input
-                              type="text"
-                              className="vibrant-input dev-focus"
-                              placeholder="Private HQ notes (demo date, pricing quoted, follow-up reminder)..."
-                              value={draftValue}
-                              onChange={(e) => setNoteDrafts((prev) => ({ ...prev, [app.id]: e.target.value }))}
-                              maxLength={1000}
-                              style={{ flex: 1, minWidth: '240px', marginBottom: 0 }}
-                            />
-                            <button
-                              type="button"
-                              disabled={!isNoteDirty || savingNoteId === app.id}
-                              onClick={() => handleSaveApplicationNotes(app.id, app.devNotes || '')}
-                              className="btn-dev"
-                              style={{
-                                width: 'auto',
-                                padding: '10px 16px',
-                                fontSize: '0.82rem',
-                                opacity: !isNoteDirty ? 0.45 : 1,
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '6px'
-                              }}
-                            >
-                              <Save size={14} />
-                              <span>{savingNoteId === app.id ? 'Saving...' : 'Save Note'}</span>
-                            </button>
+                          <div className="dp-field">
+                            <label htmlFor={`dp-app-note-${app.id}`} className="dp-field-label">
+                              {t('dpPrivateNotesLabel')}
+                            </label>
+                            <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                              <input
+                                id={`dp-app-note-${app.id}`}
+                                type="text"
+                                className="dp-input"
+                                placeholder={t('dpPrivateNotesPh')}
+                                value={draftValue}
+                                onChange={(e) => setNoteDrafts((prev) => ({ ...prev, [app.id]: e.target.value }))}
+                                maxLength={1000}
+                                style={{ flex: '1 1 240px' }}
+                              />
+                              <button
+                                type="button"
+                                disabled={!isNoteDirty || savingNoteId === app.id}
+                                aria-busy={savingNoteId === app.id}
+                                onClick={() => handleSaveApplicationNotes(app.id, app.devNotes || '')}
+                                className="dp-btn dp-btn--emerald"
+                              >
+                                {savingNoteId === app.id ? (
+                                  <span className="dev-spinner" aria-hidden="true" />
+                                ) : (
+                                  <Save size={14} aria-hidden="true" />
+                                )}
+                                <span>{savingNoteId === app.id ? t('dpSaving') : t('dpSaveNoteBtn')}</span>
+                              </button>
+                            </div>
                           </div>
-                        </div>
+                        </article>
                       );
                     })}
                   </div>
@@ -1354,7 +1564,7 @@ export default function DeveloperView({ userProfile }) {
             );
           })()}
 
-          {/* ===================== 1B. TICKETS & PHOTO EVIDENCE AUDIT ===================== */}
+          {/* ===================== 3. TICKETS & PHOTO EVIDENCE AUDIT ===================== */}
           {activeTab === 'tickets' && (
             <DevTicketInspectorTab
               enrichedTickets={enrichedTickets}
@@ -1374,7 +1584,7 @@ export default function DeveloperView({ userProfile }) {
             />
           )}
 
-          {/* ===================== 2. STAFF CREATION ===================== */}
+          {/* ===================== 4. STAFF CREATION ===================== */}
           {activeTab === 'users' && (() => {
             const staffUsers = allUsers.filter((u) => u.role && u.role !== 'customer');
             const q = staffSearch.trim().toLowerCase();
@@ -1419,400 +1629,518 @@ export default function DeveloperView({ userProfile }) {
             );
             const isNewRolePlatformWide = isPlatformWideRole(newUserRole);
 
+            const renderStaffActions = (u) => (
+              <div className="dp-row-actions">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditingStaff({
+                      uid: u.uid,
+                      email: u.email || '',
+                      role: u.role || '',
+                      venueId: u.venueId || '',
+                      name: u.name || '',
+                      phone: u.phone || '',
+                      phoneLocked: Boolean(u.phoneLocked),
+                      portfolioId: u.portfolioId || '',
+                      clearLegacyVenue: false
+                    })
+                  }
+                  className="dp-btn dp-btn--neutral dp-btn--sm"
+                >
+                  {t('dpEditProfileBtn')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleResetPassword(u.email)}
+                  className="dp-btn dp-btn--neutral dp-btn--sm"
+                >
+                  {t('dpResetPassBtn')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => promptDeleteStaff(u.uid, u.email)}
+                  className="dp-btn dp-btn--crimson dp-btn--sm"
+                >
+                  {t('dpDelete')}
+                </button>
+              </div>
+            );
+
             return (
-              <div className="animate-slide-up" style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '20px' }}>
-                <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'start', boxSizing: 'border-box', background: '#ffffff' }}>
-                  <h3 style={{ marginTop: 0, fontWeight: 800, color: 'var(--dev-black)' }}>Create Staff Account</h3>
-                  <p style={{ color: 'var(--text-muted)', marginBottom: '16px', fontWeight: 500 }}>
-                    Generate logins for hotel managers, hostesses, wash teams, valets, and platform-wide developers here. They cannot create accounts themselves.
-                  </p>
+              <div className="dp-stack animate-slide-up">
+                {/* CREATE STAFF ACCOUNT FORM */}
+                <section className="dp-card">
+                  <h2 className="dp-card-title">{t('dpCreateStaffTitle')}</h2>
+                  <p className="dp-card-subtitle">{t('dpCreateStaffDesc')}</p>
 
-                  <input type="email" style={{ display: 'none' }} />
-                  <input type="password" style={{ display: 'none' }} />
+                  <input type="email" style={{ display: 'none' }} aria-hidden="true" tabIndex={-1} />
+                  <input type="password" style={{ display: 'none' }} aria-hidden="true" tabIndex={-1} />
 
-                  <form onSubmit={handleProvisionUser} style={{ display: 'flex', gap: '12px', alignItems: 'flex-start', flexWrap: 'wrap' }} autoComplete="off">
-                    <input type="email" name="new-staff-email" placeholder="Staff Email" required className="vibrant-input dev-focus" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} style={{ flex: 1, minWidth: '200px' }} autoComplete="off" />
-                    <input type="password" name="new-staff-password" placeholder="Strong Password (8+ chars)" required className="vibrant-input dev-focus" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} style={{ flex: 1, minWidth: '200px' }} minLength={8} autoComplete="new-password" />
-                    <input type="text" placeholder="Staff Full Name (Optional)" className="vibrant-input dev-focus" value={newStaffName} onChange={(e) => setNewStaffName(e.target.value)} style={{ flex: 1, minWidth: '180px' }} autoComplete="off" />
-                    <input type="tel" placeholder="Valet / Venue Phone (e.g. +972...)" className="vibrant-input dev-focus" value={newStaffPhone} onChange={(e) => setNewStaffPhone(e.target.value)} style={{ flex: 1, minWidth: '200px' }} autoComplete="off" />
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', fontWeight: 700, color: 'var(--dev-black)', padding: '10px 12px', background: '#f8fafc', borderRadius: '10px', border: '1px solid var(--card-border)', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                      <input type="checkbox" checked={newStaffPhoneLocked} onChange={(e) => setNewStaffPhoneLocked(e.target.checked)} disabled={!newStaffPhone.trim()} />
-                      <Lock size={14} color={newStaffPhoneLocked ? '#d97706' : '#64748b'} />
-                      <span>Lock Phone Number</span>
-                    </label>
-
-                    <select
-                      className="vibrant-input dev-focus"
-                      value={newUserRole}
-                      onChange={(e) => {
-                        const nextRole = e.target.value;
-                        setNewUserRole(nextRole);
-                        if (isPlatformWideRole(nextRole)) {
-                          setNewUserVenue('');
-                        }
-                      }}
-                      style={{ flex: 1, minWidth: '215px' }}
-                    >
-                      <option value="valet_runner">Valet Runner</option>
-                      <option value="wash_team">Wash Team</option>
-                      <option value="hostess">Restaurant Hostess (Bill-Sync)</option>
-                      <option value="master_admin">Master Admin (Single Venue)</option>
-                      <option value="group_admin">Enterprise Group Admin (Multi-Property)</option>
-                      <option value="developer">SaaS Developer (Super Admin)</option>
-                    </select>
-
-                    {newUserRole === 'group_admin' ? (
+                  <form onSubmit={handleProvisionUser} className="dp-form-grid" autoComplete="off">
+                    <div className="dp-field">
+                      <label htmlFor="dp-staff-email" className="dp-field-label">
+                        {t('dpFieldStaffEmail')}
+                      </label>
                       <input
-                        list="dev-portfolio-options"
+                        id="dp-staff-email"
+                        type="email"
+                        name="new-staff-email"
+                        dir="ltr"
                         required
-                        placeholder="Portfolio Group ID (e.g. westerere)"
-                        className="vibrant-input dev-focus"
-                        value={newStaffPortfolioId}
-                        onChange={(e) => setNewStaffPortfolioId(e.target.value)}
-                        style={{ flex: 1, minWidth: '210px' }}
+                        className="dp-input dp-ltr"
+                        value={newEmail}
+                        onChange={(e) => setNewEmail(e.target.value)}
                         autoComplete="off"
                       />
-                    ) : isNewRolePlatformWide ? (
-                      <div
-                        className="dev-scope-input-pill"
-                        style={{ flex: 1, minWidth: '220px' }}
-                        role="status"
-                        aria-live="polite"
+                    </div>
+
+                    <div className="dp-field">
+                      <label htmlFor="dp-staff-password" className="dp-field-label">
+                        {t('dpFieldPassword')}
+                      </label>
+                      <input
+                        id="dp-staff-password"
+                        type="password"
+                        name="new-staff-password"
+                        dir="ltr"
+                        placeholder={t('dpPasswordPh')}
+                        required
+                        className="dp-input dp-ltr"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        minLength={8}
+                        autoComplete="new-password"
+                      />
+                    </div>
+
+                    <div className="dp-field">
+                      <label htmlFor="dp-staff-name" className="dp-field-label">
+                        <span>{t('dpFieldStaffName')}</span>
+                        <span className="dp-field-optional">({t('dpOptional')})</span>
+                      </label>
+                      <input
+                        id="dp-staff-name"
+                        type="text"
+                        className="dp-input"
+                        value={newStaffName}
+                        onChange={(e) => setNewStaffName(e.target.value)}
+                        autoComplete="off"
+                      />
+                    </div>
+
+                    <div className="dp-field">
+                      <label htmlFor="dp-staff-phone" className="dp-field-label">
+                        <span>{t('dpFieldPhone')}</span>
+                        <span className="dp-field-optional">({t('dpOptional')})</span>
+                      </label>
+                      <input
+                        id="dp-staff-phone"
+                        type="tel"
+                        dir="ltr"
+                        className="dp-input dp-ltr dp-num"
+                        value={newStaffPhone}
+                        onChange={(e) => setNewStaffPhone(e.target.value)}
+                        autoComplete="off"
+                      />
+                    </div>
+
+                    <div className="dp-field">
+                      <label htmlFor="dp-staff-role" className="dp-field-label">
+                        {t('dpFieldRole')}
+                      </label>
+                      <select
+                        id="dp-staff-role"
+                        className="dp-select"
+                        value={newUserRole}
+                        onChange={(e) => {
+                          const nextRole = e.target.value;
+                          setNewUserRole(nextRole);
+                          if (isPlatformWideRole(nextRole)) {
+                            setNewUserVenue('');
+                          }
+                        }}
                       >
-                        <Globe size={16} aria-hidden="true" />
-                        <span>Platform-Wide (No Venue Required)</span>
+                        <option value="valet_runner">{t('dpRoleValet')}</option>
+                        <option value="wash_team">{t('dpRoleWash')}</option>
+                        <option value="hostess">{t('dpRoleHostess')}</option>
+                        <option value="master_admin">{t('dpRoleMasterAdmin')}</option>
+                        <option value="group_admin">{t('dpRoleGroupAdmin')}</option>
+                        <option value="developer">{t('dpRoleDeveloper')}</option>
+                      </select>
+                    </div>
+
+                    {newUserRole === 'group_admin' ? (
+                      <div className="dp-field">
+                        <label htmlFor="dp-staff-portfolio" className="dp-field-label">
+                          {t('dpFieldPortfolioGroup')}
+                        </label>
+                        <input
+                          id="dp-staff-portfolio"
+                          list="dev-portfolio-options"
+                          dir="ltr"
+                          required
+                          className="dp-input dp-ltr"
+                          value={newStaffPortfolioId}
+                          onChange={(e) => setNewStaffPortfolioId(e.target.value)}
+                          autoComplete="off"
+                        />
+                      </div>
+                    ) : isNewRolePlatformWide ? (
+                      <div className="dp-field">
+                        <span className="dp-field-label">{t('dpColVenueScope')}</span>
+                        <div className="dev-scope-input-pill" role="status" aria-live="polite">
+                          <Globe size={16} aria-hidden="true" />
+                          <span>{t('dpPlatformWideScope')}</span>
+                        </div>
                       </div>
                     ) : (
-                      <select
-                        className="vibrant-input dev-focus"
-                        value={newUserVenue}
-                        onChange={(e) => setNewUserVenue(e.target.value)}
-                        required
-                        style={{ flex: 1, minWidth: '200px' }}
-                      >
-                        <option value="" disabled>Assign to Venue...</option>
-                        {allVenues.map((v) => (
-                          <option key={v.id} value={v.id}>
-                            {v.name || v.id}{v.portfolioId ? ` [${v.portfolioId}]` : ''}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="dp-field">
+                        <label htmlFor="dp-staff-venue" className="dp-field-label">
+                          {t('dpFieldAssignedVenue')}
+                        </label>
+                        <select
+                          id="dp-staff-venue"
+                          className="dp-select"
+                          value={newUserVenue}
+                          onChange={(e) => setNewUserVenue(e.target.value)}
+                          required
+                        >
+                          <option value="" disabled>{t('dpSelectVenueOption')}</option>
+                          {allVenues.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.name || v.id}{v.portfolioId ? ` [${v.portfolioId}]` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     )}
 
-                    <button
-                      type="submit"
-                      disabled={isCreatingStaff || (Boolean(newPassword) && !staffPwStrength.isAcceptable)}
-                      className="btn-dev"
-                      style={{ width: 'auto', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '8px', minHeight: '44px' }}
-                    >
-                      {isCreatingStaff && <span className="dev-spinner" aria-hidden="true" />}
-                      <span>{isCreatingStaff ? 'Creating...' : 'Create Account'}</span>
-                    </button>
+                    <div className="dp-field">
+                      <label className="dp-checkbox-card">
+                        <input
+                          type="checkbox"
+                          checked={newStaffPhoneLocked}
+                          onChange={(e) => setNewStaffPhoneLocked(e.target.checked)}
+                          disabled={!newStaffPhone.trim()}
+                        />
+                        <Lock size={14} className={newStaffPhoneLocked ? 'dp-text-amber' : 'dp-text-muted'} aria-hidden="true" />
+                        <span>{t('dpLockPhoneLabel')}</span>
+                      </label>
+                    </div>
+
+                    <div className="dp-field">
+                      <button
+                        type="submit"
+                        disabled={isCreatingStaff || (Boolean(newPassword) && !staffPwStrength.isAcceptable)}
+                        aria-busy={isCreatingStaff}
+                        className="dp-btn dp-btn--emerald"
+                      >
+                        {isCreatingStaff && <span className="dev-spinner" aria-hidden="true" />}
+                        <span>{isCreatingStaff ? t('dpCreating') : t('dpCreateAccountBtn')}</span>
+                      </button>
+                    </div>
                   </form>
 
                   {newPassword && (
-                    <div style={{ marginTop: '14px', maxWidth: '460px' }}>
+                    <div style={{ marginBlockStart: '16px', maxWidth: '460px' }}>
                       <PasswordStrengthMeter password={newPassword} />
                     </div>
                   )}
-                </div>
+                </section>
 
                 {/* STAFF ROLE CATEGORIES & SEARCH BAR */}
-                <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'start', padding: '18px 22px', boxSizing: 'border-box', background: '#ffffff' }}>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
-                    <button type="button" style={lightPillStyle(staffRoleFilter === 'all')} onClick={() => setStaffRoleFilter('all')}>All Staff ({roleCounts.all})</button>
-                    <button type="button" style={lightPillStyle(staffRoleFilter === 'valet_runner')} onClick={() => setStaffRoleFilter('valet_runner')}>
-                      <Car size={14} strokeWidth={2.2} /><span>Valets ({roleCounts.valet_runner})</span>
+                <section className="dp-card" style={{ paddingBlock: '18px' }}>
+                  <div className="dp-pill-group" style={{ marginBlockEnd: '14px' }}>
+                    <button
+                      type="button"
+                      className={`dp-pill dp-num ${staffRoleFilter === 'all' ? 'is-active' : ''}`}
+                      onClick={() => setStaffRoleFilter('all')}
+                    >
+                      {t('dpFilterAllStaff')} ({roleCounts.all})
                     </button>
-                    <button type="button" style={lightPillStyle(staffRoleFilter === 'wash_team')} onClick={() => setStaffRoleFilter('wash_team')}>
-                      <Droplets size={14} strokeWidth={2.2} /><span>Wash Team ({roleCounts.wash_team})</span>
+                    <button
+                      type="button"
+                      className={`dp-pill dp-num ${staffRoleFilter === 'valet_runner' ? 'is-active' : ''}`}
+                      onClick={() => setStaffRoleFilter('valet_runner')}
+                    >
+                      <Car size={14} strokeWidth={2.2} aria-hidden="true" />
+                      <span>{t('dpFilterValets')} ({roleCounts.valet_runner})</span>
                     </button>
-                    <button type="button" style={lightPillStyle(staffRoleFilter === 'hostess')} onClick={() => setStaffRoleFilter('hostess')}>
-                      <UtensilsCrossed size={14} strokeWidth={2.2} /><span>Hostesses ({roleCounts.hostess})</span>
+                    <button
+                      type="button"
+                      className={`dp-pill dp-num ${staffRoleFilter === 'wash_team' ? 'is-active' : ''}`}
+                      onClick={() => setStaffRoleFilter('wash_team')}
+                    >
+                      <Droplets size={14} strokeWidth={2.2} aria-hidden="true" />
+                      <span>{t('dpFilterWashTeam')} ({roleCounts.wash_team})</span>
                     </button>
-                    <button type="button" style={lightPillStyle(staffRoleFilter === 'master_admin')} onClick={() => setStaffRoleFilter('master_admin')}>
-                      <Briefcase size={14} strokeWidth={2.2} /><span>Hotel Admins ({roleCounts.master_admin})</span>
+                    <button
+                      type="button"
+                      className={`dp-pill dp-num ${staffRoleFilter === 'hostess' ? 'is-active' : ''}`}
+                      onClick={() => setStaffRoleFilter('hostess')}
+                    >
+                      <UtensilsCrossed size={14} strokeWidth={2.2} aria-hidden="true" />
+                      <span>{t('dpFilterHostesses')} ({roleCounts.hostess})</span>
                     </button>
-                    <button type="button" style={lightPillStyle(staffRoleFilter === 'developer')} onClick={() => setStaffRoleFilter('developer')}>
-                      <Zap size={14} strokeWidth={2.2} /><span>Developers ({roleCounts.developer})</span>
+                    <button
+                      type="button"
+                      className={`dp-pill dp-num ${staffRoleFilter === 'master_admin' ? 'is-active' : ''}`}
+                      onClick={() => setStaffRoleFilter('master_admin')}
+                    >
+                      <Briefcase size={14} strokeWidth={2.2} aria-hidden="true" />
+                      <span>{t('dpFilterHotelAdmins')} ({roleCounts.master_admin})</span>
                     </button>
-                    <button type="button" style={lightPillStyle(staffRoleFilter === 'group_admin')} onClick={() => setStaffRoleFilter('group_admin')}>
-                      <Layers size={14} strokeWidth={2.2} /><span>Group Admins ({roleCounts.group_admin})</span>
+                    <button
+                      type="button"
+                      className={`dp-pill dp-num ${staffRoleFilter === 'developer' ? 'is-active' : ''}`}
+                      onClick={() => setStaffRoleFilter('developer')}
+                    >
+                      <Zap size={14} strokeWidth={2.2} aria-hidden="true" />
+                      <span>{t('dpFilterDevelopers')} ({roleCounts.developer})</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`dp-pill dp-num ${staffRoleFilter === 'group_admin' ? 'is-active' : ''}`}
+                      onClick={() => setStaffRoleFilter('group_admin')}
+                    >
+                      <Layers size={14} strokeWidth={2.2} aria-hidden="true" />
+                      <span>{t('dpFilterGroupAdmins')} ({roleCounts.group_admin})</span>
                     </button>
                   </div>
-                  <input
-                    type="text"
-                    placeholder="Search staff by email, UID, role, portfolio group, platform-wide, or venue name..."
-                    className="vibrant-input dev-focus"
-                    value={staffSearch}
-                    onChange={(e) => setStaffSearch(e.target.value)}
-                    autoComplete="off"
-                  />
-                </div>
 
+                  <div className="dp-search-wrap">
+                    <Search size={16} className="dp-search-icon" aria-hidden="true" />
+                    <input
+                      type="text"
+                      placeholder={t('dpSearchStaffPh')}
+                      className="dp-input dp-search-input"
+                      value={staffSearch}
+                      onChange={(e) => setStaffSearch(e.target.value)}
+                      autoComplete="off"
+                    />
+                  </div>
+                </section>
+
+                {/* PLATFORM-WIDE STAFF */}
                 {platformWideStaff.length > 0 && (
-                  <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'start', padding: 0, overflow: 'hidden', boxSizing: 'border-box', background: '#ffffff' }}>
-                    <div style={{ background: '#f8fafc', padding: '14px 22px', borderBottom: '1px solid var(--card-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                      <h3 className="inline-icon-row" style={{ margin: 0, fontWeight: 800, color: 'var(--dev-black)' }}>
-                        <Globe size={17} color="#059669" aria-hidden="true" />
-                        <span>Platform-Wide / Global Staff</span>
+                  <section className="dp-table-card">
+                    <div className="dp-table-card-bar">
+                      <h3 className="inline-icon-row dp-card-title" style={{ fontSize: '1.05rem' }}>
+                        <Globe size={17} className="dp-text-emerald" aria-hidden="true" />
+                        <span>{t('dpGlobalStaffHeading')}</span>
                       </h3>
-                      <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#065f46' }}>{platformWideStaff.length} active</span>
+                      <span className="dp-text-emerald dp-num" style={{ fontSize: '0.82rem' }}>
+                        {t('dpActiveCount', { count: platformWideStaff.length })}
+                      </span>
                     </div>
-                    <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-                      <table className="luxury-table" style={{ boxShadow: 'none', borderRadius: 0 }}>
-                        <thead><tr><th>Staff / Email</th><th>Assigned Role</th><th>Venue / Scope</th><th>Phone & Active Shift</th><th>Account Actions</th></tr></thead>
+                    <div className="dp-table-scroll">
+                      <table className="dp-table">
+                        <thead>
+                          <tr>
+                            <th>{t('dpColStaffEmail')}</th>
+                            <th>{t('dpColAssignedRole')}</th>
+                            <th>{t('dpColVenueScope')}</th>
+                            <th>{t('dpColPhoneShift')}</th>
+                            <th>{t('dpColAccountActions')}</th>
+                          </tr>
+                        </thead>
                         <tbody>
                           {platformWideStaff.map((u) => (
                             <tr key={u.uid}>
                               <td>
-                                <div style={{ fontWeight: '800', color: 'var(--dev-black)' }}>{u.name || u.email || 'Unknown Email'}</div>
+                                <div className="dp-text-primary">{u.name || u.email || t('dpUnknownEmail')}</div>
                                 {u.name && (
-                                  <div dir="ltr" style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--accent-blue)', unicodeBidi: 'isolate' }}>
+                                  <div dir="ltr" className="dp-text-link dp-ltr" style={{ fontSize: '0.82rem' }}>
                                     {u.email}
                                   </div>
                                 )}
-                                <div dir="ltr" style={{ fontFamily: 'monospace', color: 'var(--text-muted)', fontSize: '0.76rem', unicodeBidi: 'isolate' }}>
+                                <div dir="ltr" className="dp-text-muted dp-ltr dp-mono" style={{ fontSize: '0.76rem' }}>
                                   {u.uid}
                                 </div>
                               </td>
-                              <td style={{ fontWeight: '700', textTransform: 'capitalize', color: 'var(--dev-black)' }}>
-                                <div>{(u.role || 'none').replace('_', ' ')}</div>
-                              </td>
+                              <td className="dp-text-primary">{getRoleDisplayLabel(u.role, t)}</td>
                               <td>
                                 <span className="dev-scope-badge dev-scope-badge--global">
                                   <Globe size={12} aria-hidden="true" />
-                                  <span>Platform-Wide</span>
+                                  <span>{t('dpPlatformWideBadge')}</span>
                                 </span>
                               </td>
                               <td>
-                                <div className="inline-icon-row" style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--dev-black)' }}>
-                                  <Phone size={13} color="var(--accent-green)" aria-hidden="true" />
-                                  <span dir="ltr" style={{ unicodeBidi: 'isolate' }}>{u.phone || 'Not set'}</span>
+                                <div className="inline-icon-row dp-text-primary" style={{ fontSize: '0.84rem' }}>
+                                  <Phone size={13} className="dp-text-emerald" aria-hidden="true" />
+                                  <span dir="ltr" className="dp-ltr dp-num">{u.phone || t('dpNotSet')}</span>
                                   {u.phoneLocked && (
-                                    <span className="inline-icon-row" style={{ background: '#fef3c7', color: '#92400e', padding: '2px 7px', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 800 }}>
-                                      <Lock size={10} aria-hidden="true" /><span>Locked</span>
+                                    <span className="dp-chip dp-chip--amber">
+                                      <Lock size={10} aria-hidden="true" />
+                                      <span>{t('dpLocked')}</span>
                                     </span>
                                   )}
                                 </div>
                               </td>
-                              <td>
-                                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                                  <button
-                                    onClick={() =>
-                                      setEditingStaff({
-                                        uid: u.uid,
-                                        email: u.email || '',
-                                        role: u.role || '',
-                                        venueId: u.venueId || '',
-                                        name: u.name || '',
-                                        phone: u.phone || '',
-                                        phoneLocked: Boolean(u.phoneLocked),
-                                        portfolioId: u.portfolioId || '',
-                                        clearLegacyVenue: false
-                                      })
-                                    }
-                                    className="btn-outline"
-                                    style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}
-                                  >
-                                    Edit Profile
-                                  </button>
-                                  <button onClick={() => handleResetPassword(u.email)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>Reset Pass</button>
-                                  <button onClick={() => promptDeleteStaff(u.uid, u.email)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>Delete</button>
-                                </div>
-                              </td>
+                              <td>{renderStaffActions(u)}</td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
                     </div>
-                  </div>
+                  </section>
                 )}
 
+                {/* PER-VENUE STAFF */}
                 {allVenues.map((venue) => {
                   const venueUsers = staffUsers.filter((u) => u.venueId === venue.id && matchesStaff(u));
                   if (isFilteringStaff && venueUsers.length === 0) return null;
 
                   return (
-                    <div key={venue.id} className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'start', padding: 0, overflow: 'hidden', boxSizing: 'border-box', background: '#ffffff' }}>
-                      <div style={{ background: '#f8fafc', padding: '14px 22px', borderBottom: '1px solid var(--card-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                        <h3 style={{ margin: 0, fontWeight: 800, color: 'var(--dev-black)' }}>
-                          {venue.name} <span dir="ltr" style={{ color: 'var(--text-muted)', fontSize: '0.95rem', fontWeight: 500, unicodeBidi: 'isolate' }}>({venue.id})</span>
+                    <section key={venue.id} className="dp-table-card">
+                      <div className="dp-table-card-bar">
+                        <h3 className="dp-card-title" style={{ fontSize: '1.05rem' }}>
+                          {venue.name}{' '}
+                          <span dir="ltr" className="dp-text-muted dp-ltr dp-mono" style={{ fontSize: '0.88rem' }}>
+                            ({venue.id})
+                          </span>
                         </h3>
-                        <span style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-muted)' }}>{venueUsers.length} active</span>
+                        <span className="dp-text-muted dp-num" style={{ fontSize: '0.82rem' }}>
+                          {t('dpActiveCount', { count: venueUsers.length })}
+                        </span>
                       </div>
+
                       {venueUsers.length === 0 ? (
-                        <p style={{ padding: '22px', color: 'var(--text-muted)', margin: 0, textAlign: 'center' }}>No staff accounts active.</p>
+                        <p className="dp-empty-state" style={{ paddingBlock: '22px' }}>{t('dpNoStaffActive')}</p>
                       ) : (
-                        <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-                          <table className="luxury-table" style={{ boxShadow: 'none', borderRadius: 0 }}>
-                            <thead><tr><th>Staff / Email</th><th>Assigned Role</th><th>Phone & Active Shift</th><th>Account Actions</th></tr></thead>
+                        <div className="dp-table-scroll">
+                          <table className="dp-table">
+                            <thead>
+                              <tr>
+                                <th>{t('dpColStaffEmail')}</th>
+                                <th>{t('dpColAssignedRole')}</th>
+                                <th>{t('dpColPhoneShift')}</th>
+                                <th>{t('dpColAccountActions')}</th>
+                              </tr>
+                            </thead>
                             <tbody>
                               {venueUsers.map((u) => (
                                 <tr key={u.uid}>
                                   <td>
-                                    <div style={{ fontWeight: '800', color: 'var(--dev-black)' }}>{u.name || u.email || 'Unknown Email'}</div>
+                                    <div className="dp-text-primary">{u.name || u.email || t('dpUnknownEmail')}</div>
                                     {u.name && (
-                                      <div dir="ltr" style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--accent-blue)', unicodeBidi: 'isolate' }}>
+                                      <div dir="ltr" className="dp-text-link dp-ltr" style={{ fontSize: '0.82rem' }}>
                                         {u.email}
                                       </div>
                                     )}
-                                    <div dir="ltr" style={{ fontFamily: 'monospace', color: 'var(--text-muted)', fontSize: '0.76rem', unicodeBidi: 'isolate' }}>
+                                    <div dir="ltr" className="dp-text-muted dp-ltr dp-mono" style={{ fontSize: '0.76rem' }}>
                                       {u.uid}
                                     </div>
                                   </td>
-                                  <td style={{ fontWeight: '700', textTransform: 'capitalize', color: 'var(--dev-black)' }}>
-                                    <div>{(u.role || 'none').replace('_', ' ')}</div>
+                                  <td>
+                                    <div className="dp-text-primary">{getRoleDisplayLabel(u.role, t)}</div>
                                     {isPlatformWideRole(u.role) && (
-                                      <span className="dev-scope-badge dev-scope-badge--global" style={{ marginTop: '4px' }}>
+                                      <span className="dev-scope-badge dev-scope-badge--global" style={{ marginBlockStart: '4px' }}>
                                         <Globe size={11} aria-hidden="true" />
-                                        <span>Platform-Wide</span>
+                                        <span>{t('dpPlatformWideBadge')}</span>
                                       </span>
                                     )}
                                     {u.portfolioId && (
-                                      <span
-                                        className="inline-icon-row"
-                                        style={{
-                                          marginTop: '4px',
-                                          background: '#ede9fe',
-                                          color: '#6d28d9',
-                                          padding: '2px 8px',
-                                          borderRadius: '999px',
-                                          fontSize: '0.7rem',
-                                          fontWeight: 800,
-                                          textTransform: 'none'
-                                        }}
-                                      >
-                                        <Layers size={11} />
-                                        <span>Group: {u.portfolioId}</span>
+                                      <span className="dp-chip dp-chip--violet" style={{ marginBlockStart: '4px' }}>
+                                        <Layers size={11} aria-hidden="true" />
+                                        <span dir="ltr" className="dp-ltr">
+                                          {t('dpGroupLabel', { id: u.portfolioId })}
+                                        </span>
                                       </span>
                                     )}
                                   </td>
                                   <td>
-                                    <div className="inline-icon-row" style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--dev-black)' }}>
-                                      <Phone size={13} color="var(--accent-green)" aria-hidden="true" />
-                                      <span dir="ltr" style={{ unicodeBidi: 'isolate' }}>{u.phone || 'Not set'}</span>
+                                    <div className="inline-icon-row dp-text-primary" style={{ fontSize: '0.84rem' }}>
+                                      <Phone size={13} className="dp-text-emerald" aria-hidden="true" />
+                                      <span dir="ltr" className="dp-ltr dp-num">{u.phone || t('dpNotSet')}</span>
                                       {u.phoneLocked && (
-                                        <span className="inline-icon-row" style={{ background: '#fef3c7', color: '#92400e', padding: '2px 7px', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 800 }}>
-                                          <Lock size={10} aria-hidden="true" /><span>Locked</span>
+                                        <span className="dp-chip dp-chip--amber">
+                                          <Lock size={10} aria-hidden="true" />
+                                          <span>{t('dpLocked')}</span>
                                         </span>
                                       )}
                                     </div>
                                     {u.activeShift?.name && (
-                                      <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#059669', marginTop: '3px' }}>
-                                        On Shift: {u.activeShift.name} {u.activeShift.phone ? `(${u.activeShift.phone})` : ''}
+                                      <div className="dp-text-emerald" style={{ fontSize: '0.76rem', marginBlockStart: '3px' }}>
+                                        {t('dpOnShift', { name: u.activeShift.name })}{' '}
+                                        {u.activeShift.phone && (
+                                          <span dir="ltr" className="dp-ltr dp-num">({u.activeShift.phone})</span>
+                                        )}
                                       </div>
                                     )}
                                   </td>
-                                  <td>
-                                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                                      <button
-                                        onClick={() =>
-                                          setEditingStaff({
-                                            uid: u.uid,
-                                            email: u.email || '',
-                                            role: u.role || '',
-                                            venueId: u.venueId || '',
-                                            name: u.name || '',
-                                            phone: u.phone || '',
-                                            phoneLocked: Boolean(u.phoneLocked),
-                                            portfolioId: u.portfolioId || '',
-                                            clearLegacyVenue: false
-                                          })
-                                        }
-                                        className="btn-outline"
-                                        style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}
-                                      >
-                                        Edit Profile
-                                      </button>
-                                      <button onClick={() => handleResetPassword(u.email)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>Reset Pass</button>
-                                      <button onClick={() => promptDeleteStaff(u.uid, u.email)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>Delete</button>
-                                    </div>
-                                  </td>
+                                  <td>{renderStaffActions(u)}</td>
                                 </tr>
                               ))}
                             </tbody>
                           </table>
                         </div>
                       )}
-                    </div>
+                    </section>
                   );
                 })}
 
+                {/* PORTFOLIO / UNASSIGNED VENUE STAFF */}
                 {unassignedVenueStaff.length > 0 && (
-                  <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'start', padding: 0, overflow: 'hidden', boxSizing: 'border-box', background: '#ffffff' }}>
-                    <div style={{ background: '#f8fafc', padding: '14px 22px', borderBottom: '1px solid var(--card-border)' }}>
-                      <h3 style={{ margin: 0, fontWeight: 800, color: 'var(--dev-black)' }}>Portfolio / Unassigned Venue Staff ({unassignedVenueStaff.length})</h3>
+                  <section className="dp-table-card">
+                    <div className="dp-table-card-bar">
+                      <h3 className="dp-card-title dp-num" style={{ fontSize: '1.05rem' }}>
+                        {t('dpUnassignedStaffHeading', { count: unassignedVenueStaff.length })}
+                      </h3>
                     </div>
-                    <div style={{ overflowX: 'auto' }}>
-                      <table className="luxury-table" style={{ boxShadow: 'none', borderRadius: 0 }}>
-                        <thead><tr><th>Email / UID</th><th>Assigned Role</th><th>Venue / Scope</th><th>Account Actions</th></tr></thead>
+                    <div className="dp-table-scroll">
+                      <table className="dp-table">
+                        <thead>
+                          <tr>
+                            <th>{t('dpColEmailUid')}</th>
+                            <th>{t('dpColAssignedRole')}</th>
+                            <th>{t('dpColVenueScope')}</th>
+                            <th>{t('dpColAccountActions')}</th>
+                          </tr>
+                        </thead>
                         <tbody>
                           {unassignedVenueStaff.map((u) => (
                             <tr key={u.uid}>
                               <td>
-                                <div style={{ fontWeight: '800', color: 'var(--dev-black)' }}>{u.name || u.email || 'Unknown Email'}</div>
+                                <div className="dp-text-primary">{u.name || u.email || t('dpUnknownEmail')}</div>
                                 {u.name && (
-                                  <div dir="ltr" style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--accent-blue)', unicodeBidi: 'isolate' }}>
+                                  <div dir="ltr" className="dp-text-link dp-ltr" style={{ fontSize: '0.82rem' }}>
                                     {u.email}
                                   </div>
                                 )}
-                                <div dir="ltr" style={{ fontFamily: 'monospace', color: 'var(--text-muted)', fontSize: '0.8rem', unicodeBidi: 'isolate' }}>
+                                <div dir="ltr" className="dp-text-muted dp-ltr dp-mono" style={{ fontSize: '0.78rem' }}>
                                   {u.uid}
                                 </div>
                               </td>
-                              <td style={{ fontWeight: '700', textTransform: 'capitalize', color: 'var(--dev-black)' }}>
-                                <div>{(u.role || 'none').replace('_', ' ')}</div>
-                              </td>
+                              <td className="dp-text-primary">{getRoleDisplayLabel(u.role, t)}</td>
                               <td>
                                 {u.portfolioId ? (
                                   <span className="dev-scope-badge dev-scope-badge--portfolio">
                                     <Layers size={11} aria-hidden="true" />
-                                    <span>Group: {u.portfolioId}</span>
+                                    <span dir="ltr" className="dp-ltr">
+                                      {t('dpGroupLabel', { id: u.portfolioId })}
+                                    </span>
                                   </span>
                                 ) : (
                                   <span className="dev-scope-badge dev-scope-badge--unassigned">
-                                    <span>Unassigned Venue</span>
+                                    <span>{t('dpUnassignedVenue')}</span>
                                   </span>
                                 )}
                               </td>
-                              <td>
-                                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                                  <button
-                                    onClick={() =>
-                                      setEditingStaff({
-                                        uid: u.uid,
-                                        email: u.email || '',
-                                        role: u.role || '',
-                                        venueId: u.venueId || '',
-                                        name: u.name || '',
-                                        phone: u.phone || '',
-                                        phoneLocked: Boolean(u.phoneLocked),
-                                        portfolioId: u.portfolioId || '',
-                                        clearLegacyVenue: false
-                                      })
-                                    }
-                                    className="btn-outline"
-                                    style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}
-                                  >
-                                    Edit Profile
-                                  </button>
-                                  <button onClick={() => handleResetPassword(u.email)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>Reset Pass</button>
-                                  <button onClick={() => promptDeleteStaff(u.uid, u.email)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>Delete</button>
-                                </div>
-                              </td>
+                              <td>{renderStaffActions(u)}</td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
                     </div>
-                  </div>
+                  </section>
                 )}
               </div>
             );
           })()}
 
-          {/* ===================== 3. GLOBAL REVENUE (CATEGORIZED) ===================== */}
+          {/* ===================== 5. GLOBAL REVENUE (CATEGORIZED) ===================== */}
           {activeTab === 'finance' && (() => {
             const staffById = {};
             allUsers.forEach((u) => {
@@ -1831,17 +2159,17 @@ export default function DeveloperView({ userProfile }) {
               const tipPct = Number(venue.settings?.tipFeePercent ?? 5);
 
               const venueTransactions = allTickets.filter(
-                (t) => t.venueId === venue.id && (t.washTransaction || t.evTransaction || t.tipTransaction)
+                (tk) => tk.venueId === venue.id && (tk.washTransaction || tk.evTransaction || tk.tipTransaction)
               );
               const washRev = venueTransactions
-                .filter((t) => t.washTransaction)
-                .reduce((acc, t) => acc + (Number(t.washTransaction.amount) || 0), 0);
+                .filter((tk) => tk.washTransaction)
+                .reduce((acc, tk) => acc + (Number(tk.washTransaction.amount) || 0), 0);
               const evRev = venueTransactions
-                .filter((t) => t.evTransaction)
-                .reduce((acc, t) => acc + (Number(t.evTransaction.amount) || 0), 0);
+                .filter((tk) => tk.evTransaction)
+                .reduce((acc, tk) => acc + (Number(tk.evTransaction.amount) || 0), 0);
               const tipRev = venueTransactions
-                .filter((t) => t.tipTransaction)
-                .reduce((acc, t) => acc + (Number(t.tipTransaction.amount) || 0), 0);
+                .filter((tk) => tk.tipTransaction)
+                .reduce((acc, tk) => acc + (Number(tk.tipTransaction.amount) || 0), 0);
 
               const washCut = +(washRev * (washPct / 100)).toFixed(2);
               const evCut = +(evRev * (evPct / 100)).toFixed(2);
@@ -1870,48 +2198,48 @@ export default function DeveloperView({ userProfile }) {
                 txCount: venueTransactions.length
               });
 
-              venueTransactions.forEach((t) => {
-                const valetUid = t.retrievedByUserId || t.parkedByUserId;
+              venueTransactions.forEach((tk) => {
+                const valetUid = tk.retrievedByUserId || tk.parkedByUserId;
                 const valetLabel =
                   staffById[valetUid]?.name ||
                   staffById[valetUid]?.email ||
-                  t.retrievedByName ||
-                  t.parkedByName ||
+                  tk.retrievedByName ||
+                  tk.parkedByName ||
                   '-';
-                if (t.washTransaction) {
-                  const amt = Number(t.washTransaction.amount) || 0;
+                if (tk.washTransaction) {
+                  const amt = Number(tk.washTransaction.amount) || 0;
                   allLedgerRows.push({
                     venueId: venue.id,
                     venueName: venue.name || venue.id,
                     type: 'Car Wash',
-                    tx: t.washTransaction,
-                    vehicle: t.vehicle?.licensePlate || 'Unknown',
+                    tx: tk.washTransaction,
+                    vehicle: tk.vehicle?.licensePlate || '',
                     valet: valetLabel,
                     hqCut: +(amt * (washPct / 100)).toFixed(2),
                     pct: washPct
                   });
                 }
-                if (t.evTransaction) {
-                  const amt = Number(t.evTransaction.amount) || 0;
+                if (tk.evTransaction) {
+                  const amt = Number(tk.evTransaction.amount) || 0;
                   allLedgerRows.push({
                     venueId: venue.id,
                     venueName: venue.name || venue.id,
                     type: 'EV Charge',
-                    tx: t.evTransaction,
-                    vehicle: t.vehicle?.licensePlate || 'Unknown',
+                    tx: tk.evTransaction,
+                    vehicle: tk.vehicle?.licensePlate || '',
                     valet: valetLabel,
                     hqCut: +(amt * (evPct / 100)).toFixed(2),
                     pct: evPct
                   });
                 }
-                if (t.tipTransaction) {
-                  const amt = Number(t.tipTransaction.amount) || 0;
+                if (tk.tipTransaction) {
+                  const amt = Number(tk.tipTransaction.amount) || 0;
                   allLedgerRows.push({
                     venueId: venue.id,
                     venueName: venue.name || venue.id,
                     type: 'Valet Tip',
-                    tx: t.tipTransaction,
-                    vehicle: t.vehicle?.licensePlate || 'Unknown',
+                    tx: tk.tipTransaction,
+                    vehicle: tk.vehicle?.licensePlate || '',
                     valet: valetLabel,
                     hqCut: +(amt * (tipPct / 100)).toFixed(2),
                     pct: tipPct
@@ -1971,140 +2299,208 @@ export default function DeveloperView({ userProfile }) {
             });
 
             return (
-              <div className="animate-slide-up" style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '20px' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '14px' }}>
-                  <div style={{ background: 'linear-gradient(135deg, #065f46 0%, #10b981 100%)', color: '#fff', borderRadius: '18px', padding: '18px 20px', boxShadow: 'var(--shadow-lg)' }}>
-                    <div style={{ fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '1px', opacity: 0.9 }}>Total HQ Revenue</div>
-                    <div style={{ fontSize: '1.85rem', fontWeight: 900, marginTop: '6px' }}>${(totalFeeCuts + vipMonthly).toFixed(2)}</div>
-                    <div style={{ fontSize: '0.78rem', fontWeight: 600, opacity: 0.9, marginTop: '4px' }}>Splits ${totalFeeCuts.toFixed(2)} + VIP ${vipMonthly}</div>
+              <div className="dp-stack animate-slide-up">
+                {/* 4 KPI HERO CARDS */}
+                <div className="dp-rev-kpi-grid">
+                  <div className="dp-rev-kpi dp-rev-kpi--emerald">
+                    <div className="dp-rev-kpi-eyebrow" style={{ opacity: 0.92 }}>
+                      {t('dpRevTotalHq')}
+                    </div>
+                    <div dir="ltr" className="dp-rev-kpi-val dp-ltr dp-num">
+                      ${(totalFeeCuts + vipMonthly).toFixed(2)}
+                    </div>
+                    <div className="dp-rev-kpi-sub dp-num" style={{ opacity: 0.92 }}>
+                      {t('dpRevSplitsSummary', { splits: `$${totalFeeCuts.toFixed(2)}`, vip: `$${vipMonthly}` })}
+                    </div>
                   </div>
 
-                  <div style={{ background: 'linear-gradient(135deg, #1e1b4b 0%, #312e81 100%)', color: '#fff', borderRadius: '18px', padding: '18px 20px', border: '1px solid #4338ca' }}>
-                    <div className="inline-icon-row" style={{ fontSize: '0.72rem', fontWeight: 800, color: '#fbbf24', textTransform: 'uppercase', letterSpacing: '1px' }}>
-                      <Crown size={14} strokeWidth={2.4} />
-                      <span>VIP Black Card MRR</span>
+                  <div className="dp-rev-kpi dp-rev-kpi--vip">
+                    <div className="dp-rev-kpi-eyebrow" style={{ color: '#fcd34d' }}>
+                      <Crown size={14} strokeWidth={2.4} aria-hidden="true" />
+                      <span>{t('dpRevVipMrr')}</span>
                     </div>
-                    <div style={{ fontSize: '1.85rem', fontWeight: 900, marginTop: '6px', color: '#34d399' }}>${vipMonthly.toLocaleString()}/mo</div>
-                    <div style={{ fontSize: '0.78rem', color: '#cbd5e1', fontWeight: 600, marginTop: '4px' }}>{activeVipUsers.length} active subscribers</div>
+                    <div dir="ltr" className="dp-rev-kpi-val dp-ltr dp-num" style={{ color: '#6ee7b7' }}>
+                      ${vipMonthly.toLocaleString()}{t('dpRevPerMonth')}
+                    </div>
+                    <div className="dp-rev-kpi-sub dp-num" style={{ color: '#e2e8f0' }}>
+                      {t('dpRevActiveSubs', { count: activeVipUsers.length })}
+                    </div>
                   </div>
 
-                  <div style={{ background: '#1e293b', color: '#fff', borderRadius: '18px', padding: '18px 20px', border: '1px solid #334155' }}>
-                    <div className="inline-icon-row" style={{ fontSize: '0.72rem', fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '1px' }}>
-                      <Droplets size={13} strokeWidth={2.3} color="#38bdf8" />
-                      <span>Wash & EV Cuts</span>
+                  <div className="dp-rev-kpi dp-rev-kpi--surface">
+                    <div className="dp-rev-kpi-eyebrow dp-text-muted">
+                      <Droplets size={14} strokeWidth={2.3} className="dp-text-link" aria-hidden="true" />
+                      <span>{t('dpRevWashEvCuts')}</span>
                     </div>
-                    <div style={{ fontSize: '1.85rem', fontWeight: 900, marginTop: '6px', color: '#38bdf8' }}>${(totalWashCut + totalEvCut).toFixed(2)}</div>
-                    <div style={{ fontSize: '0.78rem', color: '#94a3b8', fontWeight: 600, marginTop: '4px' }}>Wash ${totalWashCut.toFixed(2)} • EV ${totalEvCut.toFixed(2)}</div>
+                    <div dir="ltr" className="dp-rev-kpi-val dp-text-link dp-ltr dp-num">
+                      ${(totalWashCut + totalEvCut).toFixed(2)}
+                    </div>
+                    <div className="dp-rev-kpi-sub dp-text-muted dp-num">
+                      {t('dpRevWashEvBreakdown', { wash: `$${totalWashCut.toFixed(2)}`, ev: `$${totalEvCut.toFixed(2)}` })}
+                    </div>
                   </div>
 
-                  <div style={{ background: '#1e293b', color: '#fff', borderRadius: '18px', padding: '18px 20px', border: '1px solid #334155' }}>
-                    <div className="inline-icon-row" style={{ fontSize: '0.72rem', fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '1px' }}>
-                      <Banknote size={14} strokeWidth={2.3} color="#34d399" />
-                      <span>Tip Processing Cuts</span>
+                  <div className="dp-rev-kpi dp-rev-kpi--surface">
+                    <div className="dp-rev-kpi-eyebrow dp-text-muted">
+                      <Banknote size={14} strokeWidth={2.3} className="dp-text-emerald" aria-hidden="true" />
+                      <span>{t('dpRevTipCuts')}</span>
                     </div>
-                    <div style={{ fontSize: '1.85rem', fontWeight: 900, marginTop: '6px', color: '#34d399' }}>${totalTipCut.toFixed(2)}</div>
-                    <div style={{ fontSize: '0.78rem', color: '#94a3b8', fontWeight: 600, marginTop: '4px' }}>{allLedgerRows.filter((r) => r.type === 'Valet Tip').length} tip transactions</div>
+                    <div dir="ltr" className="dp-rev-kpi-val dp-text-emerald dp-ltr dp-num">
+                      ${totalTipCut.toFixed(2)}
+                    </div>
+                    <div className="dp-rev-kpi-sub dp-text-muted dp-num">
+                      {t('dpRevTipCount', { count: allLedgerRows.filter((r) => r.type === 'Valet Tip').length })}
+                    </div>
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                  <button type="button" style={darkSubTabStyle(financeCategory === 'overview')} onClick={() => setFinanceCategory('overview')}>
-                    <BarChart3 size={16} strokeWidth={2.2} />
-                    <span>Venue Summary ({venueSummaries.length})</span>
+                {/* REVENUE SUB-TABS */}
+                <div className="dp-subtabs">
+                  <button
+                    type="button"
+                    className={`dp-subtab dp-num ${financeCategory === 'overview' ? 'is-active' : ''}`}
+                    onClick={() => setFinanceCategory('overview')}
+                  >
+                    <BarChart3 size={16} strokeWidth={2.2} aria-hidden="true" />
+                    <span>{t('dpSubTabVenueSummary', { count: venueSummaries.length })}</span>
                   </button>
-                  <button type="button" style={darkSubTabStyle(financeCategory === 'transactions')} onClick={() => setFinanceCategory('transactions')}>
-                    <ReceiptText size={16} strokeWidth={2.2} />
-                    <span>Service & Tip Ledgers ({allLedgerRows.length})</span>
+                  <button
+                    type="button"
+                    className={`dp-subtab dp-num ${financeCategory === 'transactions' ? 'is-active' : ''}`}
+                    onClick={() => setFinanceCategory('transactions')}
+                  >
+                    <ReceiptText size={16} strokeWidth={2.2} aria-hidden="true" />
+                    <span>{t('dpSubTabLedgers', { count: allLedgerRows.length })}</span>
                   </button>
-                  <button type="button" style={darkSubTabStyle(financeCategory === 'vip')} onClick={() => setFinanceCategory('vip')}>
-                    <Crown size={16} strokeWidth={2.2} />
-                    <span>VIP Subscriptions ({vipLedgerUsers.length})</span>
+                  <button
+                    type="button"
+                    className={`dp-subtab dp-num ${financeCategory === 'vip' ? 'is-active' : ''}`}
+                    onClick={() => setFinanceCategory('vip')}
+                  >
+                    <Crown size={16} strokeWidth={2.2} aria-hidden="true" />
+                    <span>{t('dpSubTabVipSubs', { count: vipLedgerUsers.length })}</span>
                   </button>
                 </div>
 
+                {/* SUB-TAB 1: VENUE SUMMARY */}
                 {financeCategory === 'overview' && (
-                  <div style={{ background: '#ffffff', borderRadius: '18px', overflow: 'hidden', boxShadow: 'var(--shadow-lg)' }}>
-                    <div style={{ padding: '18px 22px', borderBottom: '1px solid var(--card-border)', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <section className="dp-table-card">
+                    <div className="dp-table-card-toolbar">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                          <button type="button" style={lightPillStyle(financeOverviewFilter === 'all')} onClick={() => setFinanceOverviewFilter('all')}>All Venues ({venueSummaries.length})</button>
-                          <button type="button" style={lightPillStyle(financeOverviewFilter === 'hotel')} onClick={() => setFinanceOverviewFilter('hotel')}>
-                            <Building2 size={14} strokeWidth={2.2} /><span>Hotels ({venueSummaries.filter((v) => v.category === 'hotel').length})</span>
+                        <div className="dp-pill-group">
+                          <button
+                            type="button"
+                            className={`dp-pill dp-num ${financeOverviewFilter === 'all' ? 'is-active' : ''}`}
+                            onClick={() => setFinanceOverviewFilter('all')}
+                          >
+                            {t('dpAllVenues')} ({venueSummaries.length})
                           </button>
-                          <button type="button" style={lightPillStyle(financeOverviewFilter === 'restaurant')} onClick={() => setFinanceOverviewFilter('restaurant')}>
-                            <UtensilsCrossed size={14} strokeWidth={2.2} /><span>Restaurants ({venueSummaries.filter((v) => v.category === 'restaurant').length})</span>
+                          <button
+                            type="button"
+                            className={`dp-pill dp-num ${financeOverviewFilter === 'hotel' ? 'is-active' : ''}`}
+                            onClick={() => setFinanceOverviewFilter('hotel')}
+                          >
+                            <Building2 size={14} strokeWidth={2.2} aria-hidden="true" />
+                            <span>{t('dpHotels')} ({venueSummaries.filter((v) => v.category === 'hotel').length})</span>
+                          </button>
+                          <button
+                            type="button"
+                            className={`dp-pill dp-num ${financeOverviewFilter === 'restaurant' ? 'is-active' : ''}`}
+                            onClick={() => setFinanceOverviewFilter('restaurant')}
+                          >
+                            <UtensilsCrossed size={14} strokeWidth={2.2} aria-hidden="true" />
+                            <span>{t('dpRestaurants')} ({venueSummaries.filter((v) => v.category === 'restaurant').length})</span>
                           </button>
                         </div>
-                        <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)' }}>
-                          Click any venue to inspect its transactions
+                        <span className="dp-text-muted" style={{ fontSize: '0.8rem' }}>
+                          {t('dpClickVenueHint')}
                         </span>
                       </div>
-                      <input
-                        type="text"
-                        placeholder="Search venue name or ID..."
-                        className="vibrant-input dev-focus"
-                        value={financeOverviewSearch}
-                        onChange={(e) => setFinanceOverviewSearch(e.target.value)}
-                        autoComplete="off"
-                      />
+
+                      <div className="dp-search-wrap">
+                        <Search size={16} className="dp-search-icon" aria-hidden="true" />
+                        <input
+                          type="text"
+                          placeholder={t('dpSearchVenueNameIdPh')}
+                          className="dp-input dp-search-input"
+                          value={financeOverviewSearch}
+                          onChange={(e) => setFinanceOverviewSearch(e.target.value)}
+                          autoComplete="off"
+                        />
+                      </div>
                     </div>
 
                     {filteredVenueSummaries.length === 0 ? (
-                      <p style={{ padding: '32px', color: 'var(--text-muted)', margin: 0, textAlign: 'center' }}>No matching venues found.</p>
+                      <p className="dp-empty-state">{t('dpNoMatchingVenues')}</p>
                     ) : (
-                      <div style={{ overflowX: 'auto' }}>
-                        <table className="luxury-table" style={{ boxShadow: 'none', borderRadius: 0 }}>
+                      <div className="dp-table-scroll">
+                        <table className="dp-table">
                           <thead>
                             <tr>
-                              <th>Venue</th>
-                              <th>HQ Split %</th>
-                              <th>Wash Gross / HQ</th>
-                              <th>EV Gross / HQ</th>
-                              <th>Net Valet Tips / HQ</th>
-                              <th>Total HQ Earned</th>
-                              <th>Ledger</th>
+                              <th>{t('dpColVenue')}</th>
+                              <th>{t('dpColHqSplitPct')}</th>
+                              <th>{t('dpColWashGrossHq')}</th>
+                              <th>{t('dpColEvGrossHq')}</th>
+                              <th>{t('dpColNetTipsHq')}</th>
+                              <th>{t('dpColTotalHqEarned')}</th>
+                              <th>{t('dpColLedger')}</th>
                             </tr>
                           </thead>
                           <tbody>
                             {filteredVenueSummaries.map((item) => (
                               <tr key={item.venue.id}>
                                 <td>
-                                  <div style={{ fontWeight: 800, color: 'var(--dev-black)' }}>{item.venue.name || item.venue.id}</div>
-                                  <div className="inline-icon-row" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                                    {item.category === 'restaurant' ? <UtensilsCrossed size={12} /> : <Building2 size={12} />}
-                                    <span>{item.category === 'restaurant' ? 'Restaurant' : 'Hotel'} • {item.venue.id}</span>
+                                  <div className="dp-text-primary">{item.venue.name || item.venue.id}</div>
+                                  <div className="inline-icon-row dp-text-muted" style={{ fontSize: '0.78rem' }}>
+                                    {item.category === 'restaurant' ? (
+                                      <UtensilsCrossed size={12} aria-hidden="true" />
+                                    ) : (
+                                      <Building2 size={12} aria-hidden="true" />
+                                    )}
+                                    <span>{item.category === 'restaurant' ? t('dpRestaurant') : t('dpHotel')}</span>
+                                    <span aria-hidden="true">&bull;</span>
+                                    <span dir="ltr" className="dp-ltr dp-mono">{item.venue.id}</span>
                                   </div>
                                 </td>
-                                <td style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)' }}>
-                                  W {item.washPct}% • E {item.evPct}% • T {item.tipPct}%
+                                <td>
+                                  <span dir="ltr" className="dp-text-muted dp-ltr dp-num" style={{ fontSize: '0.8rem' }}>
+                                    W {item.washPct}% • E {item.evPct}% • T {item.tipPct}%
+                                  </span>
                                 </td>
                                 <td>
-                                  <div style={{ fontWeight: 800, color: 'var(--accent-blue)' }}>${item.washRev.toFixed(2)}</div>
-                                  <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#059669' }}>HQ: ${item.washCut.toFixed(2)}</div>
+                                  <div dir="ltr" className="dp-text-link dp-ltr dp-num">${item.washRev.toFixed(2)}</div>
+                                  <div className="dp-text-emerald dp-num" style={{ fontSize: '0.75rem' }}>
+                                    {t('dpHqPrefix')} <span dir="ltr" className="dp-ltr">${item.washCut.toFixed(2)}</span>
+                                  </div>
                                 </td>
                                 <td>
-                                  <div style={{ fontWeight: 800, color: '#d97706' }}>${item.evRev.toFixed(2)}</div>
-                                  <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#059669' }}>HQ: ${item.evCut.toFixed(2)}</div>
+                                  <div dir="ltr" className="dp-text-amber dp-ltr dp-num">${item.evRev.toFixed(2)}</div>
+                                  <div className="dp-text-emerald dp-num" style={{ fontSize: '0.75rem' }}>
+                                    {t('dpHqPrefix')} <span dir="ltr" className="dp-ltr">${item.evCut.toFixed(2)}</span>
+                                  </div>
                                 </td>
                                 <td>
-                                  <div style={{ fontWeight: 800, color: 'var(--accent-green)' }}>${item.netTipsForValets.toFixed(2)}</div>
-                                  <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#059669' }}>HQ: ${item.tipCut.toFixed(2)}</div>
+                                  <div dir="ltr" className="dp-text-emerald dp-ltr dp-num">${item.netTipsForValets.toFixed(2)}</div>
+                                  <div className="dp-text-muted dp-num" style={{ fontSize: '0.75rem' }}>
+                                    {t('dpHqPrefix')} <span dir="ltr" className="dp-ltr">${item.tipCut.toFixed(2)}</span>
+                                  </div>
                                 </td>
-                                <td style={{ fontWeight: 900, fontSize: '1.02rem', color: '#059669' }}>
-                                  ${item.venueHqTotal.toFixed(2)}
+                                <td>
+                                  <span dir="ltr" className="dp-text-emerald dp-ltr dp-num" style={{ fontSize: '1.02rem' }}>
+                                    ${item.venueHqTotal.toFixed(2)}
+                                  </span>
                                 </td>
                                 <td>
                                   <button
                                     type="button"
-                                    className="btn-outline"
-                                    style={{ padding: '6px 12px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                                    className="dp-btn dp-btn--neutral dp-btn--sm"
                                     onClick={() => {
                                       setFinanceTxVenueFilter(item.venue.id);
                                       setFinanceCategory('transactions');
                                     }}
                                   >
-                                    <span>View Ledger</span>
-                                    <ArrowRight size={13} strokeWidth={2.4} />
+                                    <span>{t('dpViewLedgerBtn')}</span>
+                                    <ArrowRight size={13} strokeWidth={2.4} aria-hidden="true" />
                                   </button>
                                 </td>
                               </tr>
@@ -2113,90 +2509,138 @@ export default function DeveloperView({ userProfile }) {
                         </table>
                       </div>
                     )}
-                  </div>
+                  </section>
                 )}
 
+                {/* SUB-TAB 2: SERVICE & TIP LEDGERS */}
                 {financeCategory === 'transactions' && (
-                  <div style={{ background: '#ffffff', borderRadius: '18px', overflow: 'hidden', boxShadow: 'var(--shadow-lg)' }}>
-                    <div style={{ padding: '18px 22px', borderBottom: '1px solid var(--card-border)', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <section className="dp-table-card">
+                    <div className="dp-table-card-toolbar">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                          <button type="button" style={lightPillStyle(financeTxTypeFilter === 'all')} onClick={() => setFinanceTxTypeFilter('all')}>All ({allLedgerRows.length})</button>
-                          <button type="button" style={lightPillStyle(financeTxTypeFilter === 'Car Wash')} onClick={() => setFinanceTxTypeFilter('Car Wash')}>
-                            <Droplets size={14} strokeWidth={2.2} /><span>Car Wash ({allLedgerRows.filter((r) => r.type === 'Car Wash').length})</span>
+                        <div className="dp-pill-group">
+                          <button
+                            type="button"
+                            className={`dp-pill dp-num ${financeTxTypeFilter === 'all' ? 'is-active' : ''}`}
+                            onClick={() => setFinanceTxTypeFilter('all')}
+                          >
+                            {t('dpAll')} ({allLedgerRows.length})
                           </button>
-                          <button type="button" style={lightPillStyle(financeTxTypeFilter === 'EV Charge')} onClick={() => setFinanceTxTypeFilter('EV Charge')}>
-                            <Zap size={14} strokeWidth={2.2} /><span>EV Charge ({allLedgerRows.filter((r) => r.type === 'EV Charge').length})</span>
+                          <button
+                            type="button"
+                            className={`dp-pill dp-num ${financeTxTypeFilter === 'Car Wash' ? 'is-active' : ''}`}
+                            onClick={() => setFinanceTxTypeFilter('Car Wash')}
+                          >
+                            <Droplets size={14} strokeWidth={2.2} aria-hidden="true" />
+                            <span>{t('dpSvcCarWash')} ({allLedgerRows.filter((r) => r.type === 'Car Wash').length})</span>
                           </button>
-                          <button type="button" style={lightPillStyle(financeTxTypeFilter === 'Valet Tip')} onClick={() => setFinanceTxTypeFilter('Valet Tip')}>
-                            <Banknote size={14} strokeWidth={2.2} /><span>Valet Tips ({allLedgerRows.filter((r) => r.type === 'Valet Tip').length})</span>
+                          <button
+                            type="button"
+                            className={`dp-pill dp-num ${financeTxTypeFilter === 'EV Charge' ? 'is-active' : ''}`}
+                            onClick={() => setFinanceTxTypeFilter('EV Charge')}
+                          >
+                            <Zap size={14} strokeWidth={2.2} aria-hidden="true" />
+                            <span>{t('dpSvcEvCharge')} ({allLedgerRows.filter((r) => r.type === 'EV Charge').length})</span>
+                          </button>
+                          <button
+                            type="button"
+                            className={`dp-pill dp-num ${financeTxTypeFilter === 'Valet Tip' ? 'is-active' : ''}`}
+                            onClick={() => setFinanceTxTypeFilter('Valet Tip')}
+                          >
+                            <Banknote size={14} strokeWidth={2.2} aria-hidden="true" />
+                            <span>{t('dpSvcValetTips')} ({allLedgerRows.filter((r) => r.type === 'Valet Tip').length})</span>
                           </button>
                         </div>
+
                         <select
-                          className="vibrant-input dev-focus"
-                          style={{ width: 'auto', minWidth: '180px', padding: '8px 12px' }}
+                          className="dp-select dp-select--inline"
                           value={financeTxVenueFilter}
                           onChange={(e) => setFinanceTxVenueFilter(e.target.value)}
+                          aria-label={t('dpFilterVenueAria')}
                         >
-                          <option value="all">All Client Venues</option>
+                          <option value="all">{t('dpAllClientVenues')}</option>
                           {allVenues.map((v) => (
                             <option key={v.id} value={v.id}>{v.name || v.id}</option>
                           ))}
                         </select>
                       </div>
 
-                      <input
-                        type="text"
-                        placeholder="Search by plate, valet staff, venue, payment method, or last 4 digits..."
-                        className="vibrant-input dev-focus"
-                        value={financeTxSearch}
-                        onChange={(e) => setFinanceTxSearch(e.target.value)}
-                        autoComplete="off"
-                      />
+                      <div className="dp-search-wrap">
+                        <Search size={16} className="dp-search-icon" aria-hidden="true" />
+                        <input
+                          type="text"
+                          placeholder={t('dpSearchLedgerPh')}
+                          className="dp-input dp-search-input"
+                          value={financeTxSearch}
+                          onChange={(e) => setFinanceTxSearch(e.target.value)}
+                          autoComplete="off"
+                        />
+                      </div>
                     </div>
 
                     {filteredLedgerRows.length === 0 ? (
-                      <p style={{ padding: '32px', color: 'var(--text-muted)', margin: 0, textAlign: 'center' }}>No transactions match your current filter.</p>
+                      <p className="dp-empty-state">{t('dpNoMatchingTx')}</p>
                     ) : (
-                      <div style={{ overflowX: 'auto' }}>
-                        <table className="luxury-table" style={{ boxShadow: 'none', borderRadius: 0 }}>
+                      <div className="dp-table-scroll">
+                        <table className="dp-table">
                           <thead>
                             <tr>
-                              <th>Date & Time</th>
-                              <th>Venue</th>
-                              <th>Service</th>
-                              <th>Plate</th>
-                              <th>Valet</th>
-                              <th>Method</th>
-                              <th>Gross</th>
-                              <th>HQ Cut</th>
-                              <th>Status</th>
+                              <th>{t('dpColDateTime')}</th>
+                              <th>{t('dpColVenue')}</th>
+                              <th>{t('dpColService')}</th>
+                              <th>{t('dpColPlate')}</th>
+                              <th>{t('dpColValet')}</th>
+                              <th>{t('dpColMethod')}</th>
+                              <th>{t('dpColGross')}</th>
+                              <th>{t('dpColHqCut')}</th>
+                              <th>{t('dpColStatus')}</th>
                             </tr>
                           </thead>
                           <tbody>
                             {filteredLedgerRows.map((row, i) => {
                               const { date, time } = formatTxDateTime(row.tx.date);
+                              const isDone = row.tx.status === 'Done';
                               return (
                                 <tr key={i}>
-                                  <td style={{ fontWeight: 600, color: 'var(--dev-black)' }}>
-                                    {date} <span style={{ color: 'var(--text-muted)', fontWeight: 500, marginInlineStart: '4px' }}>{time}</span>
+                                  <td style={{ whiteSpace: 'nowrap' }}>
+                                    <span dir="ltr" className="dp-text-primary dp-ltr dp-num" style={{ fontWeight: 600 }}>
+                                      {date}
+                                    </span>{' '}
+                                    <span dir="ltr" className="dp-text-muted dp-ltr dp-num" style={{ fontSize: '0.82rem' }}>
+                                      {time}
+                                    </span>
                                   </td>
-                                  <td style={{ fontWeight: 700, color: 'var(--dev-black)' }}>{row.venueName}</td>
-                                  <td style={{ fontWeight: 800, color: row.type === 'Car Wash' ? 'var(--accent-blue)' : row.type === 'EV Charge' ? '#f59e0b' : 'var(--accent-green)' }}>
-                                    {row.type}
-                                  </td>
-                                  <td style={{ fontWeight: 700, color: 'var(--dev-black)' }}>{row.vehicle}</td>
-                                  <td style={{ fontWeight: 600, color: 'var(--text-muted)', fontSize: '0.84rem' }}>{row.valet}</td>
-                                  <td style={{ fontWeight: 600, color: 'var(--dev-black)' }}>
-                                    {row.tx.method} <span style={{ fontFamily: 'monospace', color: 'var(--text-muted)', fontSize: '0.78rem' }}>•••• {row.tx.last4}</span>
-                                  </td>
-                                  <td style={{ fontWeight: 800, color: 'var(--dev-black)' }}>${Number(row.tx.amount || 0).toFixed(2)}</td>
-                                  <td style={{ fontWeight: 800, color: '#059669' }}>
-                                    ${row.hqCut.toFixed(2)} <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>({row.pct}%)</span>
+                                  <td className="dp-text-primary">{row.venueName}</td>
+                                  <td className={row.type === 'Car Wash' ? 'dp-text-link' : row.type === 'EV Charge' ? 'dp-text-amber' : 'dp-text-emerald'}>
+                                    {getServiceDisplayLabel(row.type, t)}
                                   </td>
                                   <td>
-                                    <span style={{ background: row.tx.status === 'Done' ? '#ecfdf5' : '#fef2f2', color: row.tx.status === 'Done' ? 'var(--accent-green)' : 'var(--danger-red)', padding: '4px 12px', borderRadius: '6px', fontWeight: 800, fontSize: '0.8rem' }}>
-                                      {row.tx.status}
+                                    <span dir="ltr" className="dp-plate dp-ltr dp-num">
+                                      {row.vehicle || t('dpUnknown')}
+                                    </span>
+                                  </td>
+                                  <td className="dp-text-muted" style={{ fontSize: '0.84rem' }}>{row.valet}</td>
+                                  <td>
+                                    <span className="dp-text-secondary">{row.tx.method}</span>{' '}
+                                    <span dir="ltr" className="dp-text-muted dp-ltr dp-mono dp-num" style={{ fontSize: '0.78rem' }}>
+                                      •••• {row.tx.last4}
+                                    </span>
+                                  </td>
+                                  <td>
+                                    <span dir="ltr" className="dp-text-primary dp-ltr dp-num">
+                                      ${Number(row.tx.amount || 0).toFixed(2)}
+                                    </span>
+                                  </td>
+                                  <td>
+                                    <span dir="ltr" className="dp-text-emerald dp-ltr dp-num">
+                                      ${row.hqCut.toFixed(2)}
+                                    </span>{' '}
+                                    <span dir="ltr" className="dp-text-muted dp-ltr dp-num" style={{ fontSize: '0.74rem' }}>
+                                      ({row.pct}%)
+                                    </span>
+                                  </td>
+                                  <td>
+                                    <span className={`dp-chip ${isDone ? 'dp-chip--emerald' : 'dp-chip--crimson'}`}>
+                                      {getPaymentStatusLabel(row.tx.status, t)}
                                     </span>
                                   </td>
                                 </tr>
@@ -2206,69 +2650,128 @@ export default function DeveloperView({ userProfile }) {
                         </table>
                       </div>
                     )}
-                  </div>
+                  </section>
                 )}
 
+                {/* SUB-TAB 3: VIP SUBSCRIPTIONS */}
                 {financeCategory === 'vip' && (
-                  <div style={{ background: '#ffffff', borderRadius: '18px', overflow: 'hidden', boxShadow: 'var(--shadow-lg)' }}>
-                    <div style={{ padding: '18px 22px', borderBottom: '1px solid var(--card-border)', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <section className="dp-table-card">
+                    <div className="dp-table-card-toolbar">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                          <button type="button" style={lightPillStyle(financeVipFilter === 'all')} onClick={() => setFinanceVipFilter('all')}>All ({vipLedgerUsers.length})</button>
-                          <button type="button" style={lightPillStyle(financeVipFilter === 'active')} onClick={() => setFinanceVipFilter('active')}>
-                            <Crown size={14} strokeWidth={2.2} /><span>Active ({activeVipUsers.length})</span>
+                        <div className="dp-pill-group">
+                          <button
+                            type="button"
+                            className={`dp-pill dp-num ${financeVipFilter === 'all' ? 'is-active' : ''}`}
+                            onClick={() => setFinanceVipFilter('all')}
+                          >
+                            {t('dpAll')} ({vipLedgerUsers.length})
                           </button>
-                          <button type="button" style={lightPillStyle(financeVipFilter === 'revoked')} onClick={() => setFinanceVipFilter('revoked')}>Revoked ({vipLedgerUsers.length - activeVipUsers.length})</button>
+                          <button
+                            type="button"
+                            className={`dp-pill dp-num ${financeVipFilter === 'active' ? 'is-active' : ''}`}
+                            onClick={() => setFinanceVipFilter('active')}
+                          >
+                            <Crown size={14} strokeWidth={2.2} aria-hidden="true" />
+                            <span>{t('dpStatusActive')} ({activeVipUsers.length})</span>
+                          </button>
+                          <button
+                            type="button"
+                            className={`dp-pill dp-num ${financeVipFilter === 'revoked' ? 'is-active' : ''}`}
+                            onClick={() => setFinanceVipFilter('revoked')}
+                          >
+                            {t('dpStatusRevoked')} ({vipLedgerUsers.length - activeVipUsers.length})
+                          </button>
                         </div>
-                        <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#059669' }}>
-                          Active MRR: ${vipMonthly.toLocaleString()}.00 / mo
+                        <span className="dp-text-emerald dp-num" style={{ fontSize: '0.85rem' }}>
+                          {t('dpActiveMrrLabel', { amount: `$${vipMonthly.toLocaleString()}.00` })}
                         </span>
                       </div>
-                      <input
-                        type="text"
-                        placeholder="Search VIP subscribers by name, email, method, or card last 4..."
-                        className="vibrant-input dev-focus"
-                        value={financeVipSearch}
-                        onChange={(e) => setFinanceVipSearch(e.target.value)}
-                        autoComplete="off"
-                      />
+
+                      <div className="dp-search-wrap">
+                        <Search size={16} className="dp-search-icon" aria-hidden="true" />
+                        <input
+                          type="text"
+                          placeholder={t('dpSearchVipPh')}
+                          className="dp-input dp-search-input"
+                          value={financeVipSearch}
+                          onChange={(e) => setFinanceVipSearch(e.target.value)}
+                          autoComplete="off"
+                        />
+                      </div>
                     </div>
 
                     {filteredVipUsers.length === 0 ? (
-                      <p style={{ padding: '32px', color: 'var(--text-muted)', margin: 0, textAlign: 'center' }}>No matching VIP membership records.</p>
+                      <p className="dp-empty-state">{t('dpNoMatchingVip')}</p>
                     ) : (
-                      <div style={{ overflowX: 'auto' }}>
-                        <table className="luxury-table" style={{ boxShadow: 'none', borderRadius: 0 }}>
+                      <div className="dp-table-scroll">
+                        <table className="dp-table">
                           <thead>
-                            <tr><th>Date & Time</th><th>Customer</th><th>Email</th><th>Method</th><th>Card Info</th><th>Amount</th><th>Status</th><th>Actions</th></tr>
+                            <tr>
+                              <th>{t('dpColDateTime')}</th>
+                              <th>{t('dpColCustomer')}</th>
+                              <th>{t('dpColEmail')}</th>
+                              <th>{t('dpColMethod')}</th>
+                              <th>{t('dpColCardInfo')}</th>
+                              <th>{t('dpColAmount')}</th>
+                              <th>{t('dpColStatus')}</th>
+                              <th>{t('dpColActions')}</th>
+                            </tr>
                           </thead>
                           <tbody>
                             {filteredVipUsers.map((u) => {
                               const sub = u.vipSubscription || {};
                               const { date, time } = formatTxDateTime(sub.date || u.createdAt);
                               const isDone = u.isVipMember && sub.status !== 'Revoked';
+                              const statusLabel = isDone
+                                ? getPaymentStatusLabel(sub.status || 'Done', t)
+                                : getPaymentStatusLabel(sub.status === 'Canceled' ? 'Canceled' : 'Revoked', t);
                               return (
                                 <tr key={u.uid}>
-                                  <td style={{ fontWeight: 600, color: 'var(--dev-black)' }}>
-                                    {date} <span style={{ color: 'var(--text-muted)', fontWeight: 500, marginInlineStart: '4px' }}>{time}</span>
+                                  <td style={{ whiteSpace: 'nowrap' }}>
+                                    <span dir="ltr" className="dp-text-primary dp-ltr dp-num" style={{ fontWeight: 600 }}>
+                                      {date}
+                                    </span>{' '}
+                                    <span dir="ltr" className="dp-text-muted dp-ltr dp-num" style={{ fontSize: '0.82rem' }}>
+                                      {time}
+                                    </span>
                                   </td>
-                                  <td style={{ fontWeight: 800, color: 'var(--dev-black)' }}>{u.name || 'VIP Member'}</td>
-                                  <td style={{ fontWeight: 600, color: 'var(--text-muted)' }}>{u.email || 'No Email'}</td>
-                                  <td style={{ fontWeight: 600, color: 'var(--dev-black)' }}>{sub.method || 'Apple Pay'}</td>
-                                  <td style={{ fontFamily: 'monospace', color: 'var(--text-muted)' }}>**** {sub.last4 || '0000'}</td>
-                                  <td style={{ fontWeight: 800, color: 'var(--dev-black)' }}>${sub.price || 49}.00</td>
+                                  <td className="dp-text-primary">{u.name || t('dpVipMemberFallback')}</td>
                                   <td>
-                                    <span style={{ background: isDone ? '#ecfdf5' : '#fef2f2', color: isDone ? 'var(--accent-green)' : 'var(--danger-red)', padding: '4px 12px', borderRadius: '6px', fontWeight: 800, fontSize: '0.8rem' }}>
-                                      {isDone ? sub.status || 'Done' : (sub.status === 'Canceled' ? 'Canceled' : 'Revoked')}
+                                    <span dir="ltr" className="dp-text-muted dp-ltr">
+                                      {u.email || t('dpNoEmail')}
+                                    </span>
+                                  </td>
+                                  <td className="dp-text-secondary">{sub.method || 'Apple Pay'}</td>
+                                  <td>
+                                    <span dir="ltr" className="dp-text-muted dp-ltr dp-mono dp-num">
+                                      **** {sub.last4 || '0000'}
                                     </span>
                                   </td>
                                   <td>
-                                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                                      <button onClick={() => setVipTrackerUser(u)} className="btn-outline" style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)' }}>
-                                        History
+                                    <span dir="ltr" className="dp-text-primary dp-ltr dp-num">
+                                      ${sub.price || 49}.00
+                                    </span>
+                                  </td>
+                                  <td>
+                                    <span className={`dp-chip ${isDone ? 'dp-chip--emerald' : 'dp-chip--crimson'}`}>
+                                      {statusLabel}
+                                    </span>
+                                  </td>
+                                  <td>
+                                    <div className="dp-row-actions">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenVipTracker(u)}
+                                        className="dp-btn dp-btn--sapphire dp-btn--sm"
+                                      >
+                                        {t('dpHistoryBtn')}
                                       </button>
-                                      <button onClick={() => promptToggleCustomerVip(u)} className="btn-outline" style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto' }}>
-                                        {u.isVipMember ? 'Revoke' : 'Re-Activate'}
+                                      <button
+                                        type="button"
+                                        onClick={() => promptToggleCustomerVip(u)}
+                                        className="dp-btn dp-btn--neutral dp-btn--sm"
+                                      >
+                                        {u.isVipMember ? t('dpRevokeBtn') : t('dpReactivateBtn')}
                                       </button>
                                     </div>
                                   </td>
@@ -2279,13 +2782,13 @@ export default function DeveloperView({ userProfile }) {
                         </table>
                       </div>
                     )}
-                  </div>
+                  </section>
                 )}
               </div>
             );
           })()}
 
-          {/* ===================== 4. CUSTOMERS & SUPPORT ===================== */}
+          {/* ===================== 6. CUSTOMERS & SUPPORT ===================== */}
           {activeTab === 'customers' && (() => {
             const customerList = allUsers.filter(
               (u) => u.role === 'customer' || (!u.venueId && !isPlatformWideRole(u.role) && u.role !== 'group_admin')
@@ -2294,9 +2797,9 @@ export default function DeveloperView({ userProfile }) {
               const cars = c.garage ? Object.values(c.garage) : [];
               const cPlates = cars.map((car) => (car.licensePlate || '').toUpperCase()).filter(Boolean);
               return allTickets.find(
-                (t) =>
-                  t.status !== 'retrieved' &&
-                  (t.customerId === c.uid || (t.vehicle?.licensePlate && cPlates.includes(t.vehicle.licensePlate.toUpperCase())))
+                (tk) =>
+                  tk.status !== 'retrieved' &&
+                  (tk.customerId === c.uid || (tk.vehicle?.licensePlate && cPlates.includes(tk.vehicle.licensePlate.toUpperCase())))
               );
             };
 
@@ -2326,62 +2829,85 @@ export default function DeveloperView({ userProfile }) {
             });
 
             return (
-              <div className="animate-slide-up" style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '20px' }}>
-                <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'start', boxSizing: 'border-box', background: '#ffffff' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '16px' }}>
+              <div className="dp-stack animate-slide-up">
+                <section className="dp-card">
+                  <div className="dp-card-header-row">
                     <div>
-                      <h3 style={{ margin: 0, fontWeight: 800, color: 'var(--dev-black)' }}>Customer Support & Account Directory</h3>
-                      <p style={{ margin: '4px 0 0 0', color: 'var(--text-muted)', fontSize: '0.9rem', fontWeight: 500 }}>
-                        Filter by tier or live parking status, and search by email, name, phone, pass code, or plate.
-                      </p>
+                      <h2 className="dp-card-title">{t('dpCustomersTitle')}</h2>
+                      <p className="dp-card-subtitle">{t('dpCustomersSubtitle')}</p>
                     </div>
-                    <div style={{ display: 'flex', gap: '12px' }}>
-                      <div style={{ background: '#f8fafc', padding: '10px 16px', borderRadius: '12px', border: '1px solid var(--card-border)', textAlign: 'center' }}>
-                        <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total</div>
-                        <div style={{ fontSize: '1.25rem', fontWeight: 900, color: 'var(--dev-black)' }}>{customerList.length}</div>
+                    <div className="dp-kpi-row">
+                      <div className="dp-kpi dp-kpi--neutral">
+                        <div className="dp-kpi-label">{t('dpKpiTotal')}</div>
+                        <div className="dp-kpi-value dp-num">{customerList.length}</div>
                       </div>
-                      <div style={{ background: '#fef3c7', padding: '10px 16px', borderRadius: '12px', border: '1px solid #fde68a', textAlign: 'center' }}>
-                        <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#b45309', textTransform: 'uppercase' }}>VIP</div>
-                        <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#b45309' }}>{vipCount}</div>
+                      <div className="dp-kpi dp-kpi--amber">
+                        <div className="dp-kpi-label">{t('dpKpiVip')}</div>
+                        <div className="dp-kpi-value dp-num">{vipCount}</div>
                       </div>
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
-                    <button type="button" style={lightPillStyle(customerCategoryFilter === 'all')} onClick={() => setCustomerCategoryFilter('all')}>All Customers ({customerList.length})</button>
-                    <button type="button" style={lightPillStyle(customerCategoryFilter === 'vip')} onClick={() => setCustomerCategoryFilter('vip')}>
-                      <Crown size={14} strokeWidth={2.2} /><span>VIP Members ({vipCount})</span>
+                  <div className="dp-pill-group" style={{ marginBlockEnd: '14px' }}>
+                    <button
+                      type="button"
+                      className={`dp-pill dp-num ${customerCategoryFilter === 'all' ? 'is-active' : ''}`}
+                      onClick={() => setCustomerCategoryFilter('all')}
+                    >
+                      {t('dpFilterAllCustomers')} ({customerList.length})
                     </button>
-                    <button type="button" style={lightPillStyle(customerCategoryFilter === 'standard')} onClick={() => setCustomerCategoryFilter('standard')}>Standard ({customerList.length - vipCount})</button>
-                    <button type="button" style={lightPillStyle(customerCategoryFilter === 'parked')} onClick={() => setCustomerCategoryFilter('parked')}>
-                      <Car size={14} strokeWidth={2.2} /><span>Currently Parked ({parkedCount})</span>
+                    <button
+                      type="button"
+                      className={`dp-pill dp-num ${customerCategoryFilter === 'vip' ? 'is-active' : ''}`}
+                      onClick={() => setCustomerCategoryFilter('vip')}
+                    >
+                      <Crown size={14} strokeWidth={2.2} aria-hidden="true" />
+                      <span>{t('dpFilterVipMembers')} ({vipCount})</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`dp-pill dp-num ${customerCategoryFilter === 'standard' ? 'is-active' : ''}`}
+                      onClick={() => setCustomerCategoryFilter('standard')}
+                    >
+                      {t('dpFilterStandard')} ({customerList.length - vipCount})
+                    </button>
+                    <button
+                      type="button"
+                      className={`dp-pill dp-num ${customerCategoryFilter === 'parked' ? 'is-active' : ''}`}
+                      onClick={() => setCustomerCategoryFilter('parked')}
+                    >
+                      <Car size={14} strokeWidth={2.2} aria-hidden="true" />
+                      <span>{t('dpFilterParkedNow')} ({parkedCount})</span>
                     </button>
                   </div>
 
-                  <input
-                    type="text"
-                    placeholder="Search customer email, name, phone, plate, or pass code..."
-                    className="vibrant-input dev-focus"
-                    value={customerSearch}
-                    onChange={(e) => setCustomerSearch(e.target.value)}
-                    autoComplete="off"
-                  />
-                </div>
+                  <div className="dp-search-wrap">
+                    <Search size={16} className="dp-search-icon" aria-hidden="true" />
+                    <input
+                      type="text"
+                      placeholder={t('dpSearchCustomersPh')}
+                      className="dp-input dp-search-input"
+                      value={customerSearch}
+                      onChange={(e) => setCustomerSearch(e.target.value)}
+                      autoComplete="off"
+                    />
+                  </div>
+                </section>
 
-                <div style={{ background: '#ffffff', borderRadius: '18px', overflow: 'hidden', boxShadow: 'var(--shadow-lg)' }}>
+                <section className="dp-table-card">
                   {filteredCustomers.length === 0 ? (
-                    <p style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)', margin: 0 }}>No matching customer accounts found.</p>
+                    <p className="dp-empty-state">{t('dpNoMatchingCustomers')}</p>
                   ) : (
-                    <div style={{ overflowX: 'auto' }}>
-                      <table className="luxury-table" style={{ boxShadow: 'none', margin: 0 }}>
+                    <div className="dp-table-scroll">
+                      <table className="dp-table">
                         <thead>
                           <tr>
-                            <th>Customer & Email</th>
-                            <th>Phone</th>
-                            <th>Saved Fleet & Pass</th>
-                            <th>VIP & Payment</th>
-                            <th>Live Ticket Status</th>
-                            <th>Support Actions</th>
+                            <th>{t('dpColCustomerEmail')}</th>
+                            <th>{t('dpColPhone')}</th>
+                            <th>{t('dpColSavedFleet')}</th>
+                            <th>{t('dpColVipPayment')}</th>
+                            <th>{t('dpColLiveTicket')}</th>
+                            <th>{t('dpColSupportActions')}</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -2393,71 +2919,125 @@ export default function DeveloperView({ userProfile }) {
                             return (
                               <tr key={c.uid}>
                                 <td>
-                                  <div style={{ fontWeight: 800, color: 'var(--dev-black)' }}>{c.name || 'Unnamed Guest'}</div>
-                                  <div style={{ fontWeight: 600, color: 'var(--accent-blue)', fontSize: '0.9rem' }}>{c.email || 'No Email Saved'}</div>
-                                  <div style={{ fontFamily: 'monospace', color: 'var(--text-muted)', fontSize: '0.75rem' }}>UID: {c.uid}</div>
+                                  <div className="dp-text-primary">{c.name || t('dpUnnamedGuest')}</div>
+                                  <div dir="ltr" className="dp-text-link dp-ltr" style={{ fontSize: '0.88rem' }}>
+                                    {c.email || t('dpNoEmailSaved')}
+                                  </div>
+                                  <div className="dp-text-muted" style={{ fontSize: '0.75rem' }}>
+                                    {t('dpUidPrefix')}{' '}
+                                    <span dir="ltr" className="dp-ltr dp-mono">{c.uid}</span>
+                                  </div>
                                 </td>
-                                <td style={{ fontWeight: 600, color: 'var(--dev-black)' }}>{c.phone || '-'}</td>
+                                <td>
+                                  <span dir="ltr" className="dp-text-secondary dp-ltr dp-num">
+                                    {c.phone || '-'}
+                                  </span>
+                                </td>
                                 <td>
                                   {cars.length === 0 ? (
-                                    <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>No vehicles saved</span>
+                                    <span className="dp-text-muted" style={{ fontSize: '0.85rem' }}>
+                                      {t('dpNoVehiclesSaved')}
+                                    </span>
                                   ) : (
-                                    cars.map((car, idx) => {
-                                      const carDigits = String(car.vipCode || rawPass).replace(/\D/g, '');
-                                      return (
-                                        <div key={idx} className="inline-icon-row" style={{ fontSize: '0.85rem', fontWeight: 700, marginBottom: '4px', color: 'var(--dev-black)', flexWrap: 'wrap' }}>
-                                          <Car size={14} strokeWidth={2.2} color="var(--accent-green)" />
-                                          <span>{car.make} {car.model}</span>
-                                          <span style={{ fontFamily: 'monospace', background: '#fef08a', padding: '2px 6px', borderRadius: '4px' }}>{car.licensePlate}</span>
-                                          <span style={{ color: c.isVipMember ? '#d97706' : 'var(--accent-green)', fontFamily: 'monospace' }}>
-                                            ({c.isVipMember ? `VIP-${carDigits}` : carDigits})
-                                          </span>
-                                        </div>
-                                      );
-                                    })
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                      {cars.map((car, idx) => {
+                                        const carDigits = String(car.vipCode || rawPass).replace(/\D/g, '');
+                                        return (
+                                          <div
+                                            key={idx}
+                                            className="inline-icon-row dp-text-primary"
+                                            style={{ fontSize: '0.84rem', flexWrap: 'wrap' }}
+                                          >
+                                            <Car size={14} strokeWidth={2.2} className="dp-text-emerald" aria-hidden="true" />
+                                            <span>{car.make} {car.model}</span>
+                                            <span dir="ltr" className="dp-plate dp-ltr dp-num">{car.licensePlate}</span>
+                                            <span
+                                              dir="ltr"
+                                              className={`dp-ltr dp-mono dp-num ${c.isVipMember ? 'dp-text-amber' : 'dp-text-emerald'}`}
+                                              style={{ fontSize: '0.8rem' }}
+                                            >
+                                              ({c.isVipMember ? `VIP-${carDigits}` : carDigits})
+                                            </span>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
                                   )}
                                 </td>
                                 <td>
                                   {c.isVipMember ? (
-                                    <div>
-                                      <span className="inline-icon-row" style={{ background: '#fef3c7', color: '#b45309', padding: '4px 10px', borderRadius: '6px', fontWeight: 800, fontSize: '0.78rem', marginBottom: '4px' }}>
-                                        <Crown size={13} strokeWidth={2.4} />
-                                        <span>VIP Active ($49)</span>
+                                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
+                                      <span className="dp-chip dp-chip--amber dp-num">
+                                        <Crown size={12} strokeWidth={2.4} aria-hidden="true" />
+                                        <span>{t('dpVipActivePrice')}</span>
                                       </span>
                                       {c.vipSubscription && (
-                                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                                          {c.vipSubscription.method} • **** {c.vipSubscription.last4}
+                                        <div className="dp-text-muted dp-num" style={{ fontSize: '0.76rem' }}>
+                                          {c.vipSubscription.method} •{' '}
+                                          <span dir="ltr" className="dp-ltr dp-mono">**** {c.vipSubscription.last4}</span>
                                         </div>
                                       )}
                                     </div>
                                   ) : (
-                                    <span style={{ color: 'var(--text-muted)', fontWeight: 600, fontSize: '0.85rem' }}>Standard Free</span>
+                                    <span className="dp-text-muted" style={{ fontSize: '0.85rem' }}>
+                                      {t('dpStandardFree')}
+                                    </span>
                                   )}
                                 </td>
                                 <td>
                                   {liveTicket ? (
-                                    <div>
-                                      <span className="status-badge status-requested" style={{ fontSize: '0.75rem', padding: '4px 8px' }}>
-                                        {liveTicket.status} • {liveTicket.parkingSpot || 'Draft'}
+                                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '6px' }}>
+                                      <span className="dp-chip dp-chip--crimson dp-chip--upper">
+                                        <span>{getLiveTicketStatusLabel(liveTicket.status, t)}</span>
+                                        <span aria-hidden="true">&bull;</span>
+                                        <span dir="ltr" className="dp-ltr dp-num">
+                                          {liveTicket.parkingSpot || t('dpStatusDraft')}
+                                        </span>
                                       </span>
-                                      <div style={{ marginTop: '6px' }}>
-                                        <button onClick={() => promptForceReleaseTicket(liveTicket)} className="btn-outline" style={{ padding: '4px 8px', fontSize: '0.75rem', color: 'var(--danger-red)', borderColor: '#fecaca' }}>
-                                          Force Release Car
-                                        </button>
-                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => promptForceReleaseTicket(liveTicket)}
+                                        className="dp-btn dp-btn--crimson dp-btn--sm"
+                                      >
+                                        {t('dpForceReleaseCarBtn')}
+                                      </button>
                                     </div>
                                   ) : (
-                                    <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Not Parked</span>
+                                    <span className="dp-text-muted" style={{ fontSize: '0.85rem' }}>
+                                      {t('dpNotParked')}
+                                    </span>
                                   )}
                                 </td>
                                 <td>
-                                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                                    <button onClick={() => handleResetPassword(c.email)} className="btn-outline" style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto' }}>Reset Pass</button>
-                                    <button onClick={() => setVipTrackerUser(c)} className="btn-outline" style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)' }}>Billing</button>
-                                    <button onClick={() => promptToggleCustomerVip(c)} className="btn-outline" style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto', borderColor: '#f59e0b', color: '#b45309' }}>
-                                      {c.isVipMember ? 'Revoke VIP' : 'Make VIP'}
+                                  <div className="dp-row-actions">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleResetPassword(c.email)}
+                                      className="dp-btn dp-btn--neutral dp-btn--sm"
+                                    >
+                                      {t('dpResetPassBtn')}
                                     </button>
-                                    <button onClick={() => promptDeleteCustomer(c.uid, c.email)} className="btn-action" style={{ padding: '6px 10px', fontSize: '0.78rem', boxShadow: 'none', width: 'auto' }}>Delete</button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenVipTracker(c)}
+                                      className="dp-btn dp-btn--sapphire dp-btn--sm"
+                                    >
+                                      {t('dpBillingBtn')}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => promptToggleCustomerVip(c)}
+                                      className="dp-btn dp-btn--amber dp-btn--sm"
+                                    >
+                                      {c.isVipMember ? t('dpRevokeVipBtn') : t('dpMakeVipBtn')}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => promptDeleteCustomer(c.uid, c.email)}
+                                      className="dp-btn dp-btn--crimson dp-btn--sm"
+                                    >
+                                      {t('dpDelete')}
+                                    </button>
                                   </div>
                                 </td>
                               </tr>
@@ -2467,7 +3047,7 @@ export default function DeveloperView({ userProfile }) {
                       </table>
                     </div>
                   )}
-                </div>
+                </section>
               </div>
             );
           })()}
@@ -2490,85 +3070,127 @@ export default function DeveloperView({ userProfile }) {
         const latestPaid = history.find((p) => p.status === 'Done');
         const nextRenewalTs = latestPaid?.nextRenewal || (latestPaid?.date ? latestPaid.date + 30 * 24 * 60 * 60 * 1000 : 0);
         const nextRenewalDate = nextRenewalTs
-          ? new Date(nextRenewalTs).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
-          : 'N/A';
-        const isCurrentCyclePaid = Boolean(liveUser.isVipMember && nextRenewalTs > Date.now());
+          ? formatTxDateTime(nextRenewalTs).date
+          : t('dpNa');
+        const isCurrentCyclePaid = Boolean(liveUser.isVipMember && nextRenewalTs > vipTrackerNow);
 
         const handleLogRenewal = async () => {
-          if (isCurrentCyclePaid) return;
-          const now = Date.now();
-          const renewalRecord = {
-            id: `pay_${now}`,
-            plan: BRAND_CONFIG.vipPlanName,
-            price: 49,
-            method: 'Dev Manual Renewal',
-            last4: 'ADMIN',
-            date: now,
-            nextRenewal: now + 30 * 24 * 60 * 60 * 1000,
-            status: 'Done'
-          };
-          await update(ref(db, `users/${liveUser.uid}`), {
-            isVipMember: true,
-            vipSubscription: renewalRecord,
-            [`vipPayments/${renewalRecord.id}`]: renewalRecord
-          });
+          if (isCurrentCyclePaid || isLoggingRenewal) return;
+          setIsLoggingRenewal(true);
+          try {
+            const now = Date.now();
+            setVipTrackerNow(now);
+            const renewalRecord = {
+              id: `pay_${now}`,
+              plan: BRAND_CONFIG.vipPlanName,
+              price: 49,
+              method: 'Dev Manual Renewal',
+              last4: 'ADMIN',
+              date: now,
+              nextRenewal: now + 30 * 24 * 60 * 60 * 1000,
+              status: 'Done'
+            };
+            await update(ref(db, `users/${liveUser.uid}`), {
+              isVipMember: true,
+              vipSubscription: renewalRecord,
+              [`vipPayments/${renewalRecord.id}`]: renewalRecord
+            });
+          } catch (err) {
+            showNotice(t('dpNoticeSaveFailedTitle'), err?.message || t('dpNoticeSaveFailedMsg'), true);
+          } finally {
+            setIsLoggingRenewal(false);
+          }
         };
 
         return (
-          <div className="modal-overlay" onClick={() => setVipTrackerUser(null)}>
-            <div className="vibrant-card animate-scale-in" style={{ maxWidth: '580px', textAlign: 'start', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', marginBottom: '16px' }}>
+          <div className="modal-overlay" onClick={() => setVipTrackerUser(null)} role="presentation">
+            <div
+              className="dp-modal-card dp-modal-card--wide animate-scale-in"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="dp-vip-modal-title"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="dp-modal-header">
                 <div>
-                  <span className="inline-icon-row" style={{ fontSize: '0.74rem', fontWeight: 800, color: '#f59e0b', textTransform: 'uppercase', letterSpacing: '1px' }}>
-                    <Crown size={14} strokeWidth={2.4} />
-                    <span>VIP Payment Tracker</span>
+                  <span className="inline-icon-row dp-text-amber" style={{ fontSize: '0.74rem', textTransform: 'uppercase', letterSpacing: '0.8px' }}>
+                    <Crown size={14} strokeWidth={2.4} aria-hidden="true" />
+                    <span>{t('dpVipTrackerTitle')}</span>
                   </span>
-                  <h3 style={{ margin: '4px 0 2px 0', fontWeight: 900, fontSize: '1.35rem' }}>{liveUser.name || 'Unnamed Guest'}</h3>
-                  <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 600 }}>{liveUser.email}</div>
+                  <h3 id="dp-vip-modal-title" className="dp-card-title" style={{ marginBlock: '4px 2px', fontSize: '1.3rem' }}>
+                    {liveUser.name || t('dpUnnamedGuest')}
+                  </h3>
+                  <div dir="ltr" className="dp-text-muted dp-ltr" style={{ fontSize: '0.85rem' }}>
+                    {liveUser.email}
+                  </div>
                 </div>
-                <button type="button" onClick={() => setVipTrackerUser(null)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}>
-                  <X size={20} strokeWidth={2.4} />
+                <button
+                  type="button"
+                  onClick={() => setVipTrackerUser(null)}
+                  className="dp-modal-close"
+                  aria-label={t('dpClose')}
+                >
+                  <X size={20} strokeWidth={2.4} aria-hidden="true" />
                 </button>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px', marginBottom: '18px' }}>
-                <div style={{ background: 'var(--bg-color)', padding: '12px', borderRadius: '12px', border: '1px solid var(--card-border)' }}>
-                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Status</div>
-                  <div style={{ fontSize: '1rem', fontWeight: 900, color: liveUser.isVipMember ? 'var(--accent-green)' : 'var(--text-muted)', marginTop: '4px' }}>
-                    {liveUser.isVipMember ? 'Active VIP' : 'Standard'}
+              <div className="dp-form-grid--3col" style={{ marginBlockEnd: '18px' }}>
+                <div className="dp-subpanel">
+                  <div className="dp-field-label">{t('dpColStatus')}</div>
+                  <div className={liveUser.isVipMember ? 'dp-text-emerald' : 'dp-text-muted'} style={{ fontSize: '1rem', marginBlockStart: '4px' }}>
+                    {liveUser.isVipMember ? t('dpActiveVip') : t('dpFilterStandard')}
                   </div>
                 </div>
-                <div style={{ background: 'var(--bg-color)', padding: '12px', borderRadius: '12px', border: '1px solid var(--card-border)' }}>
-                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total Paid</div>
-                  <div style={{ fontSize: '1rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>${totalPaid}.00</div>
+                <div className="dp-subpanel">
+                  <div className="dp-field-label">{t('dpTotalPaid')}</div>
+                  <div dir="ltr" className="dp-text-primary dp-ltr dp-num" style={{ fontSize: '1rem', marginBlockStart: '4px' }}>
+                    ${totalPaid}.00
+                  </div>
                 </div>
-                <div style={{ background: 'var(--bg-color)', padding: '12px', borderRadius: '12px', border: '1px solid var(--card-border)' }}>
-                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Next Renewal</div>
-                  <div style={{ fontSize: '0.92rem', fontWeight: 900, color: 'var(--text-main)', marginTop: '4px' }}>
+                <div className="dp-subpanel">
+                  <div className="dp-field-label">{t('dpNextRenewal')}</div>
+                  <div dir="ltr" className="dp-text-primary dp-ltr dp-num" style={{ fontSize: '0.94rem', marginBlockStart: '4px' }}>
                     {liveUser.isVipMember ? nextRenewalDate : '-'}
                   </div>
                 </div>
               </div>
 
-              <div style={{ maxHeight: '38vh', overflowY: 'auto', marginBottom: '18px', border: '1px solid var(--card-border)', borderRadius: '12px' }}>
+              <div className="dp-table-card" style={{ maxHeight: '38vh', overflowY: 'auto', marginBlockEnd: '16px', boxShadow: 'none' }}>
                 {history.length === 0 ? (
-                  <p style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', margin: 0 }}>No VIP payments recorded for this account yet.</p>
+                  <p className="dp-empty-state" style={{ paddingBlock: '24px' }}>{t('dpNoVipPayments')}</p>
                 ) : (
-                  <table className="luxury-table" style={{ boxShadow: 'none', borderRadius: 0 }}>
+                  <table className="dp-table">
                     <thead>
-                      <tr><th>Date</th><th>Method</th><th>Amount</th><th>Status</th></tr>
+                      <tr>
+                        <th>{t('dpColDate')}</th>
+                        <th>{t('dpColMethod')}</th>
+                        <th>{t('dpColAmount')}</th>
+                        <th>{t('dpColStatus')}</th>
+                      </tr>
                     </thead>
                     <tbody>
                       {history.map((p, idx) => {
                         const { date, time } = formatTxDateTime(p.date);
                         return (
                           <tr key={p.id || idx}>
-                            <td style={{ fontSize: '0.84rem', fontWeight: 600 }}>{date} <span style={{ color: 'var(--text-muted)' }}>{time}</span></td>
-                            <td style={{ fontSize: '0.84rem', fontWeight: 600 }}>{p.method} {p.last4 && p.last4 !== '----' ? `•••• ${p.last4}` : ''}</td>
-                            <td style={{ fontSize: '0.88rem', fontWeight: 800 }}>${p.price || 0}.00</td>
+                            <td style={{ fontSize: '0.84rem', whiteSpace: 'nowrap' }}>
+                              <span dir="ltr" className="dp-text-primary dp-ltr dp-num" style={{ fontWeight: 600 }}>{date}</span>{' '}
+                              <span dir="ltr" className="dp-text-muted dp-ltr dp-num">{time}</span>
+                            </td>
+                            <td style={{ fontSize: '0.84rem' }}>
+                              <span className="dp-text-secondary">{p.method}</span>{' '}
+                              {p.last4 && p.last4 !== '----' && (
+                                <span dir="ltr" className="dp-text-muted dp-ltr dp-mono dp-num">•••• {p.last4}</span>
+                              )}
+                            </td>
                             <td>
-                              <span style={{ background: p.status === 'Done' ? '#ecfdf5' : '#fef2f2', color: p.status === 'Done' ? 'var(--accent-green)' : 'var(--danger-red)', padding: '3px 9px', borderRadius: '6px', fontWeight: 800, fontSize: '0.75rem' }}>
-                                {p.status}
+                              <span dir="ltr" className="dp-text-primary dp-ltr dp-num" style={{ fontSize: '0.88rem' }}>
+                                ${p.price || 0}.00
+                              </span>
+                            </td>
+                            <td>
+                              <span className={`dp-chip ${p.status === 'Done' ? 'dp-chip--emerald' : 'dp-chip--crimson'}`}>
+                                {getPaymentStatusLabel(p.status, t)}
                               </span>
                             </td>
                           </tr>
@@ -2579,16 +3201,37 @@ export default function DeveloperView({ userProfile }) {
                 )}
               </div>
 
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <button type="button" onClick={handleLogRenewal} disabled={isCurrentCyclePaid} className="btn-green" style={{ flex: 2 }}>
-                  {isCurrentCyclePaid ? (
-                    <><Check size={16} strokeWidth={2.6} /><span>Paid Until {nextRenewalDate}</span></>
+              <div className="dp-modal-actions">
+                <button
+                  type="button"
+                  onClick={handleLogRenewal}
+                  disabled={isCurrentCyclePaid || isLoggingRenewal}
+                  aria-busy={isLoggingRenewal}
+                  className="dp-btn dp-btn--emerald"
+                  style={{ flex: 2 }}
+                >
+                  {isLoggingRenewal ? (
+                    <span className="dev-spinner" aria-hidden="true" />
+                  ) : isCurrentCyclePaid ? (
+                    <Check size={16} strokeWidth={2.6} aria-hidden="true" />
                   ) : (
-                    <><Plus size={16} strokeWidth={2.5} /><span>Log $49 Renewal</span></>
+                    <Plus size={16} strokeWidth={2.5} aria-hidden="true" />
                   )}
+                  <span>
+                    {isLoggingRenewal
+                      ? t('dpSaving')
+                      : isCurrentCyclePaid
+                        ? t('dpPaidUntil', { date: nextRenewalDate })
+                        : t('dpLogRenewalBtn')}
+                  </span>
                 </button>
-                <button type="button" onClick={() => setVipTrackerUser(null)} className="btn-outline" style={{ flex: 1 }}>
-                  Close
+                <button
+                  type="button"
+                  onClick={() => setVipTrackerUser(null)}
+                  className="dp-btn dp-btn--neutral"
+                  style={{ flex: 1 }}
+                >
+                  {t('dpClose')}
                 </button>
               </div>
             </div>
@@ -2598,70 +3241,209 @@ export default function DeveloperView({ userProfile }) {
 
       {/* EDIT VENUE, PLAN & PRICING MODAL */}
       {editingVenue && (
-        <div className="modal-overlay" onClick={() => setEditingVenue(null)}>
-          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '460px', textAlign: 'start' }} onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0, fontWeight: 800 }}>Edit Venue, Plan & Pricing</h3>
-            <form onSubmit={handleSaveVenueEdit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <input className="vibrant-input" placeholder="Display Name" required value={editingVenue.name} onChange={(e) => setEditingVenue({ ...editingVenue, name: e.target.value })} />
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                <select className="vibrant-input" value={editingVenue.category} onChange={(e) => setEditingVenue({ ...editingVenue, category: e.target.value })}>
-                  <option value="hotel">Hotel</option>
-                  <option value="restaurant">Restaurant</option>
-                </select>
-                <select className="vibrant-input" value={editingVenue.planId || 'essential'} onChange={(e) => setEditingVenue({ ...editingVenue, planId: e.target.value })}>
-                  {STARTUP_PLANS.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.price}{p.period})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <input className="vibrant-input" placeholder="Paste Google Maps Link or Lat, Lng" value={editingVenue.location} onChange={(e) => setEditingVenue({ ...editingVenue, location: e.target.value })} />
+        <div className="modal-overlay" onClick={() => setEditingVenue(null)} role="presentation">
+          <div
+            className="dp-modal-card animate-scale-in"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="dp-edit-venue-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="dp-modal-header">
               <div>
-                <label className="inline-icon-row" style={{ fontSize: '0.76rem', fontWeight: 800, color: '#6d28d9', marginBottom: '4px' }}>
-                  <Layers size={13} />
-                  <span>Enterprise Portfolio / Group ID (optional)</span>
+                <h3 id="dp-edit-venue-title" className="dp-card-title">{t('dpEditVenueTitle')}</h3>
+                <div dir="ltr" className="dp-text-muted dp-ltr dp-mono" style={{ fontSize: '0.8rem', marginBlockStart: '3px' }}>
+                  {editingVenue.id}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingVenue(null)}
+                className="dp-modal-close"
+                aria-label={t('dpClose')}
+              >
+                <X size={20} strokeWidth={2.4} aria-hidden="true" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveVenueEdit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div className="dp-field">
+                <label htmlFor="dp-edit-venue-name" className="dp-field-label">
+                  {t('dpFieldDisplayName')}
                 </label>
                 <input
+                  id="dp-edit-venue-name"
+                  type="text"
+                  className="dp-input"
+                  required
+                  value={editingVenue.name}
+                  onChange={(e) => setEditingVenue({ ...editingVenue, name: e.target.value })}
+                />
+              </div>
+
+              <div className="dp-form-grid--2col">
+                <div className="dp-field">
+                  <label htmlFor="dp-edit-venue-cat" className="dp-field-label">
+                    {t('dpFieldCategory')}
+                  </label>
+                  <select
+                    id="dp-edit-venue-cat"
+                    className="dp-select"
+                    value={editingVenue.category}
+                    onChange={(e) => setEditingVenue({ ...editingVenue, category: e.target.value })}
+                  >
+                    <option value="hotel">{t('dpHotel')}</option>
+                    <option value="restaurant">{t('dpRestaurant')}</option>
+                  </select>
+                </div>
+
+                <div className="dp-field">
+                  <label htmlFor="dp-edit-venue-plan" className="dp-field-label">
+                    {t('dpFieldSaasPlan')}
+                  </label>
+                  <select
+                    id="dp-edit-venue-plan"
+                    className="dp-select"
+                    value={editingVenue.planId || 'essential'}
+                    onChange={(e) => setEditingVenue({ ...editingVenue, planId: e.target.value })}
+                  >
+                    {STARTUP_PLANS.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {formatPlanOptionLabel(p)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="dp-field">
+                <label htmlFor="dp-edit-venue-loc" className="dp-field-label">
+                  {t('dpFieldLocationGps')}
+                </label>
+                <input
+                  id="dp-edit-venue-loc"
+                  type="text"
+                  className="dp-input"
+                  placeholder={t('dpLocationPlaceholder')}
+                  value={editingVenue.location}
+                  onChange={(e) => setEditingVenue({ ...editingVenue, location: e.target.value })}
+                />
+              </div>
+
+              <div className="dp-field">
+                <label htmlFor="dp-edit-venue-portfolio" className="dp-field-label dp-field-label--violet">
+                  <Layers size={13} aria-hidden="true" />
+                  <span>{t('dpFieldPortfolioGroupFull')}</span>
+                  <span className="dp-field-optional">({t('dpOptional')})</span>
+                </label>
+                <input
+                  id="dp-edit-venue-portfolio"
                   list="dev-portfolio-options"
-                  className="vibrant-input"
-                  placeholder="e.g. waldorf_group (leave blank for single property)"
+                  dir="ltr"
+                  className="dp-input dp-ltr"
                   value={editingVenue.portfolioId || ''}
                   onChange={(e) => setEditingVenue({ ...editingVenue, portfolioId: e.target.value })}
                   autoComplete="off"
                 />
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                <div>
-                  <label className="inline-icon-row" style={{ fontSize: '0.76rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: '4px' }}>
-                    <Droplets size={13} color="var(--accent-blue)" /><span>Car Wash ($)</span>
+
+              <div className="dp-form-grid--2col">
+                <div className="dp-field">
+                  <label htmlFor="dp-edit-wash-price" className="dp-field-label">
+                    <Droplets size={13} className="dp-text-link" aria-hidden="true" />
+                    <span>{t('dpFieldCarWashPrice')}</span>
                   </label>
-                  <input type="number" min="0" className="vibrant-input" value={editingVenue.carWashPrice} onChange={(e) => setEditingVenue({ ...editingVenue, carWashPrice: e.target.value })} />
+                  <input
+                    id="dp-edit-wash-price"
+                    type="number"
+                    min="0"
+                    dir="ltr"
+                    className="dp-input dp-ltr dp-num"
+                    value={editingVenue.carWashPrice}
+                    onChange={(e) => setEditingVenue({ ...editingVenue, carWashPrice: e.target.value })}
+                  />
                 </div>
-                <div>
-                  <label className="inline-icon-row" style={{ fontSize: '0.76rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: '4px' }}>
-                    <Zap size={13} color="#f59e0b" /><span>EV Charging ($)</span>
+                <div className="dp-field">
+                  <label htmlFor="dp-edit-ev-price" className="dp-field-label">
+                    <Zap size={13} className="dp-text-amber" aria-hidden="true" />
+                    <span>{t('dpFieldEvPrice')}</span>
                   </label>
-                  <input type="number" min="0" className="vibrant-input" value={editingVenue.evChargingPrice} onChange={(e) => setEditingVenue({ ...editingVenue, evChargingPrice: e.target.value })} />
+                  <input
+                    id="dp-edit-ev-price"
+                    type="number"
+                    min="0"
+                    dir="ltr"
+                    className="dp-input dp-ltr dp-num"
+                    value={editingVenue.evChargingPrice}
+                    onChange={(e) => setEditingVenue({ ...editingVenue, evChargingPrice: e.target.value })}
+                  />
                 </div>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: '4px' }}>Wash Cut (%)</label>
-                  <input type="number" min="0" max="100" step="0.5" className="vibrant-input" value={editingVenue.washFeePercent} onChange={(e) => setEditingVenue({ ...editingVenue, washFeePercent: e.target.value })} />
+
+              <div className="dp-form-grid--3col">
+                <div className="dp-field">
+                  <label htmlFor="dp-edit-wash-cut" className="dp-field-label">{t('dpFieldWashCut')}</label>
+                  <input
+                    id="dp-edit-wash-cut"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    dir="ltr"
+                    className="dp-input dp-ltr dp-num"
+                    value={editingVenue.washFeePercent}
+                    onChange={(e) => setEditingVenue({ ...editingVenue, washFeePercent: e.target.value })}
+                  />
                 </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: '4px' }}>EV Cut (%)</label>
-                  <input type="number" min="0" max="100" step="0.5" className="vibrant-input" value={editingVenue.evFeePercent} onChange={(e) => setEditingVenue({ ...editingVenue, evFeePercent: e.target.value })} />
+                <div className="dp-field">
+                  <label htmlFor="dp-edit-ev-cut" className="dp-field-label">{t('dpFieldEvCut')}</label>
+                  <input
+                    id="dp-edit-ev-cut"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    dir="ltr"
+                    className="dp-input dp-ltr dp-num"
+                    value={editingVenue.evFeePercent}
+                    onChange={(e) => setEditingVenue({ ...editingVenue, evFeePercent: e.target.value })}
+                  />
                 </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: '4px' }}>Tip Cut (%)</label>
-                  <input type="number" min="0" max="100" step="0.5" className="vibrant-input" value={editingVenue.tipFeePercent} onChange={(e) => setEditingVenue({ ...editingVenue, tipFeePercent: e.target.value })} />
+                <div className="dp-field">
+                  <label htmlFor="dp-edit-tip-cut" className="dp-field-label">{t('dpFieldTipCut')}</label>
+                  <input
+                    id="dp-edit-tip-cut"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    dir="ltr"
+                    className="dp-input dp-ltr dp-num"
+                    value={editingVenue.tipFeePercent}
+                    onChange={(e) => setEditingVenue({ ...editingVenue, tipFeePercent: e.target.value })}
+                  />
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>
-                <button type="submit" className="btn-green" style={{ flex: 2 }}>Save Changes</button>
-                <button type="button" onClick={() => setEditingVenue(null)} className="btn-outline" style={{ flex: 1 }}>Cancel</button>
+
+              <div className="dp-modal-actions">
+                <button
+                  type="submit"
+                  disabled={isSavingVenue}
+                  aria-busy={isSavingVenue}
+                  className="dp-btn dp-btn--emerald"
+                  style={{ flex: 2 }}
+                >
+                  {isSavingVenue && <span className="dev-spinner" aria-hidden="true" />}
+                  <span>{isSavingVenue ? t('dpSaving') : t('dpSaveChanges')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingVenue(null)}
+                  className="dp-btn dp-btn--neutral"
+                  style={{ flex: 1 }}
+                >
+                  {t('dpCancel')}
+                </button>
               </div>
             </form>
           </div>
@@ -2670,76 +3452,119 @@ export default function DeveloperView({ userProfile }) {
 
       {/* EDIT STAFF PHONE & LOCK MODAL */}
       {editingStaff && (
-        <div className="modal-overlay" onClick={() => setEditingStaff(null)}>
-          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '430px', textAlign: 'start', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ margin: '0 0 6px 0', fontWeight: 900 }}>Staff Profile & Phone Lock</h3>
-            <p dir="ltr" style={{ margin: '0 0 16px 0', fontSize: '0.84rem', color: 'var(--text-muted)', fontWeight: 600, unicodeBidi: 'isolate' }}>{editingStaff.email}</p>
-            <form onSubmit={handleSaveStaffEdit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div className="modal-overlay" onClick={() => setEditingStaff(null)} role="presentation">
+          <div
+            className="dp-modal-card animate-scale-in"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="dp-edit-staff-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="dp-modal-header">
+              <div>
+                <h3 id="dp-edit-staff-title" className="dp-card-title">{t('dpEditStaffTitle')}</h3>
+                <p dir="ltr" className="dp-text-muted dp-ltr" style={{ margin: '4px 0 0 0', fontSize: '0.84rem' }}>
+                  {editingStaff.email}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingStaff(null)}
+                className="dp-modal-close"
+                aria-label={t('dpClose')}
+              >
+                <X size={20} strokeWidth={2.4} aria-hidden="true" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveStaffEdit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               {isPlatformWideRole(editingStaff.role) && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px', borderRadius: '12px', background: '#ecfdf5', border: '1px solid #059669' }}>
-                  <div className="inline-icon-row" style={{ fontSize: '0.82rem', fontWeight: 800, color: '#065f46' }}>
+                <div className="dp-callout dp-callout--emerald">
+                  <div className="inline-icon-row" style={{ fontWeight: 800 }}>
                     <Globe size={14} aria-hidden="true" />
-                    <span>Scope: Platform-Wide (Global — No Venue Required)</span>
+                    <span>{t('dpScopePlatformGlobal')}</span>
                   </div>
                   {editingStaff.venueId && (
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', fontWeight: 700, color: '#065f46', cursor: 'pointer' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer' }}>
                       <input
                         type="checkbox"
                         checked={Boolean(editingStaff.clearLegacyVenue)}
                         onChange={(e) => setEditingStaff({ ...editingStaff, clearLegacyVenue: e.target.checked })}
                       />
-                      <span>Remove legacy venue assignment (<span dir="ltr" style={{ unicodeBidi: 'isolate' }}>{editingStaff.venueId}</span>)</span>
+                      <span>{t('dpRemoveLegacyVenue', { venueId: editingStaff.venueId })}</span>
                     </label>
                   )}
                 </div>
               )}
-              <input
-                className="vibrant-input"
-                placeholder="Default Staff Name"
-                value={editingStaff.name}
-                onChange={(e) => setEditingStaff({ ...editingStaff, name: e.target.value })}
-              />
-              <input
-                type="tel"
-                className="vibrant-input"
-                placeholder="Valet / Venue Phone (e.g. +972...)"
-                value={editingStaff.phone}
-                onChange={(e) => setEditingStaff({ ...editingStaff, phone: e.target.value })}
-              />
-              <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', padding: '12px', borderRadius: '12px', background: '#fffbeb', border: '1px solid #fde68a', cursor: 'pointer', fontSize: '0.84rem', fontWeight: 700, color: '#92400e' }}>
+
+              <div className="dp-field">
+                <label htmlFor="dp-edit-staff-name" className="dp-field-label">
+                  {t('dpFieldDefaultStaffName')}
+                </label>
+                <input
+                  id="dp-edit-staff-name"
+                  type="text"
+                  className="dp-input"
+                  value={editingStaff.name}
+                  onChange={(e) => setEditingStaff({ ...editingStaff, name: e.target.value })}
+                />
+              </div>
+
+              <div className="dp-field">
+                <label htmlFor="dp-edit-staff-phone" className="dp-field-label">
+                  {t('dpFieldPhone')}
+                </label>
+                <input
+                  id="dp-edit-staff-phone"
+                  type="tel"
+                  dir="ltr"
+                  className="dp-input dp-ltr dp-num"
+                  value={editingStaff.phone}
+                  onChange={(e) => setEditingStaff({ ...editingStaff, phone: e.target.value })}
+                />
+              </div>
+
+              <label className="dp-checkbox-card dp-checkbox-card--amber">
                 <input
                   type="checkbox"
-                  style={{ marginTop: '3px' }}
+                  style={{ marginBlockStart: '2px' }}
                   checked={editingStaff.phoneLocked}
                   disabled={!editingStaff.phone.trim()}
                   onChange={(e) => setEditingStaff({ ...editingStaff, phoneLocked: e.target.checked })}
                 />
-                <span>Lock this venue phone number so valets on shift cannot edit or replace it.</span>
+                <span>{t('dpLockPhoneDesc')}</span>
               </label>
+
               {(editingStaff.role === 'master_admin' || editingStaff.role === 'group_admin') && (
-                <select
-                  className="vibrant-input"
-                  value={editingStaff.role}
-                  onChange={(e) => setEditingStaff({ ...editingStaff, role: e.target.value })}
-                >
-                  <option value="master_admin">Master Admin (Single Venue)</option>
-                  <option value="group_admin">Enterprise Group Admin (Multi-Property)</option>
-                </select>
+                <div className="dp-field">
+                  <label htmlFor="dp-edit-staff-role" className="dp-field-label">
+                    {t('dpFieldRole')}
+                  </label>
+                  <select
+                    id="dp-edit-staff-role"
+                    className="dp-select"
+                    value={editingStaff.role}
+                    onChange={(e) => setEditingStaff({ ...editingStaff, role: e.target.value })}
+                  >
+                    <option value="master_admin">{t('dpRoleMasterAdmin')}</option>
+                    <option value="group_admin">{t('dpRoleGroupAdmin')}</option>
+                  </select>
+                </div>
               )}
 
               {editingStaff.role === 'group_admin' && (() => {
                 const assignedVenue = allVenues.find((v) => v.id === editingStaff.venueId);
                 return (
-                  <div style={{ padding: '12px', borderRadius: '12px', background: '#f5f3ff', border: '1px solid #ddd6fe' }}>
-                    <label className="inline-icon-row" style={{ fontSize: '0.76rem', fontWeight: 800, color: '#6d28d9', marginBottom: '6px' }}>
-                      <Layers size={13} />
-                      <span>Enterprise Portfolio / Group ID</span>
+                  <div className="dp-callout dp-callout--violet">
+                    <label htmlFor="dp-edit-staff-portfolio" className="dp-field-label dp-field-label--violet">
+                      <Layers size={13} aria-hidden="true" />
+                      <span>{t('dpFieldPortfolioGroupFull')}</span>
                     </label>
                     <input
+                      id="dp-edit-staff-portfolio"
                       list="dev-portfolio-options"
-                      className="vibrant-input"
-                      style={{ marginBottom: assignedVenue?.portfolioId && editingStaff.portfolioId !== assignedVenue.portfolioId ? '8px' : 0 }}
-                      placeholder="e.g. westerere"
+                      dir="ltr"
+                      className="dp-input dp-ltr"
                       value={editingStaff.portfolioId || ''}
                       onChange={(e) => setEditingStaff({ ...editingStaff, portfolioId: e.target.value })}
                       autoComplete="off"
@@ -2748,18 +3573,35 @@ export default function DeveloperView({ userProfile }) {
                       <button
                         type="button"
                         onClick={() => setEditingStaff({ ...editingStaff, portfolioId: assignedVenue.portfolioId })}
-                        className="btn-outline"
-                        style={{ padding: '5px 10px', fontSize: '0.74rem', width: 'auto', boxShadow: 'none', borderColor: '#8b5cf6', color: '#6d28d9' }}
+                        className="dp-btn dp-btn--violet dp-btn--sm"
+                        style={{ alignSelf: 'flex-start' }}
                       >
-                        Use Venue Group ({assignedVenue.portfolioId})
+                        {t('dpUseVenueGroupBtn', { portfolioId: assignedVenue.portfolioId })}
                       </button>
                     )}
                   </div>
                 );
               })()}
-              <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
-                <button type="submit" className="btn-green" style={{ flex: 2 }}>Save</button>
-                <button type="button" onClick={() => setEditingStaff(null)} className="btn-outline" style={{ flex: 1 }}>Cancel</button>
+
+              <div className="dp-modal-actions">
+                <button
+                  type="submit"
+                  disabled={isSavingStaff}
+                  aria-busy={isSavingStaff}
+                  className="dp-btn dp-btn--emerald"
+                  style={{ flex: 2 }}
+                >
+                  {isSavingStaff && <span className="dev-spinner" aria-hidden="true" />}
+                  <span>{isSavingStaff ? t('dpSaving') : t('dpSave')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingStaff(null)}
+                  className="dp-btn dp-btn--neutral"
+                  style={{ flex: 1 }}
+                >
+                  {t('dpCancel')}
+                </button>
               </div>
             </form>
           </div>
@@ -2783,7 +3625,9 @@ export default function DeveloperView({ userProfile }) {
         onCancel={devConfirm.onCancel}
         isDanger={devConfirm.isDanger}
         singleButton={devConfirm.singleButton}
-        confirmText={devConfirm.confirmText}
+        confirmText={devConfirm.confirmText || t('dpConfirm')}
+        cancelText={t('dpCancel')}
+        workingText={t('dpWorking')}
       />
     </div>
   );
