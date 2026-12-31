@@ -12,6 +12,8 @@ import { triggerPushNotification } from '../../utils/notifications';
 import { useLanguage } from '../../context/LanguageContext';
 import { ApplePayLogo, GooglePayLogo } from '../common/PaymentLogos';
 import LanguageSwitcher from '../common/LanguageSwitcher';
+import ArrivalPhotoImage from '../common/ArrivalPhotoImage';
+import { isPhotoUrlExpired } from '../../utils/photoStorage';
 import { BRAND_CONFIG } from '../../config/brandConfig';
 
 const RATING_COMPLIMENTS = [
@@ -36,6 +38,7 @@ export default function GuestTicketView({ ticketId, onBack }) {
   const [checkoutService, setCheckoutService] = useState('wash'); // 'wash' | 'ev'
   const [showTipModal, setShowTipModal] = useState(false);
   const [showPhotoLightbox, setShowPhotoLightbox] = useState(false);
+  const [failedFrontPhotoUrl, setFailedFrontPhotoUrl] = useState(null);
   const [requestDetails, setRequestDetails] = useState({ location: 'Main Entrance', cabinClimate: 'none' });
 
   const [customTipAmount, setCustomTipAmount] = useState('');
@@ -246,6 +249,8 @@ export default function GuestTicketView({ ticketId, onBack }) {
   const effectiveWashPrice = ticket.isVipMember ? Math.round(baseWashPrice * 0.5) : baseWashPrice;
   const evChargePrice = venueSettings.evChargingPrice ?? 20;
   const frontPhoto = ticket.damagePhotos?.front || null;
+  const frontPhotoUnavailable =
+    !frontPhoto || isPhotoUrlExpired(ticket, frontPhoto) || failedFrontPhotoUrl === frontPhoto;
   const ratedValetName = retrievedByName || parkedByName || t('teamMember');
 
   if (status === 'draft') {
@@ -338,56 +343,73 @@ export default function GuestTicketView({ ticketId, onBack }) {
 
           {/* VERIFIED ARRIVAL FRONT PHOTO */}
           {frontPhoto && (
-            <button
-              type="button"
-              onClick={() => setShowPhotoLightbox(true)}
-              style={{
-                width: '100%',
-                padding: 0,
-                border: '1.5px solid rgba(148, 163, 184, 0.28)',
-                borderRadius: '16px',
-                overflow: 'hidden',
-                marginBottom: '18px',
-                position: 'relative',
-                cursor: 'pointer',
-                background: '#020617',
-                display: 'block'
-              }}
-            >
-              <img
+            frontPhotoUnavailable ? (
+              <ArrivalPhotoImage
                 src={frontPhoto}
+                ticket={ticket}
                 alt="Verified Arrival"
-                style={{ width: '100%', height: '168px', objectFit: 'cover', display: 'block' }}
+                variant="hero"
+                surface="dark"
               />
-              <div
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowPhotoLightbox(true)}
                 style={{
-                  position: 'absolute',
-                  inset: 0,
-                  background: 'linear-gradient(180deg, rgba(15,23,42,0.05) 35%, rgba(15,23,42,0.82) 100%)'
-                }}
-              />
-              <div
-                style={{
-                  position: 'absolute',
-                  bottom: '10px',
-                  left: '12px',
-                  right: '12px',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  color: '#ffffff'
+                  width: '100%',
+                  padding: 0,
+                  border: '1.5px solid rgba(148, 163, 184, 0.28)',
+                  borderRadius: '16px',
+                  overflow: 'hidden',
+                  marginBottom: '18px',
+                  position: 'relative',
+                  cursor: 'pointer',
+                  background: '#020617',
+                  display: 'block'
                 }}
               >
-                <span className="inline-icon-row" style={{ fontSize: '0.76rem', fontWeight: 800, letterSpacing: '0.4px' }}>
-                  <ShieldCheck size={14} color="#34d399" />
-                  <span>{t('arrivalPhotoVerified')}</span>
-                </span>
-                <span className="inline-icon-row" style={{ fontSize: '0.72rem', fontWeight: 700, color: '#cbd5e1' }}>
-                  <Camera size={12} />
-                  <span>{t('tapToView')}</span>
-                </span>
-              </div>
-            </button>
+                <ArrivalPhotoImage
+                  src={frontPhoto}
+                  ticket={ticket}
+                  alt="Verified Arrival"
+                  variant="hero"
+                  surface="dark"
+                  style={{ width: '100%', height: '168px', objectFit: 'cover', display: 'block' }}
+                  onUnavailable={(failedUrl) => {
+                    setFailedFrontPhotoUrl(failedUrl);
+                    setShowPhotoLightbox(false);
+                  }}
+                />
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    background: 'linear-gradient(180deg, rgba(15,23,42,0.05) 35%, rgba(15,23,42,0.82) 100%)'
+                  }}
+                />
+                <div
+                  style={{
+                    position: 'absolute',
+                    bottom: '10px',
+                    left: '12px',
+                    right: '12px',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    color: '#ffffff'
+                  }}
+                >
+                  <span className="inline-icon-row" style={{ fontSize: '0.76rem', fontWeight: 800, letterSpacing: '0.4px' }}>
+                    <ShieldCheck size={14} color="#34d399" />
+                    <span>{t('arrivalPhotoVerified')}</span>
+                  </span>
+                  <span className="inline-icon-row" style={{ fontSize: '0.72rem', fontWeight: 700, color: '#cbd5e1' }}>
+                    <Camera size={12} />
+                    <span>{t('tapToView')}</span>
+                  </span>
+                </div>
+              </button>
+            )
           )}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '26px' }}>
@@ -704,7 +726,7 @@ export default function GuestTicketView({ ticketId, onBack }) {
       </div>
 
       {/* FRONT PHOTO LIGHTBOX */}
-      {showPhotoLightbox && frontPhoto && (
+      {showPhotoLightbox && frontPhoto && !frontPhotoUnavailable && (
         <div className="modal-overlay" onClick={() => setShowPhotoLightbox(false)}>
           <div className="vibrant-card animate-scale-in" style={{ maxWidth: '520px', padding: '16px' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
@@ -716,7 +738,16 @@ export default function GuestTicketView({ ticketId, onBack }) {
                 <X size={20} />
               </button>
             </div>
-            <img src={frontPhoto} alt="Arrival Vehicle" style={{ width: '100%', maxHeight: '65vh', objectFit: 'contain', borderRadius: '12px', display: 'block', background: '#0f172a' }} />
+            <ArrivalPhotoImage
+              src={frontPhoto}
+              ticket={ticket}
+              alt="Arrival Vehicle"
+              variant="hero"
+              surface="dark"
+              style={{ width: '100%', maxHeight: '65vh', objectFit: 'contain', borderRadius: '12px', display: 'block', background: '#0f172a' }}
+              fallbackStyle={{ minHeight: '180px', borderRadius: '12px', marginBottom: 0 }}
+              onUnavailable={(failedUrl) => setFailedFrontPhotoUrl(failedUrl)}
+            />
           </div>
         </div>
       )}

@@ -3668,4 +3668,104 @@ export const vibrantStyles = `
       min-width: 0;
     }
   }
+
+  /* =========================================================================
+     ARRIVAL PHOTO 14-DAY RETENTION EXPIRED FALLBACKS (WCAG AA DARK & LIGHT)
+     ========================================================================= */
+  .tb-photo-expired {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    box-sizing: border-box;
+    text-align: center;
+    padding-block: 14px;
+    padding-inline: 12px;
+    transition: background 180ms ease-out, border-color 180ms ease-out !important;
+  }
+
+  .tb-photo-expired--auto {
+    background: linear-gradient(155deg, #f8fafc 0%, #e2e8f0 100%);
+    color: #0f172a;
+    border: 1px solid #cbd5e1;
+  }
+
+  [data-theme="dark"] .tb-photo-expired--auto,
+  .tb-photo-expired--dark {
+    background: linear-gradient(155deg, #0f172a 0%, #162036 100%);
+    color: #f1f5f9;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .tb-photo-expired--card {
+    height: 156px;
+    border: none;
+  }
+
+  .tb-photo-expired--hero {
+    min-height: 120px;
+    border-radius: 16px;
+    padding-block: 20px;
+    padding-inline: 16px;
+    margin-block-end: 18px;
+  }
+
+  .tb-photo-expired--tile {
+    height: 100%;
+    gap: 4px;
+    padding-block: 6px;
+    padding-inline: 6px;
+    border: none;
+  }
+
+  .tb-photo-expired--thumb {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border-radius: 6px;
+    flex-shrink: 0;
+  }
+
+  .tb-photo-expired-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 999px;
+    background: #fef3c7;
+    color: #b45309;
+    border: 1px solid #f59e0b;
+    flex-shrink: 0;
+  }
+
+  .tb-photo-expired-icon--sm {
+    width: 24px;
+    height: 24px;
+  }
+
+  [data-theme="dark"] .tb-photo-expired--auto .tb-photo-expired-icon,
+  .tb-photo-expired--dark .tb-photo-expired-icon {
+    background: rgba(245, 158, 11, 0.16);
+    color: #fbbf24;
+    border-color: rgba(251, 191, 36, 0.36);
+  }
+
+  .tb-photo-expired-text {
+    font-size: 0.78rem;
+    font-weight: 700;
+    line-height: 1.35;
+    max-width: 22ch;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tb-photo-expired--tile .tb-photo-expired-text {
+    font-size: 0.68rem;
+  }
 `;

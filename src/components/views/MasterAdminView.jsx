@@ -23,8 +23,16 @@ import LanguageSwitcher from '../common/LanguageSwitcher';
 import { TapbringWordmark } from '../common/TapbringMark';
 import { useFocusedTicket } from '../../hooks/useFocusedTicket';
 import GuestVerifyModal from '../modals/GuestVerifyModal';
+import ArrivalPhotoImage from '../common/ArrivalPhotoImage';
+import {
+  PHOTO_RETENTION_MS,
+  isLegacyDataPhotoUrl,
+  isStoragePhotoUrl,
+  isPhotoUrlExpired,
+  getPhotoDaysRemaining,
+  downloadArrivalPhoto
+} from '../../utils/photoStorage';
 
-const PHOTO_RETENTION_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
 const DEFAULT_MANAGER_PIN = '123456';
 
 const PLAN_LABELS = {
@@ -117,6 +125,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
   };
 
   const [inspectTicket, setInspectTicket] = useState(null);
+  const [failedInspectPhotos, setFailedInspectPhotos] = useState({});
   const [selectedMapTicket, setSelectedMapTicket] = useState(null);
   const [knownPlates, setKnownPlates] = useState({});
   const [confirmConfig, setConfirmConfig] = useState({ isOpen: false, title: '', message: '', onConfirm: null, isDanger: true });
@@ -216,7 +225,14 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
           allTickets.forEach((tk) => {
             const refTime = tk.timestamps?.retrievedAt || tk.timestamps?.parkedAt || 0;
             if (tk.status === 'retrieved' && tk.damagePhotos && refTime > 0 && now - refTime > PHOTO_RETENTION_MS) {
-              update(ref(db, `tickets/${tk.id}`), { damagePhotos: null });
+              const photoValues = Object.values(tk.damagePhotos).filter(Boolean);
+              const hasLegacyBase64 = photoValues.some((src) => isLegacyDataPhotoUrl(src));
+              const hasStorageUrl = photoValues.some((src) => isStoragePhotoUrl(src));
+              // Prune legacy base64 blobs from RTDB after 14 days, but preserve short
+              // https:// Storage URLs + photoExpiresAt so expired cards render cleanly.
+              if (hasLegacyBase64 && !hasStorageUrl) {
+                update(ref(db, `tickets/${tk.id}`), { damagePhotos: null });
+              }
             }
           });
         } else {
@@ -1742,17 +1758,33 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                               </td>
                               <td>
                                 {tk.damagePhotos && Object.keys(tk.damagePhotos).length > 0 ? (() => {
-                                  const refTime = tk.timestamps?.retrievedAt || tk.timestamps?.parkedAt || Date.now();
-                                  const daysLeft = Math.max(1, Math.ceil((PHOTO_RETENTION_MS - (Date.now() - refTime)) / (24 * 60 * 60 * 1000)));
+                                  const daysLeft = getPhotoDaysRemaining(tk);
+                                  const isExpired = daysLeft !== null && daysLeft <= 0;
+                                  const photoCount = Object.keys(tk.damagePhotos).length;
                                   return (
                                     <button
                                       type="button"
                                       onClick={() => setInspectTicket(tk)}
                                       className="btn-outline"
-                                      style={{ padding: '5px 10px', fontSize: '0.76rem', boxShadow: 'none', borderColor: 'var(--accent-blue)', color: 'var(--accent-blue)', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                                      style={{
+                                        padding: '5px 10px',
+                                        fontSize: '0.76rem',
+                                        boxShadow: 'none',
+                                        borderColor: isExpired ? '#f59e0b' : 'var(--accent-blue)',
+                                        color: isExpired ? '#d97706' : 'var(--accent-blue)',
+                                        whiteSpace: 'nowrap',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '5px',
+                                        fontVariantNumeric: 'tabular-nums'
+                                      }}
                                     >
                                       <ShieldCheck size={14} strokeWidth={2.3} />
-                                      <span>{Object.keys(tk.damagePhotos).length}/4 ({daysLeft}d)</span>
+                                      <span>
+                                        {isExpired
+                                          ? `${photoCount}/4 (${t('photoExpiredShort')})`
+                                          : `${photoCount}/4 (${Math.max(1, daysLeft || 1)}d)`}
+                                      </span>
                                     </button>
                                   );
                                 })() : (
@@ -2244,10 +2276,14 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
               {selectedMapTicket.vehicle?.licensePlate} • {selectedMapTicket.vehicle?.color}
             </p>
             {selectedMapTicket.damagePhotos?.front && (
-              <img
+              <ArrivalPhotoImage
                 src={selectedMapTicket.damagePhotos.front}
+                ticket={selectedMapTicket}
                 alt="Arrival front"
+                variant="hero"
+                surface="auto"
                 style={{ width: '100%', height: '150px', objectFit: 'cover', borderRadius: '12px', marginBottom: '14px', display: 'block' }}
+                fallbackStyle={{ minHeight: '112px', borderRadius: '12px', marginBottom: '14px' }}
               />
             )}
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -2464,56 +2500,85 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                 if (!src) return null;
                 const safePlate = (inspectTicket.vehicle?.licensePlate || 'vehicle').replace(/[^a-zA-Z0-9_-]/g, '');
                 const fileName = `${safePlate}_${angle}_arrival.jpg`;
+                const photoKey = `${inspectTicket.id}::${angle}::${src}`;
+                const isUnavailable =
+                  isPhotoUrlExpired(inspectTicket, src) || Boolean(failedInspectPhotos[photoKey]);
                 return (
                   <div key={angle} style={{ borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--card-border)', background: '#0f172a' }}>
-                    <img src={src} alt={label} style={{ width: '100%', height: '130px', objectFit: 'cover', display: 'block' }} />
+                    <ArrivalPhotoImage
+                      src={src}
+                      ticket={inspectTicket}
+                      alt={label}
+                      variant="card"
+                      surface="dark"
+                      style={{ width: '100%', height: '130px', objectFit: 'cover', display: 'block' }}
+                      fallbackStyle={{ height: '130px' }}
+                      onUnavailable={() =>
+                        setFailedInspectPhotos((prev) => ({ ...prev, [photoKey]: true }))
+                      }
+                    />
                     <div style={{ padding: '6px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span style={{ color: '#fff', fontSize: '0.76rem', fontWeight: 800, textTransform: 'uppercase' }}>
                         {label}
                       </span>
-                      <a
-                        href={src}
-                        download={fileName}
-                        className="inline-icon-row"
-                        style={{ color: '#34d399', fontSize: '0.74rem', fontWeight: 800, textDecoration: 'none' }}
-                      >
-                        <Download size={13} strokeWidth={2.4} />
-                        <span>{t('save')}</span>
-                      </a>
+                      {isUnavailable ? (
+                        <span style={{ color: '#fbbf24', fontSize: '0.72rem', fontWeight: 800 }}>
+                          {t('photoExpiredShort')}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => downloadArrivalPhoto(src, fileName)}
+                          className="inline-icon-row"
+                          style={{ background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', color: '#34d399', fontSize: '0.74rem', fontWeight: 800, fontFamily: 'inherit' }}
+                        >
+                          <Download size={13} strokeWidth={2.4} />
+                          <span>{t('save')}</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
               })}
             </div>
 
-            <div style={{ display: 'flex', gap: '10px' }}>
-              <button
-                type="button"
-                className="btn-green"
-                style={{ flex: 2 }}
-                onClick={() => {
-                  const safePlate = (inspectTicket.vehicle?.licensePlate || 'vehicle').replace(/[^a-zA-Z0-9_-]/g, '');
-                  ['front', 'back', 'left', 'right'].forEach((angle, idx) => {
-                    const src = inspectTicket.damagePhotos?.[angle];
-                    if (!src) return;
-                    setTimeout(() => {
-                      const a = document.createElement('a');
-                      a.href = src;
-                      a.download = `${safePlate}_${angle}_arrival.jpg`;
-                      document.body.appendChild(a);
-                      a.click();
-                      document.body.removeChild(a);
-                    }, idx * 200);
-                  });
-                }}
-              >
-                <Download size={16} strokeWidth={2.4} />
-                <span>{t('downloadAllPhotos')}</span>
-              </button>
-              <button type="button" onClick={() => setInspectTicket(null)} className="btn-outline" style={{ flex: 1 }}>
-                {t('close')}
-              </button>
-            </div>
+            {(() => {
+              const downloadableEntries = ['front', 'back', 'left', 'right']
+                .map((angle) => ({ angle, src: inspectTicket.damagePhotos?.[angle] }))
+                .filter(({ angle, src }) => {
+                  if (!src) return false;
+                  const photoKey = `${inspectTicket.id}::${angle}::${src}`;
+                  return !isPhotoUrlExpired(inspectTicket, src) && !failedInspectPhotos[photoKey];
+                });
+              return (
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button
+                    type="button"
+                    className="btn-green"
+                    disabled={downloadableEntries.length === 0}
+                    style={{
+                      flex: 2,
+                      opacity: downloadableEntries.length === 0 ? 0.5 : 1,
+                      cursor: downloadableEntries.length === 0 ? 'not-allowed' : 'pointer'
+                    }}
+                    onClick={() => {
+                      const safePlate = (inspectTicket.vehicle?.licensePlate || 'vehicle').replace(/[^a-zA-Z0-9_-]/g, '');
+                      downloadableEntries.forEach(({ angle, src }, idx) => {
+                        setTimeout(() => {
+                          downloadArrivalPhoto(src, `${safePlate}_${angle}_arrival.jpg`);
+                        }, idx * 200);
+                      });
+                    }}
+                  >
+                    <Download size={16} strokeWidth={2.4} />
+                    <span>{t('downloadAllPhotos')}</span>
+                  </button>
+                  <button type="button" onClick={() => setInspectTicket(null)} className="btn-outline" style={{ flex: 1 }}>
+                    {t('close')}
+                  </button>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}

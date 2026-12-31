@@ -8,6 +8,7 @@ import { PHASE2_TRANSLATIONS } from '../i18n/phase2Translations';
 import { TIER2_TRANSLATIONS } from '../i18n/tier2Translations';
 import { ROOM_MODE_TRANSLATIONS } from '../i18n/roomModeTranslations';
 import { VERSION_GATE_TRANSLATIONS } from '../i18n/versionGateTranslations';
+import { PHOTO_STORAGE_TRANSLATIONS } from '../i18n/photoStorageTranslations';
 
 const LanguageContext = createContext(null);
 
@@ -45,6 +46,7 @@ export function LanguageProvider({ children }) {
 
   const t = (key, vars = {}) => {
     let text =
+      (PHOTO_STORAGE_TRANSLATIONS[lang] && PHOTO_STORAGE_TRANSLATIONS[lang][key]) ||
       (VERSION_GATE_TRANSLATIONS[lang] && VERSION_GATE_TRANSLATIONS[lang][key]) ||
       (ROOM_MODE_TRANSLATIONS[lang] && ROOM_MODE_TRANSLATIONS[lang][key]) ||
       (TIER2_TRANSLATIONS[lang] && TIER2_TRANSLATIONS[lang][key]) ||
@@ -54,6 +56,7 @@ export function LanguageProvider({ children }) {
       (EXTRA_TRANSLATIONS[lang] && EXTRA_TRANSLATIONS[lang][key]) ||
       (NEW_FEATURE_TRANSLATIONS[lang] && NEW_FEATURE_TRANSLATIONS[lang][key]) ||
       (STAFF_TRANSLATIONS[lang] && STAFF_TRANSLATIONS[lang][key]) ||
+      (PHOTO_STORAGE_TRANSLATIONS.en && PHOTO_STORAGE_TRANSLATIONS.en[key]) ||
       (VERSION_GATE_TRANSLATIONS.en && VERSION_GATE_TRANSLATIONS.en[key]) ||
       (ROOM_MODE_TRANSLATIONS.en && ROOM_MODE_TRANSLATIONS.en[key]) ||
       (TIER2_TRANSLATIONS.en && TIER2_TRANSLATIONS.en[key]) ||

@@ -1,4 +1,4 @@
-const { onValueWritten, onValueCreated } = require("firebase-functions/v2/database");
+const { onValueWritten, onValueCreated, onValueDeleted } = require("firebase-functions/v2/database");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
@@ -958,5 +958,58 @@ exports.onPartnerApplicationCreated = onValueCreated(
     );
 
     await Promise.all(tasks);
+  }
+);
+
+const STORAGE_BUCKET_NAME = "valet-system-ef398.firebasestorage.app";
+const SAFE_VENUE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const SAFE_TICKET_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+
+exports.onTicketDeletedCleanupPhotos = onValueDeleted(
+  {
+    ref: "/tickets/{ticketId}",
+    instance: "valet-system-ef398-default-rtdb",
+    region: "europe-west1"
+  },
+  async (event) => {
+    const ticketVal = event.data.val();
+    const ticketId = String(event.params.ticketId || "").trim();
+
+    if (!ticketVal || !ticketVal.damagePhotos || typeof ticketVal.damagePhotos !== "object") {
+      return;
+    }
+
+    const photoValues = Object.values(ticketVal.damagePhotos);
+    const hasStorageHttpUrl = photoValues.some(
+      (val) => typeof val === "string" && /^https?:\/\//i.test(val.trim())
+    );
+    if (!hasStorageHttpUrl) {
+      return;
+    }
+
+    const venueId = String(ticketVal.venueId || "").trim();
+    if (!SAFE_VENUE_ID_RE.test(venueId) || !SAFE_TICKET_ID_RE.test(ticketId)) {
+      console.warn("Skipping photo cleanup due to invalid venueId/ticketId:", { venueId, ticketId });
+      return;
+    }
+
+    const prefix = `arrival-photos/${venueId}/${ticketId}/`;
+    try {
+      await admin.storage().bucket(STORAGE_BUCKET_NAME).deleteFiles({
+        prefix,
+        force: true
+      });
+    } catch (err) {
+      const statusCode = err?.code || err?.status;
+      const allNotFound =
+        statusCode === 404 ||
+        (Array.isArray(err?.errors) &&
+          err.errors.length > 0 &&
+          err.errors.every((e) => e?.reason === "notFound" || e?.code === 404));
+      if (allNotFound) {
+        return;
+      }
+      console.error(`Best-effort photo cleanup failed for ${prefix}:`, err?.message || err);
+    }
   }
 );

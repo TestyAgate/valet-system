@@ -27,6 +27,7 @@ import CustomConfirmWidget from '../common/CustomConfirmWidget';
 import { useTheme } from '../../context/ThemeContext';
 import { BRAND_CONFIG } from '../../config/brandConfig';
 import { TapbringWordmark } from '../common/TapbringMark';
+import ArrivalPhotoImage from '../common/ArrivalPhotoImage';
 import { doesTicketMatchCar } from '../../utils/plateUtils';
 
 
@@ -364,9 +365,12 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
             return (
               <div key={activeT.id} className="animate-scale-in" style={{ background: 'linear-gradient(135deg, #065f46 0%, #10b981 100%)', color: 'white', borderRadius: '20px', padding: '22px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', boxShadow: 'var(--shadow-btn)' }}>
                 {activeT.damagePhotos?.front && (
-                  <img
+                  <ArrivalPhotoImage
                     src={activeT.damagePhotos.front}
+                    ticket={activeT}
                     alt="Parked vehicle"
+                    variant="thumb"
+                    surface="dark"
                     onClick={() => onOpenLiveTicket(activeT.id)}
                     style={{
                       width: '74px',
@@ -376,6 +380,13 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                       border: '2px solid rgba(255,255,255,0.35)',
                       flexShrink: 0,
                       cursor: 'pointer'
+                    }}
+                    fallbackStyle={{
+                      width: '74px',
+                      height: '74px',
+                      borderRadius: '14px',
+                      border: '2px solid rgba(255,255,255,0.28)',
+                      flexShrink: 0
                     }}
                   />
                 )}

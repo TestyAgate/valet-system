@@ -8,6 +8,7 @@ import {
 } from "firebase/app-check";
 import { getDatabase } from "firebase/database";
 import { getFunctions } from "firebase/functions";
+import { getStorage } from "firebase/storage";
 import {
   initializeAuth,
   indexedDBLocalPersistence,
@@ -89,6 +90,7 @@ export const appCheck =
 
 export const db = getDatabase(app);
 export const functions = getFunctions(app, "europe-west1");
+export const storage = getStorage(app);
 
 // Native (iOS/Android) persists across app restarts; Web clears when the tab closes
 export const auth = isNative

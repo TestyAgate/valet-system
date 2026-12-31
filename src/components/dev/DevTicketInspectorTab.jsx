@@ -11,6 +11,8 @@ import {
   Zap,
   Droplets
 } from 'lucide-react';
+import ArrivalPhotoImage from '../common/ArrivalPhotoImage';
+import { isPhotoUrlExpired } from '../../utils/photoStorage';
 
 function getTicketStatusMeta(status) {
   const normalized = String(status || 'unknown').toLowerCase();
@@ -395,31 +397,39 @@ export default function DevTicketInspectorTab({
 
                       {/* ARRIVAL PHOTOS */}
                       <td>
-                        {tk._photos.length > 0 ? (
-                          <button
-                            type="button"
-                            onClick={() => onInspectTicket(tk)}
-                            className="dti-photo-trigger"
-                            aria-label={`Inspect ${tk._photos.length} arrival photos for ${tk.vehicle?.licensePlate || tk.id}`}
-                          >
-                            <span className="dti-thumb-strip">
-                              {tk._photos.slice(0, 3).map((p) => (
-                                <img
-                                  key={p.angle}
-                                  src={p.src}
-                                  alt={`${p.angle} arrival view`}
-                                  className="dti-thumb-img"
-                                />
-                              ))}
-                            </span>
-                            <span className="dti-photo-meta dti-num">
-                              <ShieldCheck size={13} aria-hidden="true" />
-                              <span>
-                                {tk._photos.length}/4 {tk.photosLocked ? 'Locked' : ''}
+                        {tk._photos.length > 0 ? (() => {
+                          const allExpired = tk._photos.every((p) => isPhotoUrlExpired(tk, p.src));
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => onInspectTicket(tk)}
+                              className="dti-photo-trigger"
+                              aria-label={`Inspect ${tk._photos.length} arrival photos for ${tk.vehicle?.licensePlate || tk.id}`}
+                            >
+                              <span className="dti-thumb-strip">
+                                {tk._photos.slice(0, 3).map((p) => (
+                                  <ArrivalPhotoImage
+                                    key={p.angle}
+                                    src={p.src}
+                                    ticket={tk}
+                                    alt={`${p.angle} arrival view`}
+                                    variant="thumb"
+                                    surface="auto"
+                                    className="dti-thumb-img"
+                                  />
+                                ))}
                               </span>
-                            </span>
-                          </button>
-                        ) : (
+                              <span className="dti-photo-meta dti-num">
+                                <ShieldCheck size={13} aria-hidden="true" />
+                                <span>
+                                  {allExpired
+                                    ? `${tk._photos.length}/4 Expired`
+                                    : `${tk._photos.length}/4 ${tk.photosLocked ? 'Locked' : ''}`.trim()}
+                                </span>
+                              </span>
+                            </button>
+                          );
+                        })() : (
                           <span className="dti-muted-text">No photos</span>
                         )}
                       </td>

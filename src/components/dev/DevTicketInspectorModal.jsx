@@ -20,6 +20,8 @@ import {
   Droplets,
   Hash
 } from 'lucide-react';
+import ArrivalPhotoImage from '../common/ArrivalPhotoImage';
+import { downloadArrivalPhoto, isPhotoUrlExpired } from '../../utils/photoStorage';
 
 function getTicketStatusMeta(status) {
   const normalized = String(status || 'unknown').toLowerCase();
@@ -76,6 +78,7 @@ export default function DevTicketInspectorModal({
 }) {
   const [rawJsonTicketId, setRawJsonTicketId] = useState(null);
   const [copyState, setCopyState] = useState({ ticketId: null, status: 'idle' });
+  const [unavailablePhotos, setUnavailablePhotos] = useState({});
 
   useEffect(() => {
     if (!ticket) return undefined;
@@ -393,27 +396,64 @@ export default function DevTicketInspectorModal({
             <div className="dti-photos-grid">
               {tk._photos.map(({ angle, src }) => {
                 const safePlate = (tk.vehicle?.licensePlate || 'vehicle').replace(/[^a-zA-Z0-9_-]/g, '');
+                const photoKey = `${tk.id}::${angle}::${src}`;
+                const isUnavailable = isPhotoUrlExpired(tk, src) || Boolean(unavailablePhotos[photoKey]);
                 return (
                   <div key={angle} className="dti-photo-card">
-                    <a
-                      href={src}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="dti-photo-img-link"
-                      aria-label={`Open full-size ${angle} arrival photo`}
-                    >
-                      <img src={src} alt={`${angle} arrival evidence`} className="dti-photo-img" />
-                    </a>
-                    <div className="dti-photo-footer">
-                      <span className="dti-photo-angle">{angle}</span>
+                    {isUnavailable ? (
+                      <ArrivalPhotoImage
+                        src={src}
+                        ticket={tk}
+                        alt={`${angle} arrival evidence`}
+                        variant="card"
+                        surface="dark"
+                        className="dti-photo-img"
+                      />
+                    ) : (
                       <a
                         href={src}
-                        download={`${safePlate}_${angle}_arrival.jpg`}
-                        className="dti-photo-save"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="dti-photo-img-link"
+                        aria-label={`Open full-size ${angle} arrival photo`}
                       >
-                        <Download size={14} aria-hidden="true" />
-                        <span>Save</span>
+                        <ArrivalPhotoImage
+                          src={src}
+                          ticket={tk}
+                          alt={`${angle} arrival evidence`}
+                          variant="card"
+                          surface="dark"
+                          className="dti-photo-img"
+                          onUnavailable={() =>
+                            setUnavailablePhotos((prev) => ({ ...prev, [photoKey]: true }))
+                          }
+                        />
                       </a>
+                    )}
+                    <div className="dti-photo-footer">
+                      <span className="dti-photo-angle">{angle}</span>
+                      {isUnavailable ? (
+                        <span
+                          style={{
+                            color: '#fbbf24',
+                            fontSize: '0.74rem',
+                            fontWeight: 800,
+                            letterSpacing: '0.3px'
+                          }}
+                        >
+                          Expired
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => downloadArrivalPhoto(src, `${safePlate}_${angle}_arrival.jpg`)}
+                          className="dti-photo-save"
+                          style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontFamily: 'inherit' }}
+                        >
+                          <Download size={14} aria-hidden="true" />
+                          <span>Save</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

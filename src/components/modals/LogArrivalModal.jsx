@@ -7,30 +7,30 @@ import { ref, get, update, set, query, orderByChild, equalTo } from 'firebase/da
 import { CAR_DATABASE, COUNTRY_CODES } from '../../config/valetConfig';
 import { useLanguage } from '../../context/LanguageContext';
 import { doesTicketMatchCar, normalizePlateKey } from '../../utils/plateUtils';
+import {
+  compressArrivalPhoto,
+  uploadArrivalPhoto,
+  PHOTO_RETENTION_MS,
+  isStoragePhotoUrl
+} from '../../utils/photoStorage';
 import Autocomplete from '../common/Autocomplete';
+import ArrivalPhotoImage from '../common/ArrivalPhotoImage';
 
 const TOTAL_KEY_HOOKS = 60;
 
-const compressImageToDataUrl = (file, maxWidth = 720, quality = 0.65) =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const img = new Image();
-      img.onload = () => {
-        const scale = Math.min(1, maxWidth / img.width);
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', quality));
-      };
-      img.onerror = reject;
-      img.src = ev.target.result;
-    };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
+const createSessionTicketId = () =>
+  'tk_' +
+  Date.now().toString(36) +
+  '_' +
+  (crypto.randomUUID
+    ? crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+    : Math.random().toString(36).slice(2, 14));
+
+const getPhotoPreviewSrc = (entry) => {
+  if (!entry) return null;
+  if (typeof entry === 'string') return entry;
+  return entry.uploadedUrl || entry.previewUrl || null;
+};
 
 export default function LogArrivalModal({
   onClose,
@@ -53,7 +53,11 @@ export default function LogArrivalModal({
   const [isHookPickerOpen, setIsHookPickerOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(null);
+  const [compressingAngles, setCompressingAngles] = useState({});
   const submittingRef = useRef(false);
+  const sessionTicketIdRef = useRef(null);
+  const objectUrlsRef = useRef(new Set());
   const [damagePhotos, setDamagePhotos] = useState({
     front: editingTicket?.damagePhotos?.front || null,
     back: editingTicket?.damagePhotos?.back || null,
@@ -61,6 +65,16 @@ export default function LogArrivalModal({
     right: editingTicket?.damagePhotos?.right || null
   });
   const [damageNotes, setDamageNotes] = useState(editingTicket?.damageNotes || '');
+
+  useEffect(() => {
+    const trackedUrls = objectUrlsRef.current;
+    return () => {
+      trackedUrls.forEach((url) => URL.revokeObjectURL(url));
+      trackedUrls.clear();
+    };
+  }, []);
+
+  const isCompressingAny = Object.values(compressingAngles).some(Boolean);
 
   const arePhotosLocked = Boolean(
     editingTicket &&
@@ -76,12 +90,32 @@ export default function LogArrivalModal({
   ];
 
   const handlePhotoUpload = async (angleKey, file) => {
-    if (!file || arePhotosLocked) return;
+    if (!file || arePhotosLocked || submittingRef.current) return;
+    setErrorMsg('');
+    setCompressingAngles((prev) => ({ ...prev, [angleKey]: true }));
     try {
-      const compressed = await compressImageToDataUrl(file);
-      setDamagePhotos(prev => ({ ...prev, [angleKey]: compressed }));
+      const { blob } = await compressArrivalPhoto(file);
+      const previewUrl = URL.createObjectURL(blob);
+      objectUrlsRef.current.add(previewUrl);
+      setDamagePhotos((prev) => {
+        const previous = prev[angleKey];
+        if (previous && typeof previous === 'object' && previous.previewUrl) {
+          URL.revokeObjectURL(previous.previewUrl);
+          objectUrlsRef.current.delete(previous.previewUrl);
+        }
+        return {
+          ...prev,
+          [angleKey]: { blob, previewUrl, uploadedUrl: null }
+        };
+      });
     } catch {
       setErrorMsg(t('errPhotoProcess'));
+    } finally {
+      setCompressingAngles((prev) => {
+        const next = { ...prev };
+        delete next[angleKey];
+        return next;
+      });
     }
   };
 
@@ -158,7 +192,7 @@ export default function LogArrivalModal({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (submittingRef.current) return;
+    if (submittingRef.current || isCompressingAny) return;
     setErrorMsg('');
 
     const cleanRoom = formData.roomNumber.trim();
@@ -237,15 +271,69 @@ export default function LogArrivalModal({
 
       const fullPhone = cleanPhoneNum ? `${formData.countryCode} ${cleanPhoneNum}`.trim() : '';
       const cleanedHook = formData.keyHook ? String(formData.keyHook).trim() : null;
+
+      const targetTicketId =
+        editingTicket && editingTicket.id && editingTicket.id !== 'new'
+          ? editingTicket.id
+          : (sessionTicketIdRef.current || (sessionTicketIdRef.current = createSessionTicketId()));
+
       const cleanedPhotos = {};
-      Object.entries(damagePhotos).forEach(([k, v]) => {
-        if (v) cleanedPhotos[k] = v;
-      });
+      if (!arePhotosLocked) {
+        const entriesToUpload = [];
+        Object.entries(damagePhotos).forEach(([angleKey, entry]) => {
+          if (!entry) return;
+          if (typeof entry === 'string') {
+            cleanedPhotos[angleKey] = entry;
+          } else if (entry.uploadedUrl) {
+            cleanedPhotos[angleKey] = entry.uploadedUrl;
+          } else if (entry.blob) {
+            entriesToUpload.push({ angleKey, blob: entry.blob });
+          }
+        });
+
+        if (entriesToUpload.length > 0) {
+          let completed = 0;
+          setUploadProgress({ done: 0, total: entriesToUpload.length });
+          for (const { angleKey, blob } of entriesToUpload) {
+            let downloadUrl;
+            try {
+              downloadUrl = await uploadArrivalPhoto({
+                venueId,
+                ticketId: targetTicketId,
+                angle: angleKey,
+                fileOrDataUrl: blob,
+                precompressed: true
+              });
+            } catch (uploadErr) {
+              console.error(`Failed to upload ${angleKey} arrival photo:`, uploadErr);
+              setErrorMsg(
+                uploadErr?.code === 'photo/offline'
+                  ? t('errPhotoUploadOffline')
+                  : t('errPhotoUploadFailed')
+              );
+              return;
+            }
+            cleanedPhotos[angleKey] = downloadUrl;
+            setDamagePhotos((prev) => {
+              const curr = prev[angleKey];
+              if (curr && typeof curr === 'object') {
+                return { ...prev, [angleKey]: { ...curr, uploadedUrl: downloadUrl } };
+              }
+              return { ...prev, [angleKey]: downloadUrl };
+            });
+            completed += 1;
+            setUploadProgress({ done: completed, total: entriesToUpload.length });
+          }
+        }
+      }
+
       const hasPhotos = Object.keys(cleanedPhotos).length > 0;
+      const hasStoragePhotos = Object.values(cleanedPhotos).some((url) => isStoragePhotoUrl(url));
 
       const resolvedValetName = valetName || auth.currentUser?.email || 'Valet Staff';
       const resolvedValetPhone = (valetPhone || '').trim();
       const now = Date.now();
+      const photoExpiresAt = hasStoragePhotos ? now + PHOTO_RETENTION_MS : null;
 
       if (editingTicket) {
         const baseUpdates = lockDetails
@@ -277,6 +365,9 @@ export default function LogArrivalModal({
 
         if (!arePhotosLocked) {
           baseUpdates.damagePhotos = hasPhotos ? cleanedPhotos : null;
+          if (photoExpiresAt) {
+            baseUpdates.photoExpiresAt = photoExpiresAt;
+          }
           baseUpdates.damageNotes = damageNotes.trim() || null;
           baseUpdates.photosLocked = true;
           baseUpdates.photosLockedAt = now;
@@ -285,8 +376,8 @@ export default function LogArrivalModal({
         await update(ref(db, `tickets/${editingTicket.id}`), baseUpdates);
         onClose();
       } else {
-        const ticketId = "tk_" + now.toString(36) + "_" + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "").slice(0, 12) : Math.random().toString(36).slice(2, 14));
-        await set(ref(db, `tickets/${ticketId}`), {
+        const ticketId = targetTicketId;
+        const ticketPayload = {
           venueId: venueId,
           plateKey: normalizedPlate,
           guestPhone: fullPhone,
@@ -309,7 +400,11 @@ export default function LogArrivalModal({
           parkedByName: resolvedValetName,
           parkedByPhone: resolvedValetPhone,
           timestamps: { created: now, parkedAt: now, requestedAt: null, retrievedAt: null }
-        });
+        };
+        if (photoExpiresAt) {
+          ticketPayload.photoExpiresAt = photoExpiresAt;
+        }
+        await set(ref(db, `tickets/${ticketId}`), ticketPayload);
 
         if (formData.customerId || prefillVipData || formData.noQrMode) {
           onClose();
@@ -323,6 +418,7 @@ export default function LogArrivalModal({
     } finally {
       submittingRef.current = false;
       setIsSubmitting(false);
+      setUploadProgress(null);
     }
   };
 
@@ -658,7 +754,8 @@ export default function LogArrivalModal({
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '10px' }}>
                 {damageAngles.map(({ key, label }) => {
-                  const preview = damagePhotos[key];
+                  const preview = getPhotoPreviewSrc(damagePhotos[key]);
+                  const isCompressing = Boolean(compressingAngles[key]);
                   if (arePhotosLocked) {
                     return (
                       <div
@@ -679,7 +776,14 @@ export default function LogArrivalModal({
                       >
                         {preview ? (
                           <>
-                            <img src={preview} alt={label} style={{ width: '100%', height: '100%', objectFit: 'cover', opacity: 0.9 }} />
+                            <ArrivalPhotoImage
+                              src={preview}
+                              ticket={editingTicket}
+                              alt={label}
+                              variant="tile"
+                              surface="dark"
+                              style={{ width: '100%', height: '100%', objectFit: 'cover', opacity: 0.9 }}
+                            />
                             <span className="inline-icon-row" style={{ position: 'absolute', bottom: '4px', insetInlineStart: '6px', background: 'rgba(15,23,42,0.88)', color: '#fff', fontSize: '0.68rem', fontWeight: 800, padding: '2px 6px', borderRadius: '6px' }}>
                               <Lock size={10} strokeWidth={2.6} color="#fbbf24" />
                               <span>{label}</span>
@@ -710,18 +814,27 @@ export default function LogArrivalModal({
                         borderRadius: '10px',
                         border: preview ? '1.5px solid var(--accent-green)' : '1.5px dashed var(--card-border)',
                         background: preview ? '#0f172a' : 'var(--card-bg)',
-                        cursor: 'pointer',
-                        overflow: 'hidden'
+                        cursor: isSubmitting || isCompressing ? 'wait' : 'pointer',
+                        overflow: 'hidden',
+                        opacity: isSubmitting ? 0.72 : 1
                       }}
                     >
                       <input
                         type="file"
                         accept="image/*"
                         capture="environment"
+                        disabled={isSubmitting || isCompressing}
                         style={{ display: 'none' }}
-                        onChange={(e) => handlePhotoUpload(key, e.target.files?.[0])}
+                        onChange={(e) => {
+                          handlePhotoUpload(key, e.target.files?.[0]);
+                          e.target.value = '';
+                        }}
                       />
-                      {preview ? (
+                      {isCompressing ? (
+                        <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--accent-green)' }}>
+                          {t('compressingPhoto')}
+                        </span>
+                      ) : preview ? (
                         <>
                           <img src={preview} alt={label} style={{ width: '100%', height: '100%', objectFit: 'cover', opacity: 0.85 }} />
                           <span className="inline-icon-row" style={{ position: 'absolute', bottom: '4px', insetInlineStart: '6px', background: 'rgba(15,23,42,0.85)', color: '#fff', fontSize: '0.68rem', fontWeight: 800, padding: '2px 6px', borderRadius: '6px' }}>
@@ -755,19 +868,19 @@ export default function LogArrivalModal({
               <button
                 type="submit"
                 className="btn-green"
-                disabled={isSubmitting}
-                aria-busy={isSubmitting ? 'true' : 'false'}
+                disabled={isSubmitting || isCompressingAny}
+                aria-busy={isSubmitting || isCompressingAny ? 'true' : 'false'}
                 style={{
                   flex: 2,
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: '8px',
-                  opacity: isSubmitting ? 0.78 : 1,
-                  cursor: isSubmitting ? 'wait' : 'pointer'
+                  opacity: isSubmitting || isCompressingAny ? 0.78 : 1,
+                  cursor: isSubmitting || isCompressingAny ? 'wait' : 'pointer'
                 }}
               >
-                {isSubmitting && (
+                {(isSubmitting || isCompressingAny) && (
                   <span
                     aria-hidden="true"
                     style={{
@@ -782,10 +895,14 @@ export default function LogArrivalModal({
                     }}
                   />
                 )}
-                <span>
-                  {editingTicket && editingTicket.id !== 'new'
-                    ? (lockDetails ? t('updateSpotAndHook') : t('saveUpdate'))
-                    : (prefillVipData || formData.customerId || formData.noQrMode) ? t('parkVehicle') : t('generateTicket')}
+                <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {uploadProgress
+                    ? t('uploadingPhotos', uploadProgress)
+                    : isCompressingAny
+                      ? t('compressingPhoto')
+                      : editingTicket && editingTicket.id !== 'new'
+                        ? (lockDetails ? t('updateSpotAndHook') : t('saveUpdate'))
+                        : (prefillVipData || formData.customerId || formData.noQrMode) ? t('parkVehicle') : t('generateTicket')}
                 </span>
               </button>
               <button type="button" onClick={onClose} disabled={isSubmitting} className="btn-outline" style={{ flex: 1 }}>

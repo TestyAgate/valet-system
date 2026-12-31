@@ -21,6 +21,7 @@ import {
 import { useLanguage } from '../../context/LanguageContext';
 import LanguageSwitcher from '../common/LanguageSwitcher';
 import CustomPromptWidget from '../common/CustomPromptWidget';
+import ArrivalPhotoImage from '../common/ArrivalPhotoImage';
 import LogArrivalModal from '../modals/LogArrivalModal';
 import { useFocusedTicket } from '../../hooks/useFocusedTicket';
 import { useTheme } from '../../context/ThemeContext';
@@ -1737,7 +1738,15 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
                 if (!src) return null;
                 return (
                   <div key={key} style={{ borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--card-border)', background: '#0f172a' }}>
-                    <img src={src} alt={label} style={{ width: '100%', height: '130px', objectFit: 'cover', display: 'block' }} />
+                    <ArrivalPhotoImage
+                      src={src}
+                      ticket={inspectTicket}
+                      alt={label}
+                      variant="card"
+                      surface="dark"
+                      style={{ width: '100%', height: '130px', objectFit: 'cover', display: 'block' }}
+                      fallbackStyle={{ height: '130px' }}
+                    />
                     <div style={{ padding: '6px 10px', color: '#fff', fontSize: '0.76rem', fontWeight: 800, textTransform: 'uppercase' }}>
                       {label}
                     </div>

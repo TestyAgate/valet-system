@@ -1,0 +1,26 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /arrival-photos/{venueId}/{ticketId}/{fileName} {
+      allow list: if false;
+      allow get: if request.auth != null
+        && venueId.matches('^[a-zA-Z0-9_-]{1,64}$')
+        && ticketId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && fileName.matches('^(front|back|left|right)\\.jpg$');
+      allow create: if request.auth != null
+        && venueId.matches('^[a-zA-Z0-9_-]{1,64}$')
+        && ticketId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && fileName.matches('^(front|back|left|right)\\.jpg$')
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
