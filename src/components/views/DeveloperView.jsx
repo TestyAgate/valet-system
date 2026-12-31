@@ -11,6 +11,7 @@ import { ref, onValue, update, set, remove } from 'firebase/database';
 import { getAuth, createUserWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
 import { initializeApp, getApps } from 'firebase/app';
 import CustomConfirmWidget from '../common/CustomConfirmWidget';
+import LanguageSwitcher from '../common/LanguageSwitcher';
 import PasswordStrengthMeter, { evaluatePasswordStrength } from '../common/PasswordStrengthMeter';
 import DevTicketInspectorTab from '../dev/DevTicketInspectorTab';
 import DevTicketInspectorModal from '../dev/DevTicketInspectorModal';
@@ -47,6 +48,10 @@ const sanitizePortfolioId = (val = '') =>
     .replace(/^_+|_+$/g, '')
     .slice(0, 48);
 
+// Platform-wide roles require no venue assignment (add future global roles like 'support' here)
+const PLATFORM_WIDE_ROLES = new Set(['developer']);
+const isPlatformWideRole = (role) => PLATFORM_WIDE_ROLES.has(role);
+
 export default function DeveloperView({ userProfile }) {
   const { isDark, setTheme } = useTheme();
   const [activeTab, setActiveTab] = useState(() => {
@@ -80,6 +85,7 @@ export default function DeveloperView({ userProfile }) {
   const [newStaffPhoneLocked, setNewStaffPhoneLocked] = useState(false);
   const [editingStaff, setEditingStaff] = useState(null);
   const [newStaffPortfolioId, setNewStaffPortfolioId] = useState('');
+  const [isCreatingStaff, setIsCreatingStaff] = useState(false);
 
   // Ticket & Photo Audit tab filters
   const [ticketVenueCategory, setTicketVenueCategory] = useState('all');
@@ -340,13 +346,16 @@ export default function DeveloperView({ userProfile }) {
 
   const handleProvisionUser = async (e) => {
     e.preventDefault();
+    if (isCreatingStaff) return;
+
     const isGroupAdmin = newUserRole === 'group_admin';
+    const isPlatformWide = isPlatformWideRole(newUserRole);
     const cleanPortfolio = isGroupAdmin ? sanitizePortfolioId(newStaffPortfolioId) : '';
 
     if (isGroupAdmin && !cleanPortfolio) {
       return showNotice('Group ID Required', 'Enter or pick a Portfolio / Group ID for this Enterprise Group Admin.', true);
     }
-    if (!isGroupAdmin && !newUserVenue) {
+    if (!isGroupAdmin && !isPlatformWide && !newUserVenue) {
       return showNotice('Venue Required', 'Please select a venue to assign this staff account to.', true);
     }
 
@@ -359,14 +368,19 @@ export default function DeveloperView({ userProfile }) {
       );
     }
 
-    const resolvedVenueId = isGroupAdmin
-      ? (allVenues.find((v) => v.portfolioId === cleanPortfolio)?.id || '')
-      : newUserVenue;
+    const resolvedVenueId = isPlatformWide
+      ? null
+      : isGroupAdmin
+        ? (allVenues.find((v) => v.portfolioId === cleanPortfolio)?.id || null)
+        : newUserVenue;
+
+    setIsCreatingStaff(true);
+    let secondaryAuth = null;
 
     try {
       const appOptions = auth.app.options;
       const secondaryApp = getApps().find((app) => app.name === 'StaffCreator') || initializeApp(appOptions, 'StaffCreator');
-      const secondaryAuth = getAuth(secondaryApp);
+      secondaryAuth = getAuth(secondaryApp);
 
       const userCredential = await createUserWithEmailAndPassword(secondaryAuth, newEmail, newPassword);
       const newUid = userCredential.user.uid;
@@ -378,9 +392,9 @@ export default function DeveloperView({ userProfile }) {
         name: newStaffName.trim(),
         phone: newStaffPhone.trim(),
         phoneLocked: Boolean(newStaffPhoneLocked && newStaffPhone.trim()),
+        createdAt: Date.now(),
         ...(cleanPortfolio ? { portfolioId: cleanPortfolio } : {})
       });
-      await secondaryAuth.signOut();
 
       const createdEmail = newEmail;
       setNewEmail('');
@@ -389,15 +403,25 @@ export default function DeveloperView({ userProfile }) {
       setNewStaffPhone('');
       setNewStaffPhoneLocked(false);
       setNewStaffPortfolioId('');
+      if (isPlatformWide) {
+        setNewUserVenue('');
+      }
       showNotice(
         'Account Created',
-        isGroupAdmin
-          ? `Enterprise Group Admin login for ${createdEmail} is ready for group "${cleanPortfolio}".`
-          : `Staff login for ${createdEmail} has been provisioned and linked to ${resolvedVenueId}.`,
+        isPlatformWide
+          ? `Platform-Wide account for ${createdEmail} is ready (Global access — no venue assigned).`
+          : isGroupAdmin
+            ? `Enterprise Group Admin login for ${createdEmail} is ready for group "${cleanPortfolio}".`
+            : `Staff login for ${createdEmail} has been provisioned and linked to ${resolvedVenueId}.`,
         false
       );
     } catch (error) {
       showNotice('Creation Error', error.message, true);
+    } finally {
+      if (secondaryAuth) {
+        await secondaryAuth.signOut().catch(() => {});
+      }
+      setIsCreatingStaff(false);
     }
   };
 
@@ -406,21 +430,27 @@ export default function DeveloperView({ userProfile }) {
     if (!editingStaff) return;
     const cleanPhone = (editingStaff.phone || '').trim();
     const isGroupAdmin = editingStaff.role === 'group_admin';
+    const isPlatformWide = isPlatformWideRole(editingStaff.role);
     const cleanPortfolio = isGroupAdmin ? sanitizePortfolioId(editingStaff.portfolioId) : '';
 
     if (isGroupAdmin && !cleanPortfolio) {
       return showNotice('Group ID Required', 'Enter or pick a Portfolio / Group ID for an Enterprise Group Admin.', true);
     }
 
-    await update(ref(db, `users/${editingStaff.uid}`), {
+    const updates = {
       name: (editingStaff.name || '').trim(),
       phone: cleanPhone,
       phoneLocked: Boolean(editingStaff.phoneLocked && cleanPhone),
       role: editingStaff.role,
       portfolioId: cleanPortfolio || null
-    });
+    };
+    if (isPlatformWide && editingStaff.clearLegacyVenue) {
+      updates.venueId = null;
+    }
+
+    await update(ref(db, `users/${editingStaff.uid}`), updates);
     setEditingStaff(null);
-    showNotice('Staff Updated', 'Staff profile, role, phone lock, and portfolio group saved.', false);
+    showNotice('Staff Updated', 'Staff profile, role, phone lock, and scope saved.', false);
   };
 
   const promptDeleteTicket = (ticket) => {
@@ -740,6 +770,11 @@ export default function DeveloperView({ userProfile }) {
                   : 'Sign in on iPhone to Arm Push'}
               </span>
             </span>
+            <LanguageSwitcher
+              className="dev-lang-toggle-btn"
+              iconSize={16}
+              iconColor="#34d399"
+            />
             <button
               type="button"
               onClick={() => setTheme(isDark ? 'light' : 'dark')}
@@ -835,7 +870,7 @@ export default function DeveloperView({ userProfile }) {
 
             return (
               <div className="animate-slide-up" style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '20px' }}>
-                <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'left', boxSizing: 'border-box', background: '#ffffff' }}>
+                <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'start', boxSizing: 'border-box', background: '#ffffff' }}>
                   <h3 style={{ marginTop: 0, fontWeight: 800, color: 'var(--dev-black)' }}>Add New Client Venue</h3>
                   <form onSubmit={handleCreateVenue} style={{ display: 'flex', gap: '12px', alignItems: 'flex-start', flexWrap: 'wrap' }}>
                     <input placeholder="Venue ID (e.g. venue_002)" required className="vibrant-input dev-focus" value={newVenueId} onChange={(e) => setNewVenueId(e.target.value.toLowerCase().replace(/\s+/g, '_'))} style={{ flex: 1, minWidth: '140px' }} />
@@ -1073,7 +1108,7 @@ export default function DeveloperView({ userProfile }) {
             return (
               <div className="animate-slide-up" style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '20px' }}>
                 {/* HEADER & FILTERS */}
-                <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'left', boxSizing: 'border-box', background: '#ffffff' }}>
+                <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'start', boxSizing: 'border-box', background: '#ffffff' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px', marginBottom: '16px' }}>
                     <div>
                       <span className="inline-icon-row" style={{ fontSize: '0.74rem', fontWeight: 800, color: '#059669', textTransform: 'uppercase', letterSpacing: '1px' }}>
@@ -1153,7 +1188,7 @@ export default function DeveloperView({ userProfile }) {
                             borderRadius: '18px',
                             padding: '22px',
                             boxShadow: 'var(--shadow-lg)',
-                            borderLeft: `5px solid ${statusMeta.color}`,
+                            borderInlineStart: `5px solid ${statusMeta.color}`,
                             display: 'flex',
                             flexDirection: 'column',
                             gap: '16px'
@@ -1352,13 +1387,15 @@ export default function DeveloperView({ userProfile }) {
               if (staffRoleFilter !== 'all' && u.role !== staffRoleFilter) return false;
               if (!q) return true;
               const vName = (venueNameMap[u.venueId] || u.venueId || '').toLowerCase();
+              const scopeText = isPlatformWideRole(u.role) ? 'platform-wide global' : '';
               return (
                 (u.email || '').toLowerCase().includes(q) ||
                 (u.name || '').toLowerCase().includes(q) ||
                 (u.uid || '').toLowerCase().includes(q) ||
                 (u.role || '').toLowerCase().includes(q) ||
                 (u.portfolioId || '').toLowerCase().includes(q) ||
-                vName.includes(q)
+                vName.includes(q) ||
+                scopeText.includes(q)
               );
             };
 
@@ -1374,14 +1411,20 @@ export default function DeveloperView({ userProfile }) {
 
             const isFilteringStaff = staffRoleFilter !== 'all' || Boolean(q);
             const knownVenueIds = new Set(allVenues.map((v) => v.id));
-            const unassignedStaff = staffUsers.filter((u) => (!u.venueId || !knownVenueIds.has(u.venueId)) && matchesStaff(u));
+            const platformWideStaff = staffUsers.filter(
+              (u) => isPlatformWideRole(u.role) && (!u.venueId || !knownVenueIds.has(u.venueId)) && matchesStaff(u)
+            );
+            const unassignedVenueStaff = staffUsers.filter(
+              (u) => !isPlatformWideRole(u.role) && (!u.venueId || !knownVenueIds.has(u.venueId)) && matchesStaff(u)
+            );
+            const isNewRolePlatformWide = isPlatformWideRole(newUserRole);
 
             return (
               <div className="animate-slide-up" style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '20px' }}>
-                <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'left', boxSizing: 'border-box', background: '#ffffff' }}>
+                <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'start', boxSizing: 'border-box', background: '#ffffff' }}>
                   <h3 style={{ marginTop: 0, fontWeight: 800, color: 'var(--dev-black)' }}>Create Staff Account</h3>
                   <p style={{ color: 'var(--text-muted)', marginBottom: '16px', fontWeight: 500 }}>
-                    Generate logins for hotel managers, hostesses, wash teams, and valets here. They cannot create accounts themselves.
+                    Generate logins for hotel managers, hostesses, wash teams, valets, and platform-wide developers here. They cannot create accounts themselves.
                   </p>
 
                   <input type="email" style={{ display: 'none' }} />
@@ -1398,7 +1441,18 @@ export default function DeveloperView({ userProfile }) {
                       <span>Lock Phone Number</span>
                     </label>
 
-                    <select className="vibrant-input dev-focus" value={newUserRole} onChange={(e) => setNewUserRole(e.target.value)} style={{ flex: 1, minWidth: '215px' }}>
+                    <select
+                      className="vibrant-input dev-focus"
+                      value={newUserRole}
+                      onChange={(e) => {
+                        const nextRole = e.target.value;
+                        setNewUserRole(nextRole);
+                        if (isPlatformWideRole(nextRole)) {
+                          setNewUserVenue('');
+                        }
+                      }}
+                      style={{ flex: 1, minWidth: '215px' }}
+                    >
                       <option value="valet_runner">Valet Runner</option>
                       <option value="wash_team">Wash Team</option>
                       <option value="hostess">Restaurant Hostess (Bill-Sync)</option>
@@ -1418,6 +1472,16 @@ export default function DeveloperView({ userProfile }) {
                         style={{ flex: 1, minWidth: '210px' }}
                         autoComplete="off"
                       />
+                    ) : isNewRolePlatformWide ? (
+                      <div
+                        className="dev-scope-input-pill"
+                        style={{ flex: 1, minWidth: '220px' }}
+                        role="status"
+                        aria-live="polite"
+                      >
+                        <Globe size={16} aria-hidden="true" />
+                        <span>Platform-Wide (No Venue Required)</span>
+                      </div>
                     ) : (
                       <select
                         className="vibrant-input dev-focus"
@@ -1437,11 +1501,12 @@ export default function DeveloperView({ userProfile }) {
 
                     <button
                       type="submit"
-                      disabled={Boolean(newPassword) && !staffPwStrength.isAcceptable}
+                      disabled={isCreatingStaff || (Boolean(newPassword) && !staffPwStrength.isAcceptable)}
                       className="btn-dev"
-                      style={{ width: 'auto', whiteSpace: 'nowrap' }}
+                      style={{ width: 'auto', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '8px', minHeight: '44px' }}
                     >
-                      Create Account
+                      {isCreatingStaff && <span className="dev-spinner" aria-hidden="true" />}
+                      <span>{isCreatingStaff ? 'Creating...' : 'Create Account'}</span>
                     </button>
                   </form>
 
@@ -1453,7 +1518,7 @@ export default function DeveloperView({ userProfile }) {
                 </div>
 
                 {/* STAFF ROLE CATEGORIES & SEARCH BAR */}
-                <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'left', padding: '18px 22px', boxSizing: 'border-box', background: '#ffffff' }}>
+                <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'start', padding: '18px 22px', boxSizing: 'border-box', background: '#ffffff' }}>
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
                     <button type="button" style={lightPillStyle(staffRoleFilter === 'all')} onClick={() => setStaffRoleFilter('all')}>All Staff ({roleCounts.all})</button>
                     <button type="button" style={lightPillStyle(staffRoleFilter === 'valet_runner')} onClick={() => setStaffRoleFilter('valet_runner')}>
@@ -1477,7 +1542,7 @@ export default function DeveloperView({ userProfile }) {
                   </div>
                   <input
                     type="text"
-                    placeholder="Search staff by email, UID, role, portfolio group, or venue name..."
+                    placeholder="Search staff by email, UID, role, portfolio group, platform-wide, or venue name..."
                     className="vibrant-input dev-focus"
                     value={staffSearch}
                     onChange={(e) => setStaffSearch(e.target.value)}
@@ -1485,15 +1550,94 @@ export default function DeveloperView({ userProfile }) {
                   />
                 </div>
 
+                {platformWideStaff.length > 0 && (
+                  <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'start', padding: 0, overflow: 'hidden', boxSizing: 'border-box', background: '#ffffff' }}>
+                    <div style={{ background: '#f8fafc', padding: '14px 22px', borderBottom: '1px solid var(--card-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                      <h3 className="inline-icon-row" style={{ margin: 0, fontWeight: 800, color: 'var(--dev-black)' }}>
+                        <Globe size={17} color="#059669" aria-hidden="true" />
+                        <span>Platform-Wide / Global Staff</span>
+                      </h3>
+                      <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#065f46' }}>{platformWideStaff.length} active</span>
+                    </div>
+                    <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+                      <table className="luxury-table" style={{ boxShadow: 'none', borderRadius: 0 }}>
+                        <thead><tr><th>Staff / Email</th><th>Assigned Role</th><th>Venue / Scope</th><th>Phone & Active Shift</th><th>Account Actions</th></tr></thead>
+                        <tbody>
+                          {platformWideStaff.map((u) => (
+                            <tr key={u.uid}>
+                              <td>
+                                <div style={{ fontWeight: '800', color: 'var(--dev-black)' }}>{u.name || u.email || 'Unknown Email'}</div>
+                                {u.name && (
+                                  <div dir="ltr" style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--accent-blue)', unicodeBidi: 'isolate' }}>
+                                    {u.email}
+                                  </div>
+                                )}
+                                <div dir="ltr" style={{ fontFamily: 'monospace', color: 'var(--text-muted)', fontSize: '0.76rem', unicodeBidi: 'isolate' }}>
+                                  {u.uid}
+                                </div>
+                              </td>
+                              <td style={{ fontWeight: '700', textTransform: 'capitalize', color: 'var(--dev-black)' }}>
+                                <div>{(u.role || 'none').replace('_', ' ')}</div>
+                              </td>
+                              <td>
+                                <span className="dev-scope-badge dev-scope-badge--global">
+                                  <Globe size={12} aria-hidden="true" />
+                                  <span>Platform-Wide</span>
+                                </span>
+                              </td>
+                              <td>
+                                <div className="inline-icon-row" style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--dev-black)' }}>
+                                  <Phone size={13} color="var(--accent-green)" aria-hidden="true" />
+                                  <span dir="ltr" style={{ unicodeBidi: 'isolate' }}>{u.phone || 'Not set'}</span>
+                                  {u.phoneLocked && (
+                                    <span className="inline-icon-row" style={{ background: '#fef3c7', color: '#92400e', padding: '2px 7px', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 800 }}>
+                                      <Lock size={10} aria-hidden="true" /><span>Locked</span>
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td>
+                                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                                  <button
+                                    onClick={() =>
+                                      setEditingStaff({
+                                        uid: u.uid,
+                                        email: u.email || '',
+                                        role: u.role || '',
+                                        venueId: u.venueId || '',
+                                        name: u.name || '',
+                                        phone: u.phone || '',
+                                        phoneLocked: Boolean(u.phoneLocked),
+                                        portfolioId: u.portfolioId || '',
+                                        clearLegacyVenue: false
+                                      })
+                                    }
+                                    className="btn-outline"
+                                    style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}
+                                  >
+                                    Edit Profile
+                                  </button>
+                                  <button onClick={() => handleResetPassword(u.email)} className="btn-outline" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>Reset Pass</button>
+                                  <button onClick={() => promptDeleteStaff(u.uid, u.email)} className="btn-action" style={{ padding: '6px 12px', fontSize: '0.8rem', boxShadow: 'none', width: 'auto' }}>Delete</button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
                 {allVenues.map((venue) => {
                   const venueUsers = staffUsers.filter((u) => u.venueId === venue.id && matchesStaff(u));
                   if (isFilteringStaff && venueUsers.length === 0) return null;
 
                   return (
-                    <div key={venue.id} className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'left', padding: 0, overflow: 'hidden', boxSizing: 'border-box', background: '#ffffff' }}>
+                    <div key={venue.id} className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'start', padding: 0, overflow: 'hidden', boxSizing: 'border-box', background: '#ffffff' }}>
                       <div style={{ background: '#f8fafc', padding: '14px 22px', borderBottom: '1px solid var(--card-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                         <h3 style={{ margin: 0, fontWeight: 800, color: 'var(--dev-black)' }}>
-                          {venue.name} <span style={{ color: 'var(--text-muted)', fontSize: '0.95rem', fontWeight: 500 }}>({venue.id})</span>
+                          {venue.name} <span dir="ltr" style={{ color: 'var(--text-muted)', fontSize: '0.95rem', fontWeight: 500, unicodeBidi: 'isolate' }}>({venue.id})</span>
                         </h3>
                         <span style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-muted)' }}>{venueUsers.length} active</span>
                       </div>
@@ -1508,11 +1652,23 @@ export default function DeveloperView({ userProfile }) {
                                 <tr key={u.uid}>
                                   <td>
                                     <div style={{ fontWeight: '800', color: 'var(--dev-black)' }}>{u.name || u.email || 'Unknown Email'}</div>
-                                    {u.name && <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--accent-blue)' }}>{u.email}</div>}
-                                    <div style={{ fontFamily: 'monospace', color: 'var(--text-muted)', fontSize: '0.76rem' }}>{u.uid}</div>
+                                    {u.name && (
+                                      <div dir="ltr" style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--accent-blue)', unicodeBidi: 'isolate' }}>
+                                        {u.email}
+                                      </div>
+                                    )}
+                                    <div dir="ltr" style={{ fontFamily: 'monospace', color: 'var(--text-muted)', fontSize: '0.76rem', unicodeBidi: 'isolate' }}>
+                                      {u.uid}
+                                    </div>
                                   </td>
                                   <td style={{ fontWeight: '700', textTransform: 'capitalize', color: 'var(--dev-black)' }}>
                                     <div>{(u.role || 'none').replace('_', ' ')}</div>
+                                    {isPlatformWideRole(u.role) && (
+                                      <span className="dev-scope-badge dev-scope-badge--global" style={{ marginTop: '4px' }}>
+                                        <Globe size={11} aria-hidden="true" />
+                                        <span>Platform-Wide</span>
+                                      </span>
+                                    )}
                                     {u.portfolioId && (
                                       <span
                                         className="inline-icon-row"
@@ -1534,11 +1690,11 @@ export default function DeveloperView({ userProfile }) {
                                   </td>
                                   <td>
                                     <div className="inline-icon-row" style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--dev-black)' }}>
-                                      <Phone size={13} color="var(--accent-green)" />
-                                      <span>{u.phone || 'Not set'}</span>
+                                      <Phone size={13} color="var(--accent-green)" aria-hidden="true" />
+                                      <span dir="ltr" style={{ unicodeBidi: 'isolate' }}>{u.phone || 'Not set'}</span>
                                       {u.phoneLocked && (
-                                        <span className="inline-icon-row" style={{ background: '#fef3c7', color: '#b45309', padding: '2px 7px', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 800 }}>
-                                          <Lock size={10} /><span>Locked</span>
+                                        <span className="inline-icon-row" style={{ background: '#fef3c7', color: '#92400e', padding: '2px 7px', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 800 }}>
+                                          <Lock size={10} aria-hidden="true" /><span>Locked</span>
                                         </span>
                                       )}
                                     </div>
@@ -1560,7 +1716,8 @@ export default function DeveloperView({ userProfile }) {
                                             name: u.name || '',
                                             phone: u.phone || '',
                                             phoneLocked: Boolean(u.phoneLocked),
-                                            portfolioId: u.portfolioId || ''
+                                            portfolioId: u.portfolioId || '',
+                                            clearLegacyVenue: false
                                           })
                                         }
                                         className="btn-outline"
@@ -1582,40 +1739,40 @@ export default function DeveloperView({ userProfile }) {
                   );
                 })}
 
-                {unassignedStaff.length > 0 && (
-                  <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'left', padding: 0, overflow: 'hidden', boxSizing: 'border-box', background: '#ffffff' }}>
+                {unassignedVenueStaff.length > 0 && (
+                  <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'start', padding: 0, overflow: 'hidden', boxSizing: 'border-box', background: '#ffffff' }}>
                     <div style={{ background: '#f8fafc', padding: '14px 22px', borderBottom: '1px solid var(--card-border)' }}>
-                      <h3 style={{ margin: 0, fontWeight: 800, color: 'var(--dev-black)' }}>HQ / Unassigned Staff ({unassignedStaff.length})</h3>
+                      <h3 style={{ margin: 0, fontWeight: 800, color: 'var(--dev-black)' }}>Portfolio / Unassigned Venue Staff ({unassignedVenueStaff.length})</h3>
                     </div>
                     <div style={{ overflowX: 'auto' }}>
                       <table className="luxury-table" style={{ boxShadow: 'none', borderRadius: 0 }}>
-                        <thead><tr><th>Email / UID</th><th>Assigned Role</th><th>Account Actions</th></tr></thead>
+                        <thead><tr><th>Email / UID</th><th>Assigned Role</th><th>Venue / Scope</th><th>Account Actions</th></tr></thead>
                         <tbody>
-                          {unassignedStaff.map((u) => (
+                          {unassignedVenueStaff.map((u) => (
                             <tr key={u.uid}>
                               <td>
                                 <div style={{ fontWeight: '800', color: 'var(--dev-black)' }}>{u.name || u.email || 'Unknown Email'}</div>
-                                {u.name && <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--accent-blue)' }}>{u.email}</div>}
-                                <div style={{ fontFamily: 'monospace', color: 'var(--text-muted)', fontSize: '0.8rem' }}>{u.uid}</div>
+                                {u.name && (
+                                  <div dir="ltr" style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--accent-blue)', unicodeBidi: 'isolate' }}>
+                                    {u.email}
+                                  </div>
+                                )}
+                                <div dir="ltr" style={{ fontFamily: 'monospace', color: 'var(--text-muted)', fontSize: '0.8rem', unicodeBidi: 'isolate' }}>
+                                  {u.uid}
+                                </div>
                               </td>
                               <td style={{ fontWeight: '700', textTransform: 'capitalize', color: 'var(--dev-black)' }}>
                                 <div>{(u.role || 'none').replace('_', ' ')}</div>
-                                {u.portfolioId && (
-                                  <span
-                                    className="inline-icon-row"
-                                    style={{
-                                      marginTop: '4px',
-                                      background: '#ede9fe',
-                                      color: '#6d28d9',
-                                      padding: '2px 8px',
-                                      borderRadius: '999px',
-                                      fontSize: '0.7rem',
-                                      fontWeight: 800,
-                                      textTransform: 'none'
-                                    }}
-                                  >
-                                    <Layers size={11} />
+                              </td>
+                              <td>
+                                {u.portfolioId ? (
+                                  <span className="dev-scope-badge dev-scope-badge--portfolio">
+                                    <Layers size={11} aria-hidden="true" />
                                     <span>Group: {u.portfolioId}</span>
+                                  </span>
+                                ) : (
+                                  <span className="dev-scope-badge dev-scope-badge--unassigned">
+                                    <span>Unassigned Venue</span>
                                   </span>
                                 )}
                               </td>
@@ -1631,7 +1788,8 @@ export default function DeveloperView({ userProfile }) {
                                         name: u.name || '',
                                         phone: u.phone || '',
                                         phoneLocked: Boolean(u.phoneLocked),
-                                        portfolioId: u.portfolioId || ''
+                                        portfolioId: u.portfolioId || '',
+                                        clearLegacyVenue: false
                                       })
                                     }
                                     className="btn-outline"
@@ -2021,7 +2179,7 @@ export default function DeveloperView({ userProfile }) {
                               return (
                                 <tr key={i}>
                                   <td style={{ fontWeight: 600, color: 'var(--dev-black)' }}>
-                                    {date} <span style={{ color: 'var(--text-muted)', fontWeight: 500, marginLeft: '4px' }}>{time}</span>
+                                    {date} <span style={{ color: 'var(--text-muted)', fontWeight: 500, marginInlineStart: '4px' }}>{time}</span>
                                   </td>
                                   <td style={{ fontWeight: 700, color: 'var(--dev-black)' }}>{row.venueName}</td>
                                   <td style={{ fontWeight: 800, color: row.type === 'Car Wash' ? 'var(--accent-blue)' : row.type === 'EV Charge' ? '#f59e0b' : 'var(--accent-green)' }}>
@@ -2092,7 +2250,7 @@ export default function DeveloperView({ userProfile }) {
                               return (
                                 <tr key={u.uid}>
                                   <td style={{ fontWeight: 600, color: 'var(--dev-black)' }}>
-                                    {date} <span style={{ color: 'var(--text-muted)', fontWeight: 500, marginLeft: '4px' }}>{time}</span>
+                                    {date} <span style={{ color: 'var(--text-muted)', fontWeight: 500, marginInlineStart: '4px' }}>{time}</span>
                                   </td>
                                   <td style={{ fontWeight: 800, color: 'var(--dev-black)' }}>{u.name || 'VIP Member'}</td>
                                   <td style={{ fontWeight: 600, color: 'var(--text-muted)' }}>{u.email || 'No Email'}</td>
@@ -2130,7 +2288,7 @@ export default function DeveloperView({ userProfile }) {
           {/* ===================== 4. CUSTOMERS & SUPPORT ===================== */}
           {activeTab === 'customers' && (() => {
             const customerList = allUsers.filter(
-              (u) => u.role === 'customer' || (!u.venueId && u.role !== 'developer' && u.role !== 'group_admin')
+              (u) => u.role === 'customer' || (!u.venueId && !isPlatformWideRole(u.role) && u.role !== 'group_admin')
             );
             const getLiveTicket = (c) => {
               const cars = c.garage ? Object.values(c.garage) : [];
@@ -2169,7 +2327,7 @@ export default function DeveloperView({ userProfile }) {
 
             return (
               <div className="animate-slide-up" style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '20px' }}>
-                <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'left', boxSizing: 'border-box', background: '#ffffff' }}>
+                <div className="vibrant-card" style={{ maxWidth: '100%', textAlign: 'start', boxSizing: 'border-box', background: '#ffffff' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px', marginBottom: '16px' }}>
                     <div>
                       <h3 style={{ margin: 0, fontWeight: 800, color: 'var(--dev-black)' }}>Customer Support & Account Directory</h3>
@@ -2358,7 +2516,7 @@ export default function DeveloperView({ userProfile }) {
 
         return (
           <div className="modal-overlay" onClick={() => setVipTrackerUser(null)}>
-            <div className="vibrant-card animate-scale-in" style={{ maxWidth: '580px', textAlign: 'left', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="vibrant-card animate-scale-in" style={{ maxWidth: '580px', textAlign: 'start', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', marginBottom: '16px' }}>
                 <div>
                   <span className="inline-icon-row" style={{ fontSize: '0.74rem', fontWeight: 800, color: '#f59e0b', textTransform: 'uppercase', letterSpacing: '1px' }}>
@@ -2441,7 +2599,7 @@ export default function DeveloperView({ userProfile }) {
       {/* EDIT VENUE, PLAN & PRICING MODAL */}
       {editingVenue && (
         <div className="modal-overlay" onClick={() => setEditingVenue(null)}>
-          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '460px', textAlign: 'left' }} onClick={(e) => e.stopPropagation()}>
+          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '460px', textAlign: 'start' }} onClick={(e) => e.stopPropagation()}>
             <h3 style={{ marginTop: 0, fontWeight: 800 }}>Edit Venue, Plan & Pricing</h3>
             <form onSubmit={handleSaveVenueEdit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <input className="vibrant-input" placeholder="Display Name" required value={editingVenue.name} onChange={(e) => setEditingVenue({ ...editingVenue, name: e.target.value })} />
@@ -2513,10 +2671,28 @@ export default function DeveloperView({ userProfile }) {
       {/* EDIT STAFF PHONE & LOCK MODAL */}
       {editingStaff && (
         <div className="modal-overlay" onClick={() => setEditingStaff(null)}>
-          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '430px', textAlign: 'left', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
+          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '430px', textAlign: 'start', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
             <h3 style={{ margin: '0 0 6px 0', fontWeight: 900 }}>Staff Profile & Phone Lock</h3>
-            <p style={{ margin: '0 0 16px 0', fontSize: '0.84rem', color: 'var(--text-muted)', fontWeight: 600 }}>{editingStaff.email}</p>
+            <p dir="ltr" style={{ margin: '0 0 16px 0', fontSize: '0.84rem', color: 'var(--text-muted)', fontWeight: 600, unicodeBidi: 'isolate' }}>{editingStaff.email}</p>
             <form onSubmit={handleSaveStaffEdit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {isPlatformWideRole(editingStaff.role) && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px', borderRadius: '12px', background: '#ecfdf5', border: '1px solid #059669' }}>
+                  <div className="inline-icon-row" style={{ fontSize: '0.82rem', fontWeight: 800, color: '#065f46' }}>
+                    <Globe size={14} aria-hidden="true" />
+                    <span>Scope: Platform-Wide (Global — No Venue Required)</span>
+                  </div>
+                  {editingStaff.venueId && (
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', fontWeight: 700, color: '#065f46', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(editingStaff.clearLegacyVenue)}
+                        onChange={(e) => setEditingStaff({ ...editingStaff, clearLegacyVenue: e.target.checked })}
+                      />
+                      <span>Remove legacy venue assignment (<span dir="ltr" style={{ unicodeBidi: 'isolate' }}>{editingStaff.venueId}</span>)</span>
+                    </label>
+                  )}
+                </div>
+              )}
               <input
                 className="vibrant-input"
                 placeholder="Default Staff Name"
