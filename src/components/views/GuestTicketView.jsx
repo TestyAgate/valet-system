@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import {
   ArrowLeft, ArrowRight, Clock, Droplets, Sparkles, Plug, Zap,
   BatteryCharging, ShieldCheck, Snowflake, Flame, MessageCircle, Crown,
-  Star, Camera, X, Banknote, CheckCircle2
+  Star, Camera, X, Banknote, CheckCircle2, QrCode, Ticket
 } from 'lucide-react';
 import { db } from '../../firebase';
 import { ref, onValue, update, get } from 'firebase/database';
@@ -24,14 +24,35 @@ const RATING_COMPLIMENTS = [
 ];
 const COMPLIMENT_KEY_MAP = Object.fromEntries(RATING_COMPLIMENTS.map((c) => [c.value, c.key]));
 
+const extractTicketKey = (raw) => {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.includes('ticket=')) {
+    try {
+      const queryPart = trimmed.includes('?') ? trimmed.split('?')[1] : trimmed;
+      const extracted = new URLSearchParams(queryPart).get('ticket');
+      if (extracted) return extracted.trim();
+    } catch {
+      // Fall back to trimmed value
+    }
+  }
+  return trimmed;
+};
+
+const isSafeRtdbKey = (key) => Boolean(key) && !/[.#$[\]/]/.test(key);
+const isExpressPassCode = (key) => /^(?:VIP-)?\d{3,6}$/i.test(key);
+
 export default function GuestTicketView({ ticketId, onBack }) {
   const { t, isRtl } = useLanguage();
   const paymentsEnabled = BRAND_CONFIG.enableInAppPayments;
-  const [ticket, setTicket] = useState(null);
+  const normalizedTicketId = extractTicketKey(ticketId);
+  const safeKey = isSafeRtdbKey(normalizedTicketId);
+  const [ticketState, setTicketState] = useState({ id: null, data: null, loaded: false });
+  const ticket = ticketState.id === normalizedTicketId ? ticketState.data : null;
+  const loading = safeKey && (ticketState.id !== normalizedTicketId || !ticketState.loaded);
   const prevStatusRef = useRef({ status: null, wash: null, ev: null });
   const [venueSettings, setVenueSettings] = useState(DEFAULT_VENUE_SETTINGS);
   const [venueName, setVenueName] = useState('');
-  const [loading, setLoading] = useState(true);
 
   const [showRequestModal, setShowRequestModal] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
@@ -52,59 +73,69 @@ export default function GuestTicketView({ ticketId, onBack }) {
   const [submittingRating, setSubmittingRating] = useState(false);
 
   useEffect(() => {
-    const unsubscribeTicket = onValue(ref(db, `tickets/${ticketId}`), (snapshot) => {
-      if (snapshot.exists()) {
-        const data = snapshot.val();
-        setTicket(data);
-        get(ref(db, `venues/${data.venueId}/settings`)).then((snap) => {
-          if (snap.exists()) {
-            const s = snap.val();
-            setVenueSettings(s);
-            if (Array.isArray(s.returnLocations) && s.returnLocations.length > 0) {
-              setRequestDetails((prev) =>
-                s.returnLocations.includes(prev.location)
-                  ? prev
-                  : { ...prev, location: s.returnLocations[0] }
-              );
-            }
-          }
-        });
-        get(ref(db, `venues/${data.venueId}/name`)).then((snap) => {
-          if (snap.exists()) setVenueName(snap.val());
-        });
+    prevStatusRef.current = { status: null, wash: null, ev: null };
+    if (!safeKey) return undefined;
 
-        const prev = prevStatusRef.current;
-        if (prev.status !== null) {
-          if (data.status !== prev.status) {
-            if (data.status === 'incoming') {
-              triggerPushNotification(t('onTheWay'), `${data.vehicle?.make || ''} → ${data.returnLocation || 'Main Entrance'}`);
-            } else if (data.status === 'ready') {
-              triggerPushNotification(t('readyAtDoor'), `${data.vehicle?.make || ''} → ${data.returnLocation || 'Main Entrance'}`);
-            } else if (data.status === 'retrieved') {
-              triggerPushNotification(t('vehicleDelivered'), paymentsEnabled ? t('tipPromptDesc') : t('vehicleDeliveredNoTip'));
+    const unsubscribeTicket = onValue(
+      ref(db, `tickets/${normalizedTicketId}`),
+      (snapshot) => {
+        if (snapshot.exists()) {
+          const data = snapshot.val();
+          setTicketState({ id: normalizedTicketId, data, loaded: true });
+          get(ref(db, `venues/${data.venueId}/settings`)).then((snap) => {
+            if (snap.exists()) {
+              const s = snap.val();
+              setVenueSettings(s);
+              if (Array.isArray(s.returnLocations) && s.returnLocations.length > 0) {
+                setRequestDetails((prev) =>
+                  s.returnLocations.includes(prev.location)
+                    ? prev
+                    : { ...prev, location: s.returnLocations[0] }
+                );
+              }
+            }
+          });
+          get(ref(db, `venues/${data.venueId}/name`)).then((snap) => {
+            if (snap.exists()) setVenueName(snap.val());
+          });
+
+          const prev = prevStatusRef.current;
+          if (prev.status !== null) {
+            if (data.status !== prev.status) {
+              if (data.status === 'incoming') {
+                triggerPushNotification(t('onTheWay'), `${data.vehicle?.make || ''} → ${data.returnLocation || 'Main Entrance'}`);
+              } else if (data.status === 'ready') {
+                triggerPushNotification(t('readyAtDoor'), `${data.vehicle?.make || ''} → ${data.returnLocation || 'Main Entrance'}`);
+              } else if (data.status === 'retrieved') {
+                triggerPushNotification(t('vehicleDelivered'), paymentsEnabled ? t('tipPromptDesc') : t('vehicleDeliveredNoTip'));
+              }
+            }
+            if (data.washStatus !== prev.wash) {
+              if (data.washStatus === 'washing') {
+                triggerPushNotification(t('washingNow'), `${data.vehicle?.make || ''}`);
+              } else if (data.washStatus === 'completed') {
+                triggerPushNotification(t('shiningReady'), `${data.vehicle?.make || ''}`);
+              }
+            }
+            if (data.evStatus !== prev.ev) {
+              if (data.evStatus === 'charging') {
+                triggerPushNotification(t('chargingInProgress'), `${data.vehicle?.make || ''}`);
+              } else if (data.evStatus === 'completed') {
+                triggerPushNotification(t('chargedAndReady'), `${data.vehicle?.make || ''}`);
+              }
             }
           }
-          if (data.washStatus !== prev.wash) {
-            if (data.washStatus === 'washing') {
-              triggerPushNotification(t('washingNow'), `${data.vehicle?.make || ''}`);
-            } else if (data.washStatus === 'completed') {
-              triggerPushNotification(t('shiningReady'), `${data.vehicle?.make || ''}`);
-            }
-          }
-          if (data.evStatus !== prev.ev) {
-            if (data.evStatus === 'charging') {
-              triggerPushNotification(t('chargingInProgress'), `${data.vehicle?.make || ''}`);
-            } else if (data.evStatus === 'completed') {
-              triggerPushNotification(t('chargedAndReady'), `${data.vehicle?.make || ''}`);
-            }
-          }
+          prevStatusRef.current = { status: data.status, wash: data.washStatus, ev: data.evStatus };
+        } else {
+          setTicketState({ id: normalizedTicketId, data: null, loaded: true });
         }
-        prevStatusRef.current = { status: data.status, wash: data.washStatus, ev: data.evStatus };
+      },
+      () => {
+        setTicketState({ id: normalizedTicketId, data: null, loaded: true });
       }
-      setLoading(false);
-    });
+    );
     return () => unsubscribeTicket();
-  }, [ticketId]);
+  }, [normalizedTicketId, safeKey]);
 
   const handleWashCheckout = async (method) => {
     const isPayAtVenue = !paymentsEnabled || method === 'Pay at Venue';
@@ -118,7 +149,7 @@ export default function GuestTicketView({ ticketId, onBack }) {
       washTransaction: transaction
     };
     if (!isPayAtVenue) payload.washPaid = true;
-    await update(ref(db, `tickets/${ticketId}`), payload);
+    await update(ref(db, `tickets/${normalizedTicketId}`), payload);
     setShowPaymentModal(false);
   };
 
@@ -134,7 +165,7 @@ export default function GuestTicketView({ ticketId, onBack }) {
       evTransaction: transaction
     };
     if (!isPayAtVenue) payload.evPaid = true;
-    await update(ref(db, `tickets/${ticketId}`), payload);
+    await update(ref(db, `tickets/${normalizedTicketId}`), payload);
     setShowPaymentModal(false);
   };
 
@@ -142,7 +173,7 @@ export default function GuestTicketView({ ticketId, onBack }) {
     const locations = venueSettings.returnLocations?.length ? venueSettings.returnLocations : ['Main Entrance'];
     const selectedLocation = locations.includes(requestDetails.location) ? requestDetails.location : locations[0];
     const handoverPin = ticket?.handoverPin || String(Math.floor(1000 + Math.random() * 9000));
-    await update(ref(db, `tickets/${ticketId}`), {
+    await update(ref(db, `tickets/${normalizedTicketId}`), {
       status: 'requested',
       returnLocation: selectedLocation,
       cabinClimate: ticket?.isVipMember && requestDetails.cabinClimate !== 'none' ? requestDetails.cabinClimate : null,
@@ -159,7 +190,7 @@ export default function GuestTicketView({ ticketId, onBack }) {
 
   const submitTip = async (method) => {
     const transaction = { date: Date.now(), last4: Math.floor(1000 + Math.random() * 9000), status: 'Done', method, amount: selectedTip };
-    await update(ref(db, `tickets/${ticketId}`), { tippedAmount: selectedTip, tipTransaction: transaction });
+    await update(ref(db, `tickets/${normalizedTicketId}`), { tippedAmount: selectedTip, tipTransaction: transaction });
     setShowTipModal(false);
   };
 
@@ -184,7 +215,7 @@ export default function GuestTicketView({ ticketId, onBack }) {
       if (cleanComment) ratingPayload.comment = cleanComment;
       if (ratingCompliments.length > 0) ratingPayload.compliments = ratingCompliments;
 
-      await update(ref(db, `tickets/${ticketId}`), { valetRating: ratingPayload });
+      await update(ref(db, `tickets/${normalizedTicketId}`), { valetRating: ratingPayload });
     } catch (err) {
       console.error('Failed to submit valet rating:', err);
     } finally {
@@ -212,18 +243,75 @@ export default function GuestTicketView({ ticketId, onBack }) {
   }
 
   if (!ticket) {
+    const expressPassMatch = isExpressPassCode(normalizedTicketId);
     return (
       <div className="app-container center-wrapper">
-        <div className="vibrant-card animate-scale-in" style={darkPassCardStyle}>
-          <h3 style={{ marginTop: 0, color: '#ffffff' }}>{t('ticketNotFound')}</h3>
-          <p style={{ color: '#94a3b8' }}>{t('ticketNotFoundDesc')}</p>
+        <div
+          className="vibrant-card animate-scale-in"
+          style={{
+            ...darkPassCardStyle,
+            border: '1px solid rgba(255, 255, 255, 0.08)',
+            padding: '28px 24px'
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '10px' }}>
+            <LanguageSwitcher darkSurface={true} />
+          </div>
+          <div
+            style={{
+              width: '56px',
+              height: '56px',
+              borderRadius: '16px',
+              margin: '0 auto 16px auto',
+              background: expressPassMatch
+                ? 'rgba(16, 185, 129, 0.16)'
+                : 'rgba(56, 189, 248, 0.14)',
+              border: expressPassMatch
+                ? '1px solid rgba(52, 211, 153, 0.35)'
+                : '1px solid rgba(56, 189, 248, 0.3)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}
+          >
+            {expressPassMatch ? (
+              <QrCode size={26} color="#34d399" strokeWidth={2.2} />
+            ) : (
+              <Ticket size={26} color="#38bdf8" strokeWidth={2.2} />
+            )}
+          </div>
+          <h3 style={{ margin: '0 0 10px 0', color: '#ffffff', fontSize: '1.3rem', fontWeight: 800 }}>
+            {expressPassMatch ? t('expressPassReadyTitle') : t('ticketNotFound')}
+          </h3>
+          <p style={{ color: '#cbd5e1', margin: '0 0 16px 0', fontSize: '0.92rem', lineHeight: 1.55, fontWeight: 500 }}>
+            {expressPassMatch ? t('expressPassReadyDesc') : t('ticketNotFoundDesc')}
+          </p>
+          {expressPassMatch && (
+            <div
+              style={{
+                background: 'rgba(16, 185, 129, 0.1)',
+                border: '1px solid rgba(52, 211, 153, 0.28)',
+                borderRadius: '12px',
+                padding: '12px 14px',
+                marginBottom: '18px',
+                color: '#a7f3d0',
+                fontSize: '0.82rem',
+                fontWeight: 600,
+                lineHeight: 1.45
+              }}
+            >
+              {t('expressPassReadyHint')}
+            </div>
+          )}
           {onBack && (
             <button
+              type="button"
               onClick={onBack}
               className="btn-outline"
               style={{
                 width: '100%',
-                marginTop: '16px',
+                minHeight: '44px',
+                marginTop: '6px',
                 background: 'rgba(255,255,255,0.06)',
                 color: '#f8fafc',
                 borderColor: 'rgba(148,163,184,0.35)',

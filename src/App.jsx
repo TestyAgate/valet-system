@@ -283,7 +283,7 @@ function App() {
           onFinish={() => setShowIntro(false)}
         />
       )}
-      <NetworkStatusBanner />
+      <NetworkStatusBanner enabled={!showIntro && !authLoading && Boolean(userRole || activeTicketOverlay)} />
       <LiveNotificationToast isAppMode={isAppMode} />
       <AppVersionGate introDone={!showIntro} onHardGateChange={setHardUpdateActive} />
       {!authLoading && !hardUpdateActive && (

@@ -16,6 +16,22 @@ import {
   readSavedCredentials
 } from '../../utils/passwordAutofill';
 
+const normalizeFullName = (raw) =>
+  String(raw || '').normalize('NFC').replace(/\s+/g, ' ').trim();
+
+const isValidFullName = (raw) => {
+  const name = normalizeFullName(raw);
+  if (name.length < 2 || name.length > 60) return false;
+  if (!/^\p{L}(?:[\p{L}\p{M}\s'\u2019-]*[\p{L}\p{M}])$/u.test(name)) return false;
+  if (/['\u2019-]{2,}/.test(name)) return false;
+  const letterCount = (name.match(/\p{L}/gu) || []).length;
+  return letterCount >= 2;
+};
+
+const isValidCountryCode = (code) => /^\+\d{1,4}$/.test(String(code || '').trim());
+
+const isValidLocalPhone = (digits) => /^\d{6,15}$/.test(String(digits || '').trim());
+
 export default function LoginView({ initialMode = 'customer_login', onBackToLanding }) {
   const { t, isRtl } = useLanguage();
   const isNative = Capacitor.isNativePlatform();
@@ -59,11 +75,28 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
 
   const handleAuth = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setError('');
 
+    const cleanName = normalizeFullName(fullName);
+    const cleanCountryCode = countryCode.trim();
+    const cleanPhone = phone.replace(/\D/g, '').trim();
+
     if (mode === 'customer_register') {
-      if (!fullName.trim() || !phone.trim()) {
+      if (!cleanName || !cleanPhone) {
         setError(t('errNamePhone'));
+        return;
+      }
+      if (!isValidFullName(cleanName)) {
+        setError(t('errInvalidFullName'));
+        return;
+      }
+      if (!isValidCountryCode(cleanCountryCode)) {
+        setError(t('errInvalidCountryCode'));
+        return;
+      }
+      if (!isValidLocalPhone(cleanPhone)) {
+        setError(t('errInvalidPhone'));
         return;
       }
       const strength = evaluatePasswordStrength(password);
@@ -80,7 +113,7 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
         const uid = cred.user.uid;
         const vipCode = `VIP-${Math.floor(1000 + Math.random() * 9000)}`;
-        const fullPhone = `${countryCode} ${phone.trim()}`;
+        const fullPhone = `${cleanCountryCode} ${cleanPhone}`;
 
         const initialGarage = {};
         if (firstCarPlate.trim() && firstCarMake.trim()) {
@@ -97,7 +130,7 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
 
         await set(ref(db, `users/${uid}`), {
           role: 'customer',
-          name: fullName.trim(),
+          name: cleanName,
           email: email.trim(),
           phone: fullPhone,
           vipCode,
@@ -150,8 +183,8 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
   const registerStrength = evaluatePasswordStrength(password);
 
   return (
-    <div className="app-container center-wrapper">
-      <div className="vibrant-card animate-scale-in" style={{ maxWidth: mode === 'customer_register' ? '520px' : '430px', padding: '32px 26px' }}>
+    <div className="app-container auth-scroll-shell">
+      <div className="vibrant-card animate-scale-in" style={{ maxWidth: mode === 'customer_register' ? '520px' : '430px', padding: '32px 26px', margin: 'auto 0' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', gap: '8px' }}>
           {onBackToLanding ? (
             <button onClick={onBackToLanding} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', padding: 0, fontFamily: 'var(--font-ui)' }}>
@@ -207,8 +240,19 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
         <form key={mode} onSubmit={handleAuth} autoComplete="on" style={{ textAlign: isRtl ? 'right' : 'left' }}>
           {mode === 'customer_register' && (
             <>
-              <input type="text" placeholder={t('fullName')} required className="vibrant-input" style={{ marginBottom: '14px' }} value={fullName} onChange={(e) => setFullName(e.target.value)} autoComplete="off" />
-              <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: '12px', marginBottom: '14px' }} dir="ltr">
+              <input
+                type="text"
+                placeholder={t('fullName')}
+                required
+                minLength={2}
+                maxLength={60}
+                className="vibrant-input"
+                style={{ marginBottom: '14px' }}
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                autoComplete="name"
+              />
+              <div style={{ display: 'grid', gridTemplateColumns: '110px minmax(0, 1fr)', gap: '12px', marginBottom: '14px' }} dir="ltr">
                 <Autocomplete
                   options={COUNTRY_CODES}
                   value={countryCode}
@@ -216,39 +260,125 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
                   placeholder={t('code')}
                   isObject={true}
                   prefix="+"
+                  maxDigits={4}
+                  dir="ltr"
+                  inputStyle={{ textAlign: 'left', unicodeBidi: 'isolate' }}
                   style={{ marginBottom: 0 }}
                 />
-                <input type="tel" placeholder={t('mobileNumber')} required className="vibrant-input" style={{ textAlign: isRtl ? 'right' : 'left' }} value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="off" />
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  dir="ltr"
+                  maxLength={15}
+                  placeholder={t('mobileNumber')}
+                  required
+                  className="vibrant-input"
+                  style={{ textAlign: 'left', unicodeBidi: 'isolate' }}
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 15))}
+                  autoComplete="tel-national"
+                />
               </div>
             </>
           )}
 
           {mode === 'customer_register' ? (
             <>
-              <input type="email" name="email" placeholder={t('emailAddress')} required className="vibrant-input" style={{ marginBottom: '14px' }} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
+              <input
+                type="email"
+                name="email"
+                dir="ltr"
+                placeholder={t('emailAddress')}
+                required
+                className="vibrant-input"
+                style={{ marginBottom: '14px', textAlign: 'left', unicodeBidi: 'isolate' }}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="username"
+              />
               <input type="password" name="password" placeholder={t('passwordPlaceholder')} required minLength={8} className="vibrant-input" style={{ marginBottom: password ? '12px' : '20px' }} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
               <PasswordStrengthMeter password={password} />
             </>
           ) : (
             <>
-              <input type="email" name="email" placeholder={mode === 'staff_login' ? t('staffEmail') : t('emailAddress')} required className="vibrant-input" style={{ marginBottom: '14px' }} value={email} onChange={(e) => setEmail(e.target.value)} onFocus={handleEmailFocus} autoComplete="username" />
+              <input
+                type="email"
+                name="email"
+                dir="ltr"
+                placeholder={mode === 'staff_login' ? t('staffEmail') : t('emailAddress')}
+                required
+                className="vibrant-input"
+                style={{ marginBottom: '14px', textAlign: 'left', unicodeBidi: 'isolate' }}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                onFocus={handleEmailFocus}
+                autoComplete="username"
+              />
               <input type="password" name="password" placeholder={t('passwordPlaceholder')} required minLength={6} className="vibrant-input" style={{ marginBottom: '20px' }} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
             </>
           )}
 
           {mode === 'customer_register' && (
-            <div style={{ background: 'var(--bg-color)', padding: '18px', borderRadius: '14px', border: '1px solid var(--card-border)', marginBottom: '24px' }}>
+            <div style={{ background: 'var(--bg-color)', padding: '14px', borderRadius: '14px', border: '1px solid var(--card-border)', marginBottom: '24px' }}>
               <p className="inline-icon-row" style={{ margin: '0 0 12px 0', fontWeight: 800, fontSize: '0.85rem', color: 'var(--accent-green)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                 <Car size={16} strokeWidth={2.2} />
                 <span>{t('addPrimaryVehicle')}</span>
               </p>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <Autocomplete options={availableMakes} value={firstCarMake} onChange={(val) => { setFirstCarMake(val); setFirstCarModel(''); }} placeholder={t('makePlaceholder')} isObject={false} />
-                <Autocomplete options={availableModels} value={firstCarModel} onChange={(val) => setFirstCarModel(val)} placeholder={t('modelPlaceholder')} isObject={false} />
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '10px', marginBottom: '10px' }}>
+                <div style={{ minWidth: 0 }}>
+                  <label htmlFor="reg-car-make" className="reg-field-label">{t('makeShort')}</label>
+                  <Autocomplete
+                    id="reg-car-make"
+                    ariaLabel={t('makeShort')}
+                    options={availableMakes}
+                    value={firstCarMake}
+                    onChange={(val) => { setFirstCarMake(val); setFirstCarModel(''); }}
+                    placeholder=""
+                    isObject={false}
+                    style={{ marginBottom: 0 }}
+                  />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <label htmlFor="reg-car-model" className="reg-field-label">{t('modelShort')}</label>
+                  <Autocomplete
+                    id="reg-car-model"
+                    ariaLabel={t('modelShort')}
+                    options={availableModels}
+                    value={firstCarModel}
+                    onChange={(val) => setFirstCarModel(val)}
+                    placeholder=""
+                    isObject={false}
+                    style={{ marginBottom: 0 }}
+                  />
+                </div>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <input placeholder={t('colorPlaceholder')} className="vibrant-input" value={firstCarColor} onChange={(e) => setFirstCarColor(e.target.value)} autoComplete="off" />
-                <input placeholder={t('platePlaceholder')} className="vibrant-input" style={{ textTransform: 'uppercase', fontWeight: 700 }} value={firstCarPlate} onChange={(e) => setFirstCarPlate(e.target.value)} autoComplete="off" />
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '10px' }}>
+                <div style={{ minWidth: 0 }}>
+                  <label htmlFor="reg-car-color" className="reg-field-label">{t('colorShort')}</label>
+                  <input
+                    id="reg-car-color"
+                    aria-label={t('colorShort')}
+                    placeholder=""
+                    className="vibrant-input"
+                    value={firstCarColor}
+                    onChange={(e) => setFirstCarColor(e.target.value)}
+                    autoComplete="off"
+                  />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <label htmlFor="reg-car-plate" className="reg-field-label">{t('platePlaceholder')}</label>
+                  <input
+                    id="reg-car-plate"
+                    aria-label={t('platePlaceholder')}
+                    placeholder=""
+                    dir="ltr"
+                    className="vibrant-input"
+                    style={{ textTransform: 'uppercase', fontWeight: 700, textAlign: 'left', unicodeBidi: 'isolate' }}
+                    value={firstCarPlate}
+                    onChange={(e) => setFirstCarPlate(e.target.value)}
+                    autoComplete="off"
+                  />
+                </div>
               </div>
             </div>
           )}

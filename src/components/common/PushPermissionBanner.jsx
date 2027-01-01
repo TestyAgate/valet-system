@@ -8,12 +8,16 @@ import {
   enablePushNotifications,
   syncExistingPushToken
 } from "../../utils/fcm";
+import { getAppPlatform } from "../../utils/platform";
+import { useLanguage } from "../../context/LanguageContext";
 
 const DISMISS_KEY = "tapbring_push_prompt_dismissed";
 const INITIAL_ASKED_KEY = "tapbring_initial_push_asked";
 
 export default function PushPermissionBanner({ uid, ticketId, introDone = true }) {
+  const { t } = useLanguage();
   const isNative = Capacitor.isNativePlatform();
+  const platform = getAppPlatform();
   const [visible, setVisible] = useState(false);
   const [permState, setPermState] = useState("default");
   const [busy, setBusy] = useState(false);
@@ -158,11 +162,15 @@ export default function PushPermissionBanner({ uid, ticketId, introDone = true }
         return;
       }
 
-      if (isNative && currentPerm === "denied") {
+      if (isNative && (currentPerm === "denied" || permState === "denied")) {
         try {
           await SettingsLauncher.openNotificationSettings();
         } catch {
-          await SettingsLauncher.openAppSettings();
+          try {
+            await SettingsLauncher.openAppSettings();
+          } catch {
+            // Safe fallback if OEM settings activity is unavailable
+          }
         }
         return;
       }
@@ -192,11 +200,18 @@ export default function PushPermissionBanner({ uid, ticketId, introDone = true }
 
   if (!visible) return null;
 
+  const deniedCopyKey =
+    platform === "ios"
+      ? "pushDeniedIos"
+      : platform === "android"
+        ? "pushDeniedAndroid"
+        : "pushDeniedWeb";
+
   return (
     <div
       style={{
         position: "fixed",
-        top: "max(12px, env(safe-area-inset-top))",
+        top: "calc(10px + env(safe-area-inset-top, 0px))",
         left: "50%",
         transform: `translate3d(-50%, ${viewportOffsetTop}px, 0)`,
         zIndex: 99990,
@@ -239,14 +254,12 @@ export default function PushPermissionBanner({ uid, ticketId, introDone = true }
           >
             <Bell size={18} strokeWidth={2.3} />
           </span>
-          <div style={{ minWidth: 0 }}>
+          <div style={{ minWidth: 0, textAlign: "start" }}>
             <div style={{ fontSize: "0.84rem", fontWeight: 800, lineHeight: 1.2 }}>
-              Enable Lock-Screen Alerts
+              {t("pushBannerTitle")}
             </div>
             <div style={{ fontSize: "0.74rem", color: "#94a3b8", fontWeight: 500, marginTop: "2px" }}>
-              {isNative && permState === "denied"
-                ? "Turn on Notifications in iOS Settings"
-                : "Get instant updates even when closed"}
+              {permState === "denied" ? t(deniedCopyKey) : t("pushBannerDesc")}
             </div>
           </div>
         </div>
@@ -265,13 +278,13 @@ export default function PushPermissionBanner({ uid, ticketId, introDone = true }
               boxShadow: "none"
             }}
           >
-            {busy ? "..." : "Enable"}
+            {busy ? "..." : isNative && permState === "denied" ? t("openSettingsBtn") : t("enableBtn")}
           </button>
           {!isNative && (
             <button
               type="button"
               onClick={handleDismiss}
-              aria-label="Dismiss"
+              aria-label={t("close")}
               style={{
                 background: "transparent",
                 border: "none",

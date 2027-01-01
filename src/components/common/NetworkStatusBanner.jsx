@@ -4,13 +4,18 @@ import { db } from '../../firebase';
 import { ref, onValue } from 'firebase/database';
 import { useLanguage } from '../../context/LanguageContext';
 
-const STARTUP_GRACE_MS = 3500;
+const STARTUP_GRACE_MS = 4000;
 const RESUME_GRACE_MS = 3500;
 const DB_DROP_GRACE_MS = 3000;
 const BROWSER_OFFLINE_GRACE_MS = 800;
 const RESTORE_BANNER_MS = 3200;
 
-export default function NetworkStatusBanner() {
+export default function NetworkStatusBanner({ enabled = true }) {
+  if (!enabled) return null;
+  return <NetworkStatusBannerActive />;
+}
+
+function NetworkStatusBannerActive() {
   const { t } = useLanguage();
   const [browserOnline, setBrowserOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -185,7 +190,7 @@ export default function NetworkStatusBanner() {
         aria-live="polite"
         style={{
           position: 'fixed',
-          top: 'max(12px, env(safe-area-inset-top))',
+          top: 'calc(10px + env(safe-area-inset-top, 0px))',
           left: '50%',
           transform: `translate3d(-50%, ${viewportOffsetTop}px, 0)`,
           zIndex: 99998,

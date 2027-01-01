@@ -955,6 +955,9 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
                   />
                   <button type="submit" className="btn-blue" style={{ width: 'auto', padding: '0 18px' }}>{t('track')}</button>
                 </form>
+                <p style={{ color: 'var(--text-muted)', margin: '14px auto 0 auto', maxWidth: '380px', fontSize: '0.8rem', lineHeight: 1.45, fontWeight: 500 }}>
+                  {t('expressPassLiveHint')}
+                </p>
               </div>
             )}
           </div>

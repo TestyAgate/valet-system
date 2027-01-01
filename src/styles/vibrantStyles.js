@@ -253,7 +253,7 @@ export const vibrantStyles = `
 
   @media (max-width: 768px) {
     .app-container {
-      padding: calc(14px + env(safe-area-inset-top)) 14px calc(28px + env(safe-area-inset-bottom)) 14px !important;
+      padding: calc(14px + env(safe-area-inset-top, 0px)) 14px calc(28px + env(safe-area-inset-bottom, 0px)) 14px !important;
     }
     .vibrant-card {
       padding: 18px 16px !important;
@@ -270,6 +270,32 @@ export const vibrantStyles = `
     .garage-grid {
       grid-template-columns: minmax(0, 1fr) !important;
     }
+  }
+
+  .app-container.auth-scroll-shell {
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 14px calc(44px + env(safe-area-inset-bottom, 0px)) 14px !important;
+    box-sizing: border-box;
+  }
+
+  .reg-field-label {
+    display: block;
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.55px;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin: 0 0 5px 0;
+    text-align: start;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   /* --- FULL PHONE SLIDE & OVERFLOW FIX (ALL SCREENS) --- */

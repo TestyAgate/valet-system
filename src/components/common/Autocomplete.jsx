@@ -1,6 +1,23 @@
 import { useState, useEffect, useRef } from 'react';
 
-export default function Autocomplete({ options, value, onChange, placeholder, style, isObject, prefix = '', dropUp = false }) {
+export default function Autocomplete({
+  options,
+  value,
+  onChange,
+  placeholder,
+  style,
+  isObject,
+  prefix = '',
+  dropUp = false,
+  id,
+  ariaLabel,
+  required = true,
+  maxDigits = null,
+  dir,
+  inputStyle,
+  inputMode,
+  maxLength
+}) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [isFiltering, setIsFiltering] = useState(false);
@@ -51,8 +68,12 @@ export default function Autocomplete({ options, value, onChange, placeholder, st
     setIsOpen(true);
 
     if (isObject) {
-      const digitsOnly = raw.replace(/\D/g, '');
-      if (/^\d*$/.test(raw.trim())) {
+      const trimmed = raw.trim();
+      if (/^\d*$/.test(trimmed)) {
+        const digitsOnly = maxDigits ? trimmed.slice(0, maxDigits) : trimmed;
+        if (maxDigits && digitsOnly !== raw) {
+          setSearchTerm(digitsOnly);
+        }
         onChange(digitsOnly ? `${prefix}${digitsOnly}` : '');
       }
     } else {
@@ -74,9 +95,19 @@ export default function Autocomplete({ options, value, onChange, placeholder, st
           </span>
         )}
         <input
+          id={id}
           type="text"
+          dir={dir}
+          inputMode={inputMode}
+          maxLength={maxLength}
+          aria-label={ariaLabel}
           className="vibrant-input"
-          style={{ marginBottom: 0, paddingLeft: prefix ? '24px' : undefined }}
+          style={{
+            marginBottom: 0,
+            paddingLeft: prefix ? '24px' : undefined,
+            unicodeBidi: dir === 'ltr' ? 'isolate' : undefined,
+            ...inputStyle
+          }}
           placeholder={placeholder}
           value={searchTerm}
           onChange={handleInputChange}
@@ -84,7 +115,7 @@ export default function Autocomplete({ options, value, onChange, placeholder, st
             setIsFiltering(false);
             setIsOpen(true);
           }}
-          required
+          required={required}
           autoComplete="off"
         />
       </div>

@@ -10,6 +10,7 @@ import { ROOM_MODE_TRANSLATIONS } from '../i18n/roomModeTranslations';
 import { VERSION_GATE_TRANSLATIONS } from '../i18n/versionGateTranslations';
 import { PHOTO_STORAGE_TRANSLATIONS } from '../i18n/photoStorageTranslations';
 import { DEV_PORTAL_TRANSLATIONS } from '../i18n/devPortalTranslations';
+import { QA_POLISH_TRANSLATIONS } from '../i18n/qaPolishTranslations';
 
 const LanguageContext = createContext(null);
 
@@ -47,6 +48,7 @@ export function LanguageProvider({ children }) {
 
   const t = (key, vars = {}) => {
     let text =
+      (QA_POLISH_TRANSLATIONS[lang] && QA_POLISH_TRANSLATIONS[lang][key]) ||
       (DEV_PORTAL_TRANSLATIONS[lang] && DEV_PORTAL_TRANSLATIONS[lang][key]) ||
       (PHOTO_STORAGE_TRANSLATIONS[lang] && PHOTO_STORAGE_TRANSLATIONS[lang][key]) ||
       (VERSION_GATE_TRANSLATIONS[lang] && VERSION_GATE_TRANSLATIONS[lang][key]) ||
@@ -58,6 +60,7 @@ export function LanguageProvider({ children }) {
       (EXTRA_TRANSLATIONS[lang] && EXTRA_TRANSLATIONS[lang][key]) ||
       (NEW_FEATURE_TRANSLATIONS[lang] && NEW_FEATURE_TRANSLATIONS[lang][key]) ||
       (STAFF_TRANSLATIONS[lang] && STAFF_TRANSLATIONS[lang][key]) ||
+      (QA_POLISH_TRANSLATIONS.en && QA_POLISH_TRANSLATIONS.en[key]) ||
       (DEV_PORTAL_TRANSLATIONS.en && DEV_PORTAL_TRANSLATIONS.en[key]) ||
       (PHOTO_STORAGE_TRANSLATIONS.en && PHOTO_STORAGE_TRANSLATIONS.en[key]) ||
       (VERSION_GATE_TRANSLATIONS.en && VERSION_GATE_TRANSLATIONS.en[key]) ||
