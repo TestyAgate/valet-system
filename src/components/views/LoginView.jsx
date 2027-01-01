@@ -19,6 +19,16 @@ import {
 const normalizeFullName = (raw) =>
   String(raw || '').normalize('NFC').replace(/\s+/g, ' ').trim();
 
+const hasDisallowedFullNameChars = (raw) => {
+  const value = String(raw || '').normalize('NFC');
+  if (!value.trim()) return false;
+  return (
+    /[^\p{L}\p{M}\s'\u2019-]/u.test(value) ||
+    /['\u2019-]{2,}/.test(value) ||
+    /^\s*['\u2019-]/.test(value)
+  );
+};
+
 const isValidFullName = (raw) => {
   const name = normalizeFullName(raw);
   if (name.length < 2 || name.length > 60) return false;
@@ -181,6 +191,8 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
   };
 
   const registerStrength = evaluatePasswordStrength(password);
+  const showInlineFullNameError =
+    mode === 'customer_register' && hasDisallowedFullNameChars(fullName);
 
   return (
     <div className="app-container auth-scroll-shell">
@@ -240,18 +252,26 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
         <form key={mode} onSubmit={handleAuth} autoComplete="on" style={{ textAlign: isRtl ? 'right' : 'left' }}>
           {mode === 'customer_register' && (
             <>
-              <input
-                type="text"
-                placeholder={t('fullName')}
-                required
-                minLength={2}
-                maxLength={60}
-                className="vibrant-input"
-                style={{ marginBottom: '14px' }}
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                autoComplete="name"
-              />
+              <div style={{ marginBottom: '14px' }}>
+                <input
+                  type="text"
+                  placeholder={t('fullName')}
+                  required
+                  minLength={2}
+                  maxLength={60}
+                  aria-invalid={showInlineFullNameError}
+                  aria-describedby={showInlineFullNameError ? 'reg-fullname-error' : undefined}
+                  className={`vibrant-input${showInlineFullNameError ? ' vibrant-input-error' : ''}`}
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  autoComplete="name"
+                />
+                {showInlineFullNameError && (
+                  <p id="reg-fullname-error" role="alert" className="reg-field-error">
+                    {t('errInvalidFullName')}
+                  </p>
+                )}
+              </div>
               <div style={{ display: 'grid', gridTemplateColumns: '110px minmax(0, 1fr)', gap: '12px', marginBottom: '14px' }} dir="ltr">
                 <Autocomplete
                   options={COUNTRY_CODES}
@@ -272,8 +292,7 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
                   maxLength={15}
                   placeholder={t('mobileNumber')}
                   required
-                  className="vibrant-input"
-                  style={{ textAlign: 'left', unicodeBidi: 'isolate' }}
+                  className="vibrant-input ltr-isolate-input"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 15))}
                   autoComplete="tel-national"
@@ -290,8 +309,8 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
                 dir="ltr"
                 placeholder={t('emailAddress')}
                 required
-                className="vibrant-input"
-                style={{ marginBottom: '14px', textAlign: 'left', unicodeBidi: 'isolate' }}
+                className="vibrant-input ltr-isolate-input"
+                style={{ marginBottom: '14px' }}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 autoComplete="username"
@@ -307,8 +326,8 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
                 dir="ltr"
                 placeholder={mode === 'staff_login' ? t('staffEmail') : t('emailAddress')}
                 required
-                className="vibrant-input"
-                style={{ marginBottom: '14px', textAlign: 'left', unicodeBidi: 'isolate' }}
+                className="vibrant-input ltr-isolate-input"
+                style={{ marginBottom: '14px' }}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 onFocus={handleEmailFocus}

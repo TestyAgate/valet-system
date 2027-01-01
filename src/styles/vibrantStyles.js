@@ -1444,6 +1444,33 @@ export const vibrantStyles = `
     border-color: var(--accent-green);
     color: #f8fafc;
   }
+  .vibrant-input.vibrant-input-error,
+  [data-theme="dark"] .vibrant-input.vibrant-input-error {
+    border-color: var(--danger-red);
+  }
+  .vibrant-input.vibrant-input-error:focus,
+  [data-theme="dark"] .vibrant-input.vibrant-input-error:focus {
+    border-color: var(--danger-red);
+    box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.2);
+  }
+  .reg-field-error {
+    margin: 6px 0 0 0;
+    font-size: 0.78rem;
+    font-weight: 600;
+    line-height: 1.4;
+    color: #dc2626;
+    text-align: start;
+  }
+  [data-theme="dark"] .reg-field-error {
+    color: #f87171;
+  }
+  .ltr-isolate-input {
+    text-align: left;
+    unicode-bidi: isolate;
+  }
+  [dir="rtl"] .ltr-isolate-input:placeholder-shown {
+    text-align: right;
+  }
   [data-theme="dark"] .vibrant-input::placeholder {
     color: #94a3b8;
   }
