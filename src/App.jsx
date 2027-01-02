@@ -220,6 +220,7 @@ function App() {
       activeScreen = (
         <GuestTicketView
           ticketId={activeTicketOverlay}
+          userProfile={userProfile}
           onBack={
             !requestedTicketId
               ? () => {

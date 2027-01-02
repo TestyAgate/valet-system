@@ -15,6 +15,7 @@ import LanguageSwitcher from '../common/LanguageSwitcher';
 import ArrivalPhotoImage from '../common/ArrivalPhotoImage';
 import { isPhotoUrlExpired } from '../../utils/photoStorage';
 import { BRAND_CONFIG } from '../../config/brandConfig';
+import { normalizePassCode } from '../../utils/plateUtils';
 
 const RATING_COMPLIMENTS = [
   { value: 'Fast Retrieval', key: 'complimentFast' },
@@ -40,9 +41,34 @@ const extractTicketKey = (raw) => {
 };
 
 const isSafeRtdbKey = (key) => Boolean(key) && !/[.#$[\]/]/.test(key);
-const isExpressPassCode = (key) => /^(?:VIP-)?\d{3,6}$/i.test(key);
 
-export default function GuestTicketView({ ticketId, onBack }) {
+const matchesOwnExpressPass = (enteredKey, userProfile) => {
+  if (!userProfile || typeof userProfile !== 'object') return false;
+  const normalizedInput = normalizePassCode(enteredKey);
+  if (!normalizedInput) return false;
+
+  const ownCodes = new Set();
+  const addCode = (raw) => {
+    const normalized = normalizePassCode(raw);
+    if (normalized) ownCodes.add(normalized);
+  };
+
+  addCode(userProfile.vipCode);
+  addCode(userProfile.rawCode);
+
+  if (userProfile.garage && typeof userProfile.garage === 'object') {
+    Object.values(userProfile.garage).forEach((car) => {
+      if (car && typeof car === 'object') {
+        addCode(car.vipCode);
+        addCode(car.rawCode);
+      }
+    });
+  }
+
+  return ownCodes.has(normalizedInput);
+};
+
+export default function GuestTicketView({ ticketId, onBack, userProfile = null }) {
   const { t, isRtl } = useLanguage();
   const paymentsEnabled = BRAND_CONFIG.enableInAppPayments;
   const normalizedTicketId = extractTicketKey(ticketId);
@@ -243,7 +269,7 @@ export default function GuestTicketView({ ticketId, onBack }) {
   }
 
   if (!ticket) {
-    const expressPassMatch = isExpressPassCode(normalizedTicketId);
+    const expressPassMatch = matchesOwnExpressPass(normalizedTicketId, userProfile);
     return (
       <div className="app-container center-wrapper">
         <div
