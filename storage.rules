@@ -14,7 +14,7 @@ service firebase.storage {
         && request.resource != null
         && request.resource.size > 0
         && request.resource.size <= 2 * 1024 * 1024
-        && request.resource.contentType.matches('image/.*');
+        && request.resource.contentType == 'image/jpeg';
       allow update: if false;
       allow delete: if false;
     }

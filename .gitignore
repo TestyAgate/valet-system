@@ -33,3 +33,6 @@ ios/App/CapApp-SPM/symlinks/
 android/keystore.properties
 *.jks
 *.keystore
+
+functions/.env*
+!functions/.env.example

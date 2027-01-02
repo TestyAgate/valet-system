@@ -16,6 +16,7 @@ export default function GuestVerifyModal({
   const [loadingHint, setLoadingHint] = useState(true);
   const [phoneLast4Input, setPhoneLast4Input] = useState('');
   const [emailInput, setEmailInput] = useState('');
+  const [plateInput, setPlateInput] = useState('');
   const [idChecked, setIdChecked] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [error, setError] = useState('');
@@ -54,6 +55,7 @@ export default function GuestVerifyModal({
 
   const hasPhoneCheck = Boolean(guestHint?.hasPhoneCheck);
   const hasEmailCheck = Boolean(guestHint?.hasEmailCheck);
+  const hasPlateCheck = Boolean(guestHint?.hasPlateCheck);
   const guestName = guestHint?.guestName || ticket.guestName || 'Registered Guest';
   const maskedPhone = guestHint?.maskedPhone || 'No phone on file';
 
@@ -74,6 +76,7 @@ export default function GuestVerifyModal({
         action: 'verify',
         phoneLast4: phoneLast4Input.trim(),
         email: emailInput.trim(),
+        licensePlate: plateInput.trim(),
         idChecked: true,
         managerPin: pinInput.trim(),
         staffName: staffName || 'Manager'
@@ -216,6 +219,22 @@ export default function GuestVerifyModal({
                       style={{ marginBottom: 0 }}
                       value={emailInput}
                       onChange={(e) => { setEmailInput(e.target.value); setError(''); }}
+                    />
+                  </div>
+                ) : hasPlateCheck ? (
+                  <div style={{ marginBottom: '12px' }}>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-muted)', marginBottom: '5px' }}>
+                      1. Ask guest to confirm their vehicle license plate
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      dir="ltr"
+                      placeholder="License plate"
+                      className="vibrant-input"
+                      style={{ marginBottom: 0, textTransform: 'uppercase', fontWeight: 800, unicodeBidi: 'isolate' }}
+                      value={plateInput}
+                      onChange={(e) => { setPlateInput(e.target.value); setError(''); }}
                     />
                   </div>
                 ) : null}

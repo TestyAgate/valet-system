@@ -1,14 +1,15 @@
 import { signOutAndUnbindPush } from '../../utils/fcm';
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Building2, UtensilsCrossed, Star, MapPin, Droplets, Zap, Banknote,
   Car, Briefcase, Crown, BarChart3, ReceiptText, ArrowRight, Check, X, Plus,
   Lock, Phone, Clock, Trash2, Search,
   Inbox, Mail, MessageCircle, Bell, Globe, Save, Layers, Sun, Moon
 } from 'lucide-react';
-import { db, auth } from '../../firebase';
+import { db, auth, functions } from '../../firebase';
 import { ref, onValue, update, set, remove } from 'firebase/database';
 import { getAuth, createUserWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
+import { httpsCallable } from 'firebase/functions';
 import { initializeApp, getApps } from 'firebase/app';
 import CustomConfirmWidget from '../common/CustomConfirmWidget';
 import LanguageSwitcher from '../common/LanguageSwitcher';
@@ -619,6 +620,8 @@ export default function DeveloperView({ userProfile }) {
     });
   };
 
+  const deletingUserRef = useRef(false);
+
   const promptDeleteStaff = (uid, email) => {
     setDevConfirm({
       isOpen: true,
@@ -628,11 +631,16 @@ export default function DeveloperView({ userProfile }) {
       message: t('dpConfirmDeleteStaffMsg', { target: email || uid }),
       isDanger: true,
       onConfirm: async () => {
+        if (deletingUserRef.current) return;
+        deletingUserRef.current = true;
         try {
-          await remove(ref(db, `users/${uid}`));
+          const callDeleteUser = httpsCallable(functions, 'deleteUserAccount');
+          await callDeleteUser({ uid });
           setDevConfirm((prev) => ({ ...prev, isOpen: false }));
         } catch (err) {
           showNotice(t('dpErrDeleteFailedTitle'), err?.message || t('dpNoticeSaveFailedMsg'), true);
+        } finally {
+          deletingUserRef.current = false;
         }
       },
       onCancel: () => setDevConfirm((prev) => ({ ...prev, isOpen: false }))
@@ -648,11 +656,16 @@ export default function DeveloperView({ userProfile }) {
       message: t('dpConfirmDeleteCustomerMsg', { target: email || uid }),
       isDanger: true,
       onConfirm: async () => {
+        if (deletingUserRef.current) return;
+        deletingUserRef.current = true;
         try {
-          await remove(ref(db, `users/${uid}`));
+          const callDeleteUser = httpsCallable(functions, 'deleteUserAccount');
+          await callDeleteUser({ uid });
           setDevConfirm((prev) => ({ ...prev, isOpen: false }));
         } catch (err) {
           showNotice(t('dpErrDeleteFailedTitle'), err?.message || t('dpNoticeSaveFailedMsg'), true);
+        } finally {
+          deletingUserRef.current = false;
         }
       },
       onCancel: () => setDevConfirm((prev) => ({ ...prev, isOpen: false }))

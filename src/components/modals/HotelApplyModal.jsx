@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import { ref, push, set } from 'firebase/database';
-import { db } from '../../firebase';
+import { httpsCallable } from 'firebase/functions';
+import { functions } from '../../firebase';
 import { X, Building2, Send, CheckCircle2, ShieldCheck } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { STARTUP_PLANS, getLocalizedPlan } from '../../config/planConfig';
@@ -70,10 +70,8 @@ export default function HotelApplyModal({ isOpen, initialPlanId = 'signature', o
     setSubmitting(true);
     try {
       const selectedPlan = STARTUP_PLANS.find((p) => p.id === form.planId) || STARTUP_PLANS[2];
-      const newRef = push(ref(db, 'partnerApplications'));
-      await set(newRef, {
-        id: newRef.key,
-        status: 'new',
+      const submitApplication = httpsCallable(functions, 'submitPartnerApplication');
+      await submitApplication({
         venueName: form.venueName.trim(),
         venueType: form.venueType,
         contactName: form.contactName.trim(),
@@ -82,15 +80,16 @@ export default function HotelApplyModal({ isOpen, initialPlanId = 'signature', o
         cityCountry: form.cityCountry.trim(),
         dailyVolume: form.dailyVolume,
         planId: selectedPlan.id,
-        planName: selectedPlan.name,
         notes: form.notes.trim(),
-        source: 'tapbring.com',
-        createdAt: Date.now(),
       });
       setSubmitted(true);
     } catch (err) {
       console.error('Partner application failed:', err);
-      setError(t('applyErrSubmit'));
+      if (err?.code === 'functions/resource-exhausted') {
+        setError(err?.message || t('applyErrSubmit'));
+      } else {
+        setError(t('applyErrSubmit'));
+      }
     } finally {
       setSubmitting(false);
     }

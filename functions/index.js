@@ -1,21 +1,144 @@
+const crypto = require("node:crypto");
 const { onValueWritten, onValueCreated, onValueDeleted } = require("firebase-functions/v2/database");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
-const { defineSecret } = require("firebase-functions/params");
+const { defineSecret, defineString } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 
 const resendApiKey = defineSecret("RESEND_API_KEY");
-const LEAD_ALERT_EMAILS = [
-  "shaded.11225@gmail.com",
-  // Add more recipients here after verifying tapbring.com in Resend:
-  // "partner@example.com",
-  // "sales@tapbring.com"
-];
+const leadAlertEmailsParam = defineString("LEAD_ALERT_EMAILS", { default: "" });
 
 const LEAD_FROM_EMAIL = "Tapbring <alerts@tapbring.com>";
+const SAFE_UID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+const SAFE_VENUE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const SAFE_TICKET_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+const ALLOWED_PLAN_IDS = new Set(["essential", "boutique", "signature", "elite", "enterprise"]);
+const PLAN_NAMES_BY_ID = {
+  essential: "Essential",
+  boutique: "Boutique",
+  signature: "Signature",
+  elite: "Elite",
+  enterprise: "Enterprise"
+};
 
 admin.initializeApp();
 const db = admin.database();
 const messaging = admin.messaging();
+
+function getLeadAlertEmails() {
+  return String(leadAlertEmailsParam.value() || "")
+    .split(",")
+    .map((addr) => addr.trim())
+    .filter((addr) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr));
+}
+
+function sha256Key(value) {
+  return crypto.createHash("sha256").update(String(value || "")).digest("hex").slice(0, 24);
+}
+
+function stripControlChars(value) {
+  return String(value || "").replace(/[\r\n\t\x00-\x1f\x7f]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function getClientIp(request) {
+  const xff = request.rawRequest?.headers?.["x-forwarded-for"];
+  if (typeof xff === "string" && xff.trim()) {
+    return xff.split(",")[0].trim();
+  }
+  if (Array.isArray(xff) && xff.length > 0) {
+    return String(xff[0]).split(",")[0].trim();
+  }
+  return String(request.rawRequest?.ip || request.rawRequest?.socket?.remoteAddress || "unknown").trim();
+}
+
+async function writeAuditLog(eventType, details = {}) {
+  try {
+    await db.ref("auditLogs").push({
+      eventType: String(eventType),
+      timestamp: Date.now(),
+      ...details
+    });
+  } catch (err) {
+    console.error("Failed writing audit log:", eventType, err?.message || err);
+  }
+}
+
+async function consumeFixedWindowRateLimit(path, { maxCount, windowMs }) {
+  const now = Date.now();
+  const limitRef = db.ref(path);
+  let allowed = false;
+  let finalCount = 0;
+
+  await limitRef.transaction((current) => {
+    const entry = current && typeof current === "object" ? current : null;
+    if (!entry || typeof entry.resetAt !== "number" || now >= entry.resetAt) {
+      allowed = true;
+      finalCount = 1;
+      return { count: 1, resetAt: now + windowMs, updatedAt: now };
+    }
+    const nextCount = (Number(entry.count) || 0) + 1;
+    if (nextCount > maxCount) {
+      allowed = false;
+      finalCount = Number(entry.count) || maxCount;
+      return entry;
+    }
+    allowed = true;
+    finalCount = nextCount;
+    return { count: nextCount, resetAt: entry.resetAt, updatedAt: now };
+  });
+
+  return { allowed, count: finalCount };
+}
+
+async function isRateLimitLocked(path) {
+  const snap = await db.ref(path).get();
+  if (!snap.exists()) return false;
+  const val = snap.val();
+  return Boolean(val && typeof val.lockedUntil === "number" && val.lockedUntil > Date.now());
+}
+
+async function recordFailureLockout(path, { maxFailures, lockoutMs }) {
+  const now = Date.now();
+  let newlyLocked = false;
+  let failCount = 0;
+
+  await db.ref(path).transaction((current) => {
+    const entry = current && typeof current === "object" ? current : null;
+    const isWindowActive =
+      entry &&
+      ((typeof entry.lockedUntil === "number" && entry.lockedUntil > now) ||
+        (typeof entry.windowResetAt === "number" && entry.windowResetAt > now));
+
+    if (!isWindowActive) {
+      failCount = 1;
+      newlyLocked = maxFailures <= 1;
+      return {
+        failures: 1,
+        windowResetAt: now + lockoutMs,
+        lockedUntil: newlyLocked ? now + lockoutMs : 0,
+        updatedAt: now
+      };
+    }
+
+    const nextFailures = (Number(entry.failures) || 0) + 1;
+    failCount = nextFailures;
+    const wasLocked = typeof entry.lockedUntil === "number" && entry.lockedUntil > now;
+    const shouldLock = nextFailures >= maxFailures;
+    newlyLocked = shouldLock && !wasLocked;
+
+    return {
+      failures: nextFailures,
+      windowResetAt: entry.windowResetAt || now + lockoutMs,
+      lockedUntil: shouldLock ? now + lockoutMs : (entry.lockedUntil || 0),
+      updatedAt: now
+    };
+  });
+
+  return { newlyLocked, failCount };
+}
+
+async function clearFailureLockout(path) {
+  await db.ref(path).remove().catch(() => {});
+}
 
 function normalizeLookupToken(value) {
   return String(value || "")
@@ -88,6 +211,17 @@ exports.lookupGuestPass = onCall(
       throw new HttpsError("permission-denied", "Staff access required.");
     }
 
+    const rate = await consumeFixedWindowRateLimit(
+      `serverRateLimits/lookupGuestPass/${request.auth.uid}`,
+      { maxCount: 30, windowMs: 60 * 1000 }
+    );
+    if (!rate.allowed) {
+      throw new HttpsError(
+        "resource-exhausted",
+        "Too many pass lookups. Please wait a moment and try again."
+      );
+    }
+
     const rawQuery = String(request.data?.codeOrPlate || "").trim().toUpperCase();
     const cleanQuery = normalizeLookupToken(rawQuery);
     if (cleanQuery.length < 3) return { matches: [] };
@@ -96,7 +230,7 @@ exports.lookupGuestPass = onCall(
     const queryDigits = rawQuery.replace(/\D/g, "");
     const isPureDigits = /^\d+$/.test(cleanQuery);
     const codeLookupDigits = (isExplicitVipCode || isPureDigits) ? queryDigits : "";
-    const allowPartialPlate = !isExplicitVipCode && cleanQuery.length >= 4;
+    const allowPartialPlate = !isExplicitVipCode && cleanQuery.length >= 5;
 
     let staffVenueId = String(caller.venueId || "");
     if (caller.role === "developer" && request.data?.venueId) {
@@ -238,8 +372,8 @@ exports.emergencyVerifyTicket = onCall(
 
     const ticketId = String(request.data?.ticketId || "").trim();
     const action = String(request.data?.action || "hint");
-    if (!ticketId) {
-      throw new HttpsError("invalid-argument", "Missing ticket ID.");
+    if (!ticketId || !SAFE_TICKET_ID_RE.test(ticketId)) {
+      throw new HttpsError("invalid-argument", "Missing or invalid ticket ID.");
     }
 
     const ticketSnap = await db.ref(`tickets/${ticketId}`).get();
@@ -258,27 +392,11 @@ exports.emergencyVerifyTicket = onCall(
       }
     }
 
-    // Look up the registered guest server-side (never exposes /users to the app)
+    // Look up ONLY the explicitly bound customerId (never scan /users by license plate)
     let guestUser = null;
-    if (ticket.customerId) {
+    if (ticket.customerId && SAFE_UID_RE.test(String(ticket.customerId))) {
       const gSnap = await db.ref(`users/${ticket.customerId}`).get();
       if (gSnap.exists()) guestUser = gSnap.val();
-    }
-    if (!guestUser && ticket.vehicle?.licensePlate) {
-      const targetPlate = String(ticket.vehicle.licensePlate).trim().toUpperCase();
-      const usersSnap = await db.ref("users").get();
-      usersSnap.forEach((child) => {
-        if (guestUser) return;
-        const u = child.val();
-        if (
-          u?.garage &&
-          Object.values(u.garage).some(
-            (car) => String(car.licensePlate || "").trim().toUpperCase() === targetPlate
-          )
-        ) {
-          guestUser = u;
-        }
-      });
     }
 
     const rawPhoneDigits = String(guestUser?.phone || ticket.guestPhone || "").replace(/\D/g, "");
@@ -288,6 +406,8 @@ exports.emergencyVerifyTicket = onCall(
       ? `+${rawPhoneDigits.slice(0, Math.min(3, rawPhoneDigits.length - 4))} ••• ••••`
       : "No phone on file";
     const expectedEmail = String(guestUser?.email || "").trim().toLowerCase();
+    const expectedPlate = normalizeLookupToken(ticket.vehicle?.licensePlate || ticket.plateKey);
+    const hasPlateCheck = !hasPhoneCheck && !expectedEmail && Boolean(expectedPlate);
     const guestName = guestUser?.name || ticket.guestName || "Registered Guest";
 
     if (action === "hint") {
@@ -295,7 +415,8 @@ exports.emergencyVerifyTicket = onCall(
         guestName,
         hasPhoneCheck,
         maskedPhone,
-        hasEmailCheck: Boolean(expectedEmail)
+        hasEmailCheck: Boolean(expectedEmail),
+        hasPlateCheck
       };
     }
 
@@ -303,41 +424,114 @@ exports.emergencyVerifyTicket = onCall(
       throw new HttpsError("invalid-argument", "Invalid action.");
     }
 
-    if (hasPhoneCheck) {
-      if (String(request.data?.phoneLast4 || "").trim() !== expectedLast4) {
-        throw new HttpsError("invalid-argument", "Last 4 digits of registered phone do not match.");
-      }
-    } else if (expectedEmail) {
-      if (String(request.data?.email || "").trim().toLowerCase() !== expectedEmail) {
-        throw new HttpsError("invalid-argument", "Registered account email does not match.");
-      }
+    const ticketLockPath = `serverRateLimits/emergencyVerify/ticket_${ticketId}`;
+    const uidLockPath = `serverRateLimits/emergencyVerify/uid_${request.auth.uid}`;
+    const [ticketLocked, uidLocked] = await Promise.all([
+      isRateLimitLocked(ticketLockPath),
+      isRateLimitLocked(uidLockPath)
+    ]);
+    if (ticketLocked || uidLocked) {
+      throw new HttpsError(
+        "resource-exhausted",
+        "Too many failed verification attempts. Locked for 15 minutes."
+      );
     }
+
+    const recordVerifyFailure = async (failureReason) => {
+      const lockOpts = { maxFailures: 5, lockoutMs: 15 * 60 * 1000 };
+      const [tRes, uRes] = await Promise.all([
+        recordFailureLockout(ticketLockPath, lockOpts),
+        recordFailureLockout(uidLockPath, lockOpts)
+      ]);
+      if (tRes.newlyLocked || uRes.newlyLocked) {
+        await writeAuditLog("emergency_verify_locked", {
+          ticketId,
+          venueId: ticket.venueId || null,
+          actorUid: request.auth.uid,
+          actorRole: caller.role,
+          actorLabel: String(caller.name || caller.email || request.auth.uid).slice(0, 80),
+          failureReason,
+          ticketFailures: tRes.failCount,
+          uidFailures: uRes.failCount
+        });
+      }
+    };
 
     if (!request.data?.idChecked) {
       throw new HttpsError("invalid-argument", "Confirm physical Government ID / Driver’s License first.");
     }
 
+    let verificationMethod = "";
+    if (hasPhoneCheck) {
+      if (String(request.data?.phoneLast4 || "").trim() !== expectedLast4) {
+        await recordVerifyFailure("phone_last4_mismatch");
+        throw new HttpsError("invalid-argument", "Last 4 digits of registered phone do not match.");
+      }
+      verificationMethod = "phone_last4_and_id";
+    } else if (expectedEmail) {
+      if (String(request.data?.email || "").trim().toLowerCase() !== expectedEmail) {
+        await recordVerifyFailure("email_mismatch");
+        throw new HttpsError("invalid-argument", "Registered account email does not match.");
+      }
+      verificationMethod = "email_and_id";
+    } else if (expectedPlate) {
+      const suppliedPlate = normalizeLookupToken(request.data?.licensePlate);
+      if (!suppliedPlate || suppliedPlate !== expectedPlate) {
+        await recordVerifyFailure("license_plate_mismatch");
+        throw new HttpsError("invalid-argument", "Vehicle license plate does not match.");
+      }
+      verificationMethod = "plate_and_id";
+    } else {
+      throw new HttpsError(
+        "failed-precondition",
+        "Ticket has no verifiable phone, email, or license plate on file."
+      );
+    }
+
     const pinSnap = await db.ref(`venueSecrets/${ticket.venueId}/managerPin`).get();
-    const expectedManagerPin =
-      pinSnap.exists() && /^\d{6}$/.test(String(pinSnap.val()))
-        ? String(pinSnap.val())
-        : "123456";
+    const hasCustomPin = pinSnap.exists() && /^\d{6}$/.test(String(pinSnap.val()));
+    const expectedManagerPin = hasCustomPin ? String(pinSnap.val()) : "123456";
+    const usedDefaultPin = !hasCustomPin || expectedManagerPin === "123456";
+
+    if (usedDefaultPin) {
+      console.warn(
+        `[SECURITY] Venue ${ticket.venueId} is using default Manager PIN fallback ("123456") in emergencyVerifyTicket.`
+      );
+    }
 
     if (String(request.data?.managerPin || "").trim() !== expectedManagerPin) {
+      await recordVerifyFailure("manager_pin_mismatch");
       throw new HttpsError("permission-denied", "Incorrect 6-digit Manager PIN.");
     }
 
-    const activeHandoverPin =
-      ticket.handoverPin || String(Math.floor(1000 + Math.random() * 9000));
+    await Promise.all([
+      clearFailureLockout(ticketLockPath),
+      clearFailureLockout(uidLockPath)
+    ]);
+
+    const activeHandoverPin = ticket.handoverPin || String(crypto.randomInt(1000, 10000));
+    const verifiedByLabel = String(caller.name || caller.email || request.auth.uid).slice(0, 80);
+    const verifiedAt = Date.now();
 
     await db.ref(`tickets/${ticketId}`).update({
       handoverPin: activeHandoverPin,
       emergencyVerification: {
-        verifiedAt: Date.now(),
-        verifiedBy: String(request.data?.staffName || caller.name || caller.email || "Manager").slice(0, 80),
-        method: hasPhoneCheck ? "phone_last4_and_id" : "email_and_id",
+        verifiedAt,
+        verifiedByUid: request.auth.uid,
+        verifiedBy: verifiedByLabel,
+        method: verificationMethod,
         reason: "dead_battery_or_lost_device"
       }
+    });
+
+    await writeAuditLog("emergency_verify_success", {
+      ticketId,
+      venueId: ticket.venueId || null,
+      actorUid: request.auth.uid,
+      actorRole: caller.role,
+      actorLabel: verifiedByLabel,
+      method: verificationMethod,
+      usedDefaultPin
     });
 
     return { handoverPin: activeHandoverPin };
@@ -420,30 +614,19 @@ async function sendToTargets(targets, { title, body, link, tag, ticketId, target
   }
 }
 
-async function getCustomerTargets(ticketId, ticket, usersObj) {
+async function getCustomerTargets(ticketId, ticket) {
   const targets = [
     ...extractTokensFromMap(ticket.guestFcmTokens, `tickets/${ticketId}/guestFcmTokens`)
   ];
 
-  const matchedUids = new Set();
-  if (ticket.customerId && usersObj[ticket.customerId]) {
-    matchedUids.add(ticket.customerId);
+  const customerUid = String(ticket.customerId || "").trim();
+  if (customerUid && SAFE_UID_RE.test(customerUid)) {
+    const tokensSnap = await db.ref(`users/${customerUid}/fcmTokens`).once("value");
+    if (tokensSnap.exists()) {
+      targets.push(...extractTokensFromMap(tokensSnap.val(), `users/${customerUid}/fcmTokens`));
+    }
   }
 
-  const plate = (ticket.vehicle?.licensePlate || "").trim().toUpperCase();
-  if (plate) {
-    Object.entries(usersObj).forEach(([uid, u]) => {
-      if (!u || !u.garage) return;
-      const hasPlate = Object.values(u.garage).some(
-        (car) => (car.licensePlate || "").trim().toUpperCase() === plate
-      );
-      if (hasPlate) matchedUids.add(uid);
-    });
-  }
-
-  matchedUids.forEach((uid) => {
-    targets.push(...extractTokensFromMap(usersObj[uid]?.fcmTokens, `users/${uid}/fcmTokens`));
-  });
   return targets;
 }
 
@@ -506,25 +689,6 @@ exports.onTicketPushNotify = onValueWritten(
       }
       return usersObj;
     };
-
-    // B. Auto-link customerId + VIP status by license plate so customers only query their own tickets
-    const normalizedPlate = (after.vehicle?.licensePlate || "").trim().toUpperCase();
-    if (!after.customerId && normalizedPlate && after.status !== "draft") {
-      const allUsers = await loadUsers();
-      const matchedEntry = Object.entries(allUsers).find(([, u]) => {
-        if (!u || !u.garage) return false;
-        return Object.values(u.garage).some(
-          (car) => (car.licensePlate || "").trim().toUpperCase() === normalizedPlate
-        );
-      });
-      if (matchedEntry) {
-        const [matchedUid, matchedUser] = matchedEntry;
-        await db.ref(`tickets/${ticketId}`).update({
-          customerId: matchedUid,
-          isVipMember: Boolean(matchedUser.isVipMember)
-        });
-      }
-    }
 
     const carLabel = `${after.vehicle?.make || "Vehicle"} ${after.vehicle?.model || ""} (${after.vehicle?.licensePlate || ""})`.replace(/\s+/g, " ").trim();
     const ticketLink = `${APP_BASE_URL}/?ticket=${ticketId}`;
@@ -654,30 +818,33 @@ exports.onTicketPushNotify = onValueWritten(
       return;
     }
 
-    const allUsers = await loadUsers();
     const tasks = [];
 
     if (customerMessages.length > 0) {
-      const customerTargets = await getCustomerTargets(ticketId, after, allUsers);
+      const customerTargets = await getCustomerTargets(ticketId, after);
       customerMessages.forEach((msg) => {
         tasks.push(sendToTargets(customerTargets, { ...msg, link: ticketLink, ticketId, targetRole: "customer" }));
       });
     }
 
-    if (valetMessages.length > 0 && after.venueId) {
-      const portfolioSnap = await db.ref(`venues/${after.venueId}/portfolioId`).once("value");
-      const venuePortfolioId = portfolioSnap.exists() ? String(portfolioSnap.val()) : "";
-      const valetTargets = getStaffTargets(after.venueId, ["valet_runner", "master_admin"], allUsers, venuePortfolioId);
-      valetMessages.forEach((msg) => {
-        tasks.push(sendToTargets(valetTargets, { ...msg, link: staffLink, ticketId, targetRole: "staff" }));
-      });
-    }
+    if ((valetMessages.length > 0 || washMessages.length > 0) && after.venueId) {
+      const allUsers = await loadUsers();
 
-    if (washMessages.length > 0 && after.venueId) {
-      const washTargets = getStaffTargets(after.venueId, ["wash_team"], allUsers);
-      washMessages.forEach((msg) => {
-        tasks.push(sendToTargets(washTargets, { ...msg, link: staffLink, ticketId, targetRole: "staff" }));
-      });
+      if (valetMessages.length > 0) {
+        const portfolioSnap = await db.ref(`venues/${after.venueId}/portfolioId`).once("value");
+        const venuePortfolioId = portfolioSnap.exists() ? String(portfolioSnap.val()) : "";
+        const valetTargets = getStaffTargets(after.venueId, ["valet_runner", "master_admin"], allUsers, venuePortfolioId);
+        valetMessages.forEach((msg) => {
+          tasks.push(sendToTargets(valetTargets, { ...msg, link: staffLink, ticketId, targetRole: "staff" }));
+        });
+      }
+
+      if (washMessages.length > 0) {
+        const washTargets = getStaffTargets(after.venueId, ["wash_team"], allUsers);
+        washMessages.forEach((msg) => {
+          tasks.push(sendToTargets(washTargets, { ...msg, link: staffLink, ticketId, targetRole: "staff" }));
+        });
+      }
     }
 
     await Promise.all(tasks);
@@ -692,11 +859,10 @@ exports.onUserTokenSaved = onValueWritten(
   },
   async (event) => {
     const after = event.data.after.val();
-    if (!after || !after.token) return;
+    const tokenValue = typeof after?.token === "string" ? after.token : "";
+    if (tokenValue.length < 20) return;
 
     const ownerUid = event.params.uid;
-    const tokenKey = event.params.tokenKey;
-    const tokenValue = after.token;
 
     const usersSnap = await db.ref("users").once("value");
     if (!usersSnap.exists()) return;
@@ -705,7 +871,7 @@ exports.onUserTokenSaved = onValueWritten(
     Object.entries(usersSnap.val()).forEach(([otherUid, u]) => {
       if (otherUid === ownerUid || !u?.fcmTokens) return;
       Object.entries(u.fcmTokens).forEach(([otherKey, entry]) => {
-        if (otherKey === tokenKey || entry?.token === tokenValue) {
+        if (typeof entry?.token === "string" && entry.token === tokenValue) {
           removals.push(
             db.ref(`users/${otherUid}/fcmTokens/${otherKey}`).remove().catch(() => { })
           );
@@ -745,11 +911,9 @@ async function sendLeadAlertEmail(app) {
     return;
   }
 
-  const recipients = LEAD_ALERT_EMAILS
-    .map((addr) => String(addr || "").trim())
-    .filter(Boolean);
+  const recipients = getLeadAlertEmails();
   if (recipients.length === 0) {
-    console.warn("LEAD_ALERT_EMAILS is empty; skipping email alert.");
+    console.warn("LEAD_ALERT_EMAILS param is empty or invalid; skipping email alert.");
     return;
   }
 
@@ -890,11 +1054,13 @@ async function sendLeadAlertEmail(app) {
 
   const rawReplyTo = String(app.email || "").trim();
   const validReplyTo = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawReplyTo) ? rawReplyTo : undefined;
+  const safeSubjectVenue = stripControlChars(app.venueName || "Property").slice(0, 120);
+  const safeSubjectPlan = stripControlChars(app.planName || app.planId || "Signature").slice(0, 40);
 
   const payload = {
     from: LEAD_FROM_EMAIL,
     to: recipients,
-    subject: `New Tapbring Lead: ${app.venueName || "Property"} (${app.planName || app.planId || "Signature"})`,
+    subject: `New Tapbring Lead: ${safeSubjectVenue} (${safeSubjectPlan})`,
     html
   };
   if (validReplyTo) {
@@ -920,6 +1086,75 @@ async function sendLeadAlertEmail(app) {
   console.log("Resend lead email sent:", respData?.id || "ok");
 }
 
+exports.submitPartnerApplication = onCall(
+  { region: "europe-west1", enforceAppCheck: true },
+  async (request) => {
+    const data = request.data && typeof request.data === "object" ? request.data : {};
+
+    const venueName = stripControlChars(data.venueName).slice(0, 120);
+    const venueType = stripControlChars(data.venueType || "Hospitality Property").slice(0, 80);
+    const contactName = stripControlChars(data.contactName).slice(0, 100);
+    const email = stripControlChars(data.email).toLowerCase().slice(0, 150);
+    const phone = stripControlChars(data.phone).slice(0, 40);
+    const cityCountry = stripControlChars(data.cityCountry).slice(0, 120);
+    const dailyVolume = stripControlChars(data.dailyVolume).slice(0, 60);
+    const planId = String(data.planId || "signature").trim().toLowerCase();
+    const notes = String(data.notes || "").replace(/\x00/g, "").trim().slice(0, 1000);
+
+    if (venueName.length < 2 || venueType.length < 2 || contactName.length < 2) {
+      throw new HttpsError("invalid-argument", "Please complete all required property and contact fields.");
+    }
+    if (email.length < 5 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new HttpsError("invalid-argument", "Please enter a valid work email address.");
+    }
+    if (phone.length < 5 || phone.replace(/\D/g, "").length < 5) {
+      throw new HttpsError("invalid-argument", "Please enter a valid phone or WhatsApp number.");
+    }
+    if (!ALLOWED_PLAN_IDS.has(planId)) {
+      throw new HttpsError("invalid-argument", "Invalid plan selection.");
+    }
+
+    const clientIp = getClientIp(request);
+    const ipHash = sha256Key(`ip:${clientIp}`);
+    const emailHash = sha256Key(`email:${email}`);
+    const rateOpts = { maxCount: 3, windowMs: 60 * 60 * 1000 };
+
+    const [ipRate, emailRate] = await Promise.all([
+      consumeFixedWindowRateLimit(`serverRateLimits/partnerApplications/ip/${ipHash}`, rateOpts),
+      consumeFixedWindowRateLimit(`serverRateLimits/partnerApplications/email/${emailHash}`, rateOpts)
+    ]);
+
+    if (!ipRate.allowed || !emailRate.allowed) {
+      throw new HttpsError(
+        "resource-exhausted",
+        "Too many inquiries submitted recently. Please try again in an hour."
+      );
+    }
+
+    const newRef = db.ref("partnerApplications").push();
+    const appRecord = {
+      id: newRef.key,
+      status: "new",
+      venueName,
+      venueType,
+      contactName,
+      email,
+      phone,
+      cityCountry,
+      dailyVolume,
+      planId,
+      planName: PLAN_NAMES_BY_ID[planId] || "Signature",
+      notes,
+      source: "tapbring.com",
+      createdAt: Date.now(),
+      _serverVerified: true
+    };
+
+    await newRef.set(appRecord);
+    return { ok: true, id: newRef.key };
+  }
+);
+
 exports.onPartnerApplicationCreated = onValueCreated(
   {
     ref: "/partnerApplications/{appId}",
@@ -932,6 +1167,11 @@ exports.onPartnerApplicationCreated = onValueCreated(
     const appId = event.params.appId;
     if (!app) return;
 
+    if (app._serverVerified !== true) {
+      console.warn(`Ignoring unverified direct RTDB partnerApplications write (${appId}) for alerts.`);
+      return;
+    }
+
     const tasks = [];
 
     // 1. Always-On Phone Push to all Developer HQ devices
@@ -942,8 +1182,8 @@ exports.onPartnerApplicationCreated = onValueCreated(
         if (devTargets.length === 0) return;
 
         await sendToTargets(devTargets, {
-          title: `New Lead: ${app.venueName || "Property"}`,
-          body: `${app.contactName || "Contact"} • ${app.planName || app.planId || "Signature"}${app.cityCountry ? ` • ${app.cityCountry}` : ""}`,
+          title: `New Lead: ${stripControlChars(app.venueName || "Property").slice(0, 80)}`,
+          body: `${stripControlChars(app.contactName || "Contact").slice(0, 60)} • ${stripControlChars(app.planName || app.planId || "Signature").slice(0, 40)}${app.cityCountry ? ` • ${stripControlChars(app.cityCountry).slice(0, 60)}` : ""}`,
           link: `${APP_BASE_URL}/?mode=app&tab=applications`,
           tag: `lead-${appId}`,
           ticketId: "",
@@ -961,9 +1201,201 @@ exports.onPartnerApplicationCreated = onValueCreated(
   }
 );
 
+exports.deleteUserAccount = onCall(
+  { region: "europe-west1", enforceAppCheck: true },
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Sign in required.");
+    }
+
+    const callerSnap = await db.ref(`users/${request.auth.uid}`).get();
+    const caller = callerSnap.val();
+    if (!caller || caller.role !== "developer") {
+      throw new HttpsError("permission-denied", "Developer access required.");
+    }
+
+    const targetUid = String(request.data?.uid || "").trim();
+    if (!targetUid || !SAFE_UID_RE.test(targetUid)) {
+      throw new HttpsError("invalid-argument", "Invalid target user ID.");
+    }
+    if (targetUid === request.auth.uid) {
+      throw new HttpsError("failed-precondition", "You cannot delete your own developer account.");
+    }
+
+    const targetSnap = await db.ref(`users/${targetUid}`).get();
+    const targetData = targetSnap.exists() ? targetSnap.val() : null;
+    if (targetData?.role === "developer") {
+      throw new HttpsError("permission-denied", "Cannot delete another developer account via this endpoint.");
+    }
+
+    let authDeleted = false;
+    try {
+      await admin.auth().revokeRefreshTokens(targetUid);
+    } catch (err) {
+      if (err?.code !== "auth/user-not-found") {
+        throw new HttpsError("internal", "Failed to revoke user sessions.");
+      }
+    }
+
+    try {
+      await admin.auth().deleteUser(targetUid);
+      authDeleted = true;
+    } catch (err) {
+      if (err?.code !== "auth/user-not-found") {
+        throw new HttpsError("internal", "Failed to delete Firebase Auth account.");
+      }
+    }
+
+    await db.ref(`users/${targetUid}`).remove();
+
+    await writeAuditLog("user_deleted", {
+      actorUid: request.auth.uid,
+      actorLabel: String(caller.name || caller.email || request.auth.uid).slice(0, 80),
+      targetUid,
+      targetRole: targetData?.role || null,
+      targetEmail: targetData?.email || null,
+      targetVenueId: targetData?.venueId || null,
+      authDeleted
+    });
+
+    return { ok: true, uid: targetUid, authDeleted };
+  }
+);
+
+function buildClaimsFromUser(userObj) {
+  return {
+    role: typeof userObj?.role === "string" && userObj.role ? userObj.role : "customer",
+    venueId: typeof userObj?.venueId === "string" && userObj.venueId ? userObj.venueId : null,
+    portfolioId: typeof userObj?.portfolioId === "string" && userObj.portfolioId ? userObj.portfolioId : null
+  };
+}
+
+exports.onUserRoleWrittenSyncClaims = onValueWritten(
+  {
+    ref: "/users/{uid}",
+    instance: "valet-system-ef398-default-rtdb",
+    region: "europe-west1"
+  },
+  async (event) => {
+    const uid = String(event.params.uid || "").trim();
+    if (!SAFE_UID_RE.test(uid)) return;
+
+    const before = event.data.before.val() || null;
+    const after = event.data.after.val() || null;
+
+    // Deleted profile: clear Auth custom claims if user still exists
+    if (!after) {
+      try {
+        await admin.auth().setCustomUserClaims(uid, {});
+      } catch (err) {
+        if (err?.code !== "auth/user-not-found") {
+          console.error(`Failed clearing custom claims for ${uid}:`, err?.message || err);
+        }
+      }
+      return;
+    }
+
+    const nextClaims = buildClaimsFromUser(after);
+
+    if (!before) {
+      // Brand-new user profile created: sync initial claims + write server audit log
+      try {
+        await admin.auth().setCustomUserClaims(uid, nextClaims);
+      } catch (err) {
+        if (err?.code !== "auth/user-not-found") {
+          console.error(`Failed setting initial custom claims for ${uid}:`, err?.message || err);
+        }
+      }
+      await writeAuditLog("user_created", {
+        targetUid: uid,
+        targetRole: nextClaims.role,
+        targetEmail: typeof after.email === "string" ? after.email : null,
+        venueId: nextClaims.venueId,
+        portfolioId: nextClaims.portfolioId
+      });
+      return;
+    }
+
+    const prevClaims = buildClaimsFromUser(before);
+    const claimsChanged =
+      prevClaims.role !== nextClaims.role ||
+      prevClaims.venueId !== nextClaims.venueId ||
+      prevClaims.portfolioId !== nextClaims.portfolioId;
+
+    if (!claimsChanged) return;
+
+    try {
+      await admin.auth().setCustomUserClaims(uid, nextClaims);
+    } catch (err) {
+      if (err?.code !== "auth/user-not-found") {
+        console.error(`Failed updating custom claims for ${uid}:`, err?.message || err);
+      }
+    }
+
+    await writeAuditLog("user_role_changed", {
+      targetUid: uid,
+      targetEmail: typeof after.email === "string" ? after.email : null,
+      prevRole: prevClaims.role,
+      nextRole: nextClaims.role,
+      prevVenueId: prevClaims.venueId,
+      nextVenueId: nextClaims.venueId,
+      prevPortfolioId: prevClaims.portfolioId,
+      nextPortfolioId: nextClaims.portfolioId
+    });
+  }
+);
+
+exports.backfillStaffClaims = onCall(
+  { region: "europe-west1", enforceAppCheck: true },
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Sign in required.");
+    }
+    const callerSnap = await db.ref(`users/${request.auth.uid}`).get();
+    const caller = callerSnap.val();
+    if (!caller || caller.role !== "developer") {
+      throw new HttpsError("permission-denied", "Developer access required.");
+    }
+
+    const usersSnap = await db.ref("users").get();
+    if (!usersSnap.exists()) {
+      return { total: 0, updated: 0, missingAuth: 0, failed: 0 };
+    }
+
+    const entries = Object.entries(usersSnap.val());
+    let updated = 0;
+    let missingAuth = 0;
+    let failed = 0;
+
+    for (const [uid, userObj] of entries) {
+      if (!SAFE_UID_RE.test(uid) || !userObj || typeof userObj !== "object") continue;
+      const claims = buildClaimsFromUser(userObj);
+      try {
+        await admin.auth().setCustomUserClaims(uid, claims);
+        updated += 1;
+      } catch (err) {
+        if (err?.code === "auth/user-not-found") {
+          missingAuth += 1;
+        } else {
+          failed += 1;
+          console.error(`Backfill claim error for ${uid}:`, err?.message || err);
+        }
+      }
+    }
+
+    await writeAuditLog("claims_backfill_completed", {
+      actorUid: request.auth.uid,
+      total: entries.length,
+      updated,
+      missingAuth,
+      failed
+    });
+
+    return { total: entries.length, updated, missingAuth, failed };
+  }
+);
+
 const STORAGE_BUCKET_NAME = "valet-system-ef398.firebasestorage.app";
-const SAFE_VENUE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
-const SAFE_TICKET_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 
 exports.onTicketDeletedCleanupPhotos = onValueDeleted(
   {
