@@ -14,7 +14,7 @@ import { useLanguage } from "../../context/LanguageContext";
 const DISMISS_KEY = "tapbring_push_prompt_dismissed";
 const INITIAL_ASKED_KEY = "tapbring_initial_push_asked";
 
-export default function PushPermissionBanner({ uid, ticketId, introDone = true }) {
+export default function PushPermissionBanner({ uid, ticketId, introDone = true, stacked = false }) {
   const { t } = useLanguage();
   const isNative = Capacitor.isNativePlatform();
   const platform = getAppPlatform();
@@ -122,9 +122,8 @@ export default function PushPermissionBanner({ uid, ticketId, introDone = true }
 
   // Keep banner pinned when the iOS keyboard opens
   useEffect(() => {
-    if (!visible || typeof window === "undefined" || !window.visualViewport) {
-      setViewportOffsetTop(0);
-      return;
+    if (stacked || !visible || typeof window === "undefined" || !window.visualViewport) {
+      return undefined;
     }
 
     const vv = window.visualViewport;
@@ -148,7 +147,7 @@ export default function PushPermissionBanner({ uid, ticketId, introDone = true }
       vv.removeEventListener("scroll", syncOffset);
       window.removeEventListener("scroll", syncOffset);
     };
-  }, [visible]);
+  }, [visible, stacked]);
 
   const handleEnable = async () => {
     setBusy(true);
@@ -209,16 +208,24 @@ export default function PushPermissionBanner({ uid, ticketId, introDone = true }
 
   return (
     <div
-      style={{
-        position: "fixed",
-        top: "calc(10px + env(safe-area-inset-top, 0px))",
-        left: "50%",
-        transform: `translate3d(-50%, ${viewportOffsetTop}px, 0)`,
-        zIndex: 99990,
-        width: "calc(100% - 28px)",
-        maxWidth: "430px",
-        willChange: "transform"
-      }}
+      style={
+        stacked
+          ? {
+              width: "100%",
+              maxWidth: "430px",
+              pointerEvents: "auto"
+            }
+          : {
+              position: "fixed",
+              top: "calc(10px + env(safe-area-inset-top, 0px))",
+              left: "50%",
+              transform: `translate3d(-50%, ${viewportOffsetTop}px, 0)`,
+              zIndex: 99990,
+              width: "calc(100% - 28px)",
+              maxWidth: "430px",
+              willChange: "transform"
+            }
+      }
     >
       <div
         className="animate-slide-up"

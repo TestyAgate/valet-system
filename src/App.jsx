@@ -1,4 +1,5 @@
 import NetworkStatusBanner from './components/common/NetworkStatusBanner';
+import TopBannerStack from './components/common/TopBannerStack';
 import { useState, useEffect } from 'react';
 import { db, auth } from './firebase';
 import { ref, onValue, set } from 'firebase/database';
@@ -333,12 +334,14 @@ function App() {
           onFinish={() => setShowIntro(false)}
         />
       )}
-      <NetworkStatusBanner enabled={!showIntro && !authLoading && Boolean(userRole || activeTicketOverlay)} />
+      <TopBannerStack>
+        <NetworkStatusBanner enabled={!showIntro && !authLoading && Boolean(userRole || activeTicketOverlay)} stacked />
+        {!authLoading && !hardUpdateActive && (
+          <PushPermissionBanner uid={currentUid} ticketId={activeTicketOverlay} introDone={!showIntro} stacked />
+        )}
+      </TopBannerStack>
       <LiveNotificationToast isAppMode={isAppMode} />
       <AppVersionGate introDone={!showIntro} onHardGateChange={setHardUpdateActive} />
-      {!authLoading && !hardUpdateActive && (
-        <PushPermissionBanner uid={currentUid} ticketId={activeTicketOverlay} introDone={!showIntro} />
-      )}
       {activeScreen}
     </>
   );

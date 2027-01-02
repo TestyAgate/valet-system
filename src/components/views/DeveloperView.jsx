@@ -4,7 +4,8 @@ import {
   Building2, UtensilsCrossed, Star, MapPin, Droplets, Zap, Banknote,
   Car, Briefcase, Crown, BarChart3, ReceiptText, ArrowRight, Check, X, Plus,
   Lock, Phone, Clock, Trash2, Search,
-  Inbox, Mail, MessageCircle, Bell, Globe, Save, Layers, Sun, Moon
+  Inbox, Mail, MessageCircle, Bell, Globe, Save, Layers, Sun, Moon,
+  RefreshCw, ShieldCheck, AlertTriangle
 } from 'lucide-react';
 import { db, auth, functions } from '../../firebase';
 import { ref, onValue, update, set, remove } from 'firebase/database';
@@ -133,6 +134,10 @@ export default function DeveloperView({ userProfile }) {
   const [newStaffPortfolioId, setNewStaffPortfolioId] = useState('');
   const [isCreatingStaff, setIsCreatingStaff] = useState(false);
   const [isSavingStaff, setIsSavingStaff] = useState(false);
+  const [isSyncingClaims, setIsSyncingClaims] = useState(false);
+  const [claimsSyncResult, setClaimsSyncResult] = useState(null);
+  const [claimsSyncError, setClaimsSyncError] = useState('');
+  const isSyncingClaimsRef = useRef(false);
 
   // Ticket & Photo Audit tab filters
   const [ticketVenueCategory, setTicketVenueCategory] = useState('all');
@@ -621,6 +626,29 @@ export default function DeveloperView({ userProfile }) {
   };
 
   const deletingUserRef = useRef(false);
+
+  const handleBackfillStaffClaims = async () => {
+    if (isSyncingClaimsRef.current) return;
+    isSyncingClaimsRef.current = true;
+    setIsSyncingClaims(true);
+    setClaimsSyncError('');
+    try {
+      const callBackfill = httpsCallable(functions, 'backfillStaffClaims');
+      const res = await callBackfill({});
+      const data = res?.data || {};
+      setClaimsSyncResult({
+        total: Number(data.total) || 0,
+        updated: Number(data.updated) || 0,
+        missingAuth: Number(data.missingAuth) || 0,
+        failed: Number(data.failed) || 0
+      });
+    } catch (err) {
+      setClaimsSyncError(err?.message || t('dpSyncClaimsError'));
+    } finally {
+      isSyncingClaimsRef.current = false;
+      setIsSyncingClaims(false);
+    }
+  };
 
   const promptDeleteStaff = (uid, email) => {
     setDevConfirm({
@@ -1691,6 +1719,219 @@ export default function DeveloperView({ userProfile }) {
 
             return (
               <div className="dp-stack animate-slide-up">
+                {/* 1-CLICK AUTH CLAIMS BACKFILL CARD */}
+                <section
+                  aria-label={t('dpSyncClaimsTitle')}
+                  style={{
+                    background: 'linear-gradient(145deg, #0F172A 0%, #162036 100%)',
+                    border: '1px solid rgba(255, 255, 255, 0.08)',
+                    borderRadius: '18px',
+                    paddingBlock: '20px',
+                    paddingInline: '22px',
+                    color: '#F8FAFC',
+                    textAlign: 'start',
+                    boxShadow: '0 14px 32px rgba(7, 13, 25, 0.28)'
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: '16px'
+                    }}
+                  >
+                    <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+                      <div
+                        className="inline-icon-row"
+                        style={{
+                          fontSize: '0.74rem',
+                          fontWeight: 800,
+                          letterSpacing: '0.9px',
+                          textTransform: 'uppercase',
+                          color: '#34D399',
+                          marginBlockEnd: '6px'
+                        }}
+                      >
+                        <ShieldCheck size={15} strokeWidth={2.4} aria-hidden="true" />
+                        <span>{t('dpSyncClaimsTitle')}</span>
+                      </div>
+                      <p
+                        style={{
+                          margin: 0,
+                          fontSize: '0.88rem',
+                          lineHeight: 1.5,
+                          color: '#CBD5E1',
+                          fontWeight: 500
+                        }}
+                      >
+                        {t('dpSyncClaimsDesc')}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleBackfillStaffClaims}
+                      disabled={isSyncingClaims}
+                      aria-busy={isSyncingClaims}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '8px',
+                        minHeight: '44px',
+                        minWidth: '44px',
+                        paddingBlock: '10px',
+                        paddingInline: '18px',
+                        borderRadius: '12px',
+                        border: '1px solid rgba(52, 211, 153, 0.45)',
+                        background: isSyncingClaims ? '#059669' : '#10B981',
+                        color: '#06281E',
+                        fontFamily: 'var(--font-ui)',
+                        fontSize: '0.86rem',
+                        fontWeight: 900,
+                        cursor: isSyncingClaims ? 'not-allowed' : 'pointer',
+                        opacity: isSyncingClaims ? 0.78 : 1,
+                        whiteSpace: 'nowrap',
+                        transition: 'background 180ms ease-out, opacity 180ms ease-out'
+                      }}
+                    >
+                      {isSyncingClaims ? (
+                        <span
+                          className="dev-spinner"
+                          style={{ borderColor: 'rgba(6, 40, 30, 0.25)', borderTopColor: '#06281E' }}
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <RefreshCw size={16} strokeWidth={2.4} aria-hidden="true" />
+                      )}
+                      <span>{isSyncingClaims ? t('dpSyncClaimsRunning') : t('dpSyncClaimsBtn')}</span>
+                    </button>
+                  </div>
+
+                  {claimsSyncError && (
+                    <div
+                      role="alert"
+                      style={{
+                        marginBlockStart: '14px',
+                        paddingBlock: '10px',
+                        paddingInline: '14px',
+                        borderRadius: '12px',
+                        background: 'rgba(239, 68, 68, 0.14)',
+                        border: '1px solid rgba(248, 113, 113, 0.35)',
+                        color: '#FECACA',
+                        fontSize: '0.84rem',
+                        fontWeight: 700,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px'
+                      }}
+                    >
+                      <AlertTriangle size={16} strokeWidth={2.3} color="#F87171" style={{ flexShrink: 0 }} aria-hidden="true" />
+                      <span>{claimsSyncError}</span>
+                    </div>
+                  )}
+
+                  {claimsSyncResult && !claimsSyncError && (
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      style={{
+                        marginBlockStart: '14px',
+                        paddingBlock: '10px',
+                        paddingInline: '14px',
+                        borderRadius: '12px',
+                        background: 'rgba(16, 185, 129, 0.12)',
+                        border: '1px solid rgba(52, 211, 153, 0.32)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '10px'
+                      }}
+                    >
+                      <span
+                        className="inline-icon-row"
+                        style={{ color: '#6EE7B7', fontSize: '0.84rem', fontWeight: 800 }}
+                      >
+                        <Check size={15} strokeWidth={2.6} aria-hidden="true" />
+                        <span>{t('dpSyncClaimsSuccess')}</span>
+                      </span>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: '8px',
+                          fontVariantNumeric: 'tabular-nums'
+                        }}
+                      >
+                        <span
+                          style={{
+                            paddingBlock: '4px',
+                            paddingInline: '10px',
+                            borderRadius: '999px',
+                            background: 'rgba(255, 255, 255, 0.08)',
+                            color: '#F8FAFC',
+                            fontSize: '0.78rem',
+                            fontWeight: 800
+                          }}
+                        >
+                          {t('dpSyncClaimsTotal')}:{' '}
+                          <span dir="ltr" style={{ unicodeBidi: 'isolate' }}>{claimsSyncResult.total}</span>
+                        </span>
+                        <span
+                          style={{
+                            paddingBlock: '4px',
+                            paddingInline: '10px',
+                            borderRadius: '999px',
+                            background: 'rgba(16, 185, 129, 0.22)',
+                            color: '#A7F3D0',
+                            fontSize: '0.78rem',
+                            fontWeight: 800
+                          }}
+                        >
+                          {t('dpSyncClaimsUpdated')}:{' '}
+                          <span dir="ltr" style={{ unicodeBidi: 'isolate' }}>{claimsSyncResult.updated}</span>
+                        </span>
+                        <span
+                          style={{
+                            paddingBlock: '4px',
+                            paddingInline: '10px',
+                            borderRadius: '999px',
+                            background: claimsSyncResult.missingAuth > 0
+                              ? 'rgba(245, 158, 11, 0.2)'
+                              : 'rgba(255, 255, 255, 0.08)',
+                            color: claimsSyncResult.missingAuth > 0 ? '#FDE68A' : '#CBD5E1',
+                            fontSize: '0.78rem',
+                            fontWeight: 800
+                          }}
+                        >
+                          {t('dpSyncClaimsMissing')}:{' '}
+                          <span dir="ltr" style={{ unicodeBidi: 'isolate' }}>{claimsSyncResult.missingAuth}</span>
+                        </span>
+                        {claimsSyncResult.failed > 0 && (
+                          <span
+                            style={{
+                              paddingBlock: '4px',
+                              paddingInline: '10px',
+                              borderRadius: '999px',
+                              background: 'rgba(239, 68, 68, 0.22)',
+                              color: '#FECACA',
+                              fontSize: '0.78rem',
+                              fontWeight: 800
+                            }}
+                          >
+                            {t('dpSyncClaimsFailed')}:{' '}
+                            <span dir="ltr" style={{ unicodeBidi: 'isolate' }}>{claimsSyncResult.failed}</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </section>
+
                 {/* CREATE STAFF ACCOUNT FORM */}
                 <section className="dp-card">
                   <h2 className="dp-card-title">{t('dpCreateStaffTitle')}</h2>

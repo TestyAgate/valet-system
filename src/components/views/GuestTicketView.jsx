@@ -2,7 +2,8 @@ import { useState, useEffect, useRef } from 'react';
 import {
   ArrowLeft, ArrowRight, Clock, Droplets, Sparkles, Plug, Zap,
   BatteryCharging, ShieldCheck, Snowflake, Flame, MessageCircle, Crown,
-  Star, Camera, X, Banknote, CheckCircle2, QrCode, Ticket, WifiOff
+  Star, Camera, X, Banknote, CheckCircle2, QrCode, Ticket, WifiOff,
+  RefreshCw, AlertTriangle, Globe
 } from 'lucide-react';
 import { db } from '../../firebase';
 import { ref, onValue, update, get } from 'firebase/database';
@@ -64,8 +65,14 @@ export default function GuestTicketView({ ticketId, onBack, userProfile = null }
   const [isOffline, setIsOffline] = useState(
     () => typeof navigator !== 'undefined' && navigator.onLine === false
   );
+  const [slowFallbackKey, setSlowFallbackKey] = useState(null);
+  const [retryAttempt, setRetryAttempt] = useState(0);
+  const [isRetrying, setIsRetrying] = useState(false);
+  const retryLockRef = useRef(false);
   const ticket = ticketState.id === normalizedTicketId ? ticketState.data : null;
   const loading = safeKey && (ticketState.id !== normalizedTicketId || !ticketState.loaded);
+  const currentLoadKey = `${normalizedTicketId}:${retryAttempt}`;
+  const slowLoadFallback = Boolean(loading && !isOffline && slowFallbackKey === currentLoadKey);
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
@@ -78,6 +85,38 @@ export default function GuestTicketView({ ticketId, onBack, userProfile = null }
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
+
+  useEffect(() => {
+    if (!loading || isOffline) {
+      retryLockRef.current = false;
+      return undefined;
+    }
+
+    const timer = setTimeout(() => {
+      const onlineNow = typeof navigator === 'undefined' || navigator.onLine !== false;
+      if (onlineNow) {
+        setSlowFallbackKey(currentLoadKey);
+        setIsRetrying(false);
+        retryLockRef.current = false;
+      }
+    }, 10000);
+
+    return () => clearTimeout(timer);
+  }, [loading, isOffline, currentLoadKey]);
+
+  const handleRetryLoad = () => {
+    if (retryLockRef.current) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setIsOffline(true);
+      setSlowFallbackKey(null);
+      return;
+    }
+    retryLockRef.current = true;
+    setIsRetrying(true);
+    setSlowFallbackKey(null);
+    setTicketState({ id: null, data: null, loaded: false });
+    setRetryAttempt((prev) => prev + 1);
+  };
   const prevStatusRef = useRef({ status: null, wash: null, ev: null });
   const [venueSettings, setVenueSettings] = useState(DEFAULT_VENUE_SETTINGS);
   const [venueName, setVenueName] = useState('');
@@ -107,6 +146,8 @@ export default function GuestTicketView({ ticketId, onBack, userProfile = null }
     const unsubscribeTicket = onValue(
       ref(db, `tickets/${normalizedTicketId}`),
       (snapshot) => {
+        retryLockRef.current = false;
+        setIsRetrying(false);
         if (snapshot.exists()) {
           const data = snapshot.val();
           setTicketState({ id: normalizedTicketId, data, loaded: true });
@@ -159,11 +200,13 @@ export default function GuestTicketView({ ticketId, onBack, userProfile = null }
         }
       },
       () => {
+        retryLockRef.current = false;
+        setIsRetrying(false);
         setTicketState({ id: normalizedTicketId, data: null, loaded: true });
       }
     );
     return () => unsubscribeTicket();
-  }, [normalizedTicketId, safeKey]);
+  }, [normalizedTicketId, safeKey, retryAttempt]);
 
   const handleWashCheckout = async (method) => {
     const isPayAtVenue = !paymentsEnabled || method === 'Pay at Venue';
@@ -316,6 +359,120 @@ export default function GuestTicketView({ ticketId, onBack, userProfile = null }
               <span>{t('returnBtn')}</span>
             </button>
           )}
+        </div>
+      </div>
+    );
+  }
+
+  if (loading && slowLoadFallback) {
+    return (
+      <div className="app-container center-wrapper">
+        <div
+          className="vibrant-card animate-scale-in"
+          style={{
+            background: 'linear-gradient(160deg, #0F172A 0%, #162036 100%)',
+            color: '#F8FAFC',
+            border: '1px solid rgba(255, 255, 255, 0.08)',
+            boxShadow: '0 22px 50px rgba(7, 13, 25, 0.45)',
+            borderRadius: '20px',
+            paddingBlock: '28px',
+            paddingInline: '24px'
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '10px' }}>
+            <LanguageSwitcher darkSurface={true} />
+          </div>
+          <div
+            style={{
+              width: '56px',
+              height: '56px',
+              borderRadius: '16px',
+              margin: '0 auto 16px auto',
+              background: 'rgba(245, 158, 11, 0.16)',
+              border: '1px solid rgba(245, 158, 11, 0.36)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}
+          >
+            <AlertTriangle size={26} color="#FBBF24" strokeWidth={2.2} />
+          </div>
+          <h3 style={{ margin: '0 0 10px 0', color: '#FFFFFF', fontSize: '1.28rem', fontWeight: 800 }}>
+            {t('guestTicketSlowTitle')}
+          </h3>
+          <p style={{ color: '#CBD5E1', margin: '0 0 16px 0', fontSize: '0.92rem', lineHeight: 1.55, fontWeight: 500 }}>
+            {t('guestTicketSlowDesc')}
+          </p>
+          <div
+            style={{
+              background: 'rgba(16, 185, 129, 0.1)',
+              border: '1px solid rgba(52, 211, 153, 0.28)',
+              borderRadius: '12px',
+              paddingBlock: '12px',
+              paddingInline: '14px',
+              marginBottom: '20px',
+              color: '#A7F3D0',
+              fontSize: '0.84rem',
+              fontWeight: 600,
+              lineHeight: 1.5,
+              textAlign: 'start',
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '10px'
+            }}
+          >
+            <Globe size={18} color="#34D399" strokeWidth={2.2} style={{ flexShrink: 0, marginTop: '2px' }} aria-hidden="true" />
+            <span>{t('guestTicketSlowBrowserHint')}</span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <button
+              type="button"
+              onClick={handleRetryLoad}
+              disabled={isRetrying}
+              aria-busy={isRetrying}
+              className="btn-green"
+              style={{
+                width: '100%',
+                minHeight: '44px',
+                borderRadius: '12px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px'
+              }}
+            >
+              <RefreshCw
+                size={17}
+                strokeWidth={2.4}
+                style={isRetrying ? { animation: 'spin 1s linear infinite' } : undefined}
+                aria-hidden="true"
+              />
+              <span>{isRetrying ? t('guestTicketRetrying') : t('guestTicketRetryBtn')}</span>
+            </button>
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="btn-outline"
+                style={{
+                  width: '100%',
+                  minHeight: '44px',
+                  borderRadius: '12px',
+                  background: 'rgba(255,255,255,0.06)',
+                  color: '#F8FAFC',
+                  borderColor: 'rgba(148,163,184,0.35)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px'
+                }}
+              >
+                <BackIcon size={16} />
+                <span>{t('returnBtn')}</span>
+              </button>
+            )}
+          </div>
+          <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
         </div>
       </div>
     );

@@ -489,17 +489,17 @@ exports.emergencyVerifyTicket = onCall(
     }
 
     const pinSnap = await db.ref(`venueSecrets/${ticket.venueId}/managerPin`).get();
-    const hasCustomPin = pinSnap.exists() && /^\d{6}$/.test(String(pinSnap.val()));
-    const expectedManagerPin = hasCustomPin ? String(pinSnap.val()) : "123456";
-    const usedDefaultPin = !hasCustomPin || expectedManagerPin === "123456";
+    const savedManagerPin = pinSnap.exists() ? String(pinSnap.val()).trim() : "";
+    const hasValidCustomPin = /^\d{6}$/.test(savedManagerPin) && savedManagerPin !== "123456";
 
-    if (usedDefaultPin) {
-      console.warn(
-        `[SECURITY] Venue ${ticket.venueId} is using default Manager PIN fallback ("123456") in emergencyVerifyTicket.`
+    if (!hasValidCustomPin) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Manager PIN is not configured for this venue. Please set a custom 6-digit PIN in Manager Desk."
       );
     }
 
-    if (String(request.data?.managerPin || "").trim() !== expectedManagerPin) {
+    if (String(request.data?.managerPin || "").trim() !== savedManagerPin) {
       await recordVerifyFailure("manager_pin_mismatch");
       throw new HttpsError("permission-denied", "Incorrect 6-digit Manager PIN.");
     }
@@ -530,8 +530,7 @@ exports.emergencyVerifyTicket = onCall(
       actorUid: request.auth.uid,
       actorRole: caller.role,
       actorLabel: verifiedByLabel,
-      method: verificationMethod,
-      usedDefaultPin
+      method: verificationMethod
     });
 
     return { handoverPin: activeHandoverPin };

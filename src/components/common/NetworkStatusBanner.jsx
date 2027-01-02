@@ -10,12 +10,12 @@ const DB_DROP_GRACE_MS = 3000;
 const BROWSER_OFFLINE_GRACE_MS = 800;
 const RESTORE_BANNER_MS = 3200;
 
-export default function NetworkStatusBanner({ enabled = true }) {
+export default function NetworkStatusBanner({ enabled = true, stacked = false }) {
   if (!enabled) return null;
-  return <NetworkStatusBannerActive />;
+  return <NetworkStatusBannerActive stacked={stacked} />;
 }
 
-function NetworkStatusBannerActive() {
+function NetworkStatusBannerActive({ stacked = false }) {
   const { t } = useLanguage();
   const [browserOnline, setBrowserOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -145,9 +145,8 @@ function NetworkStatusBannerActive() {
 
   // Keep banner pinned to the top of the visible screen when the iOS keyboard opens
   useEffect(() => {
-    if (bannerState === 'hidden' || typeof window === 'undefined' || !window.visualViewport) {
-      setViewportOffsetTop(0);
-      return;
+    if (stacked || bannerState === 'hidden' || typeof window === 'undefined' || !window.visualViewport) {
+      return undefined;
     }
 
     const vv = window.visualViewport;
@@ -171,7 +170,7 @@ function NetworkStatusBannerActive() {
       vv.removeEventListener('scroll', syncOffset);
       window.removeEventListener('scroll', syncOffset);
     };
-  }, [bannerState]);
+  }, [bannerState, stacked]);
 
   if (bannerState === 'hidden') return null;
 
@@ -188,19 +187,29 @@ function NetworkStatusBannerActive() {
       <div
         role="status"
         aria-live="polite"
-        style={{
-          position: 'fixed',
-          top: 'calc(10px + env(safe-area-inset-top, 0px))',
-          left: '50%',
-          transform: `translate3d(-50%, ${viewportOffsetTop}px, 0)`,
-          zIndex: 99998,
-          width: 'calc(100% - 28px)',
-          maxWidth: '460px',
-          pointerEvents: 'none',
-          display: 'flex',
-          justifyContent: 'center',
-          willChange: 'transform'
-        }}
+        style={
+          stacked
+            ? {
+                width: '100%',
+                maxWidth: '460px',
+                pointerEvents: 'none',
+                display: 'flex',
+                justifyContent: 'center'
+              }
+            : {
+                position: 'fixed',
+                top: 'calc(10px + env(safe-area-inset-top, 0px))',
+                left: '50%',
+                transform: `translate3d(-50%, ${viewportOffsetTop}px, 0)`,
+                zIndex: 99998,
+                width: 'calc(100% - 28px)',
+                maxWidth: '460px',
+                pointerEvents: 'none',
+                display: 'flex',
+                justifyContent: 'center',
+                willChange: 'transform'
+              }
+        }
       >
         <div
           className="animate-slide-up"

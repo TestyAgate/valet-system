@@ -1,5 +1,5 @@
 import { signOutAndUnbindPush } from '../../utils/fcm';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Droplets, Zap, BatteryCharging, ShieldCheck, Banknote, Lock, Unlock,
   X, Plus, FileText, Download, KeyRound, ShieldAlert, BarChart3, Map,
@@ -35,7 +35,7 @@ import {
   downloadArrivalPhoto
 } from '../../utils/photoStorage';
 
-const DEFAULT_MANAGER_PIN = '123456';
+const DISALLOWED_MANAGER_PIN = '123456';
 
 const PLAN_LABELS = {
   essential: { name: 'Essential', badgeBg: '#e2e8f0', badgeColor: '#334155' },
@@ -143,9 +143,13 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
   const [historyDate, setHistoryDate] = useState(() => getLocalDateKey(Date.now()));
   const [showAllHistoryDates, setShowAllHistoryDates] = useState(true);
 
-  // 6-Digit Manager Security PIN state
-  const [managerPin, setManagerPin] = useState(DEFAULT_MANAGER_PIN);
-  const [isDefaultPin, setIsDefaultPin] = useState(true);
+  // 6-Digit Manager Security PIN state (fail-closed: never fall back to a default PIN)
+  const [managerPinState, setManagerPinState] = useState({ venueId: null, pin: null, loaded: false });
+  const managerPinLoaded = managerPinState.venueId === activeVenueId && managerPinState.loaded;
+  const managerPin = managerPinLoaded ? managerPinState.pin : null;
+  const hasConfiguredManagerPin = Boolean(
+    managerPin && /^\d{6}$/.test(managerPin) && managerPin !== DISALLOWED_MANAGER_PIN
+  );
   const [isManagerUnlocked, setIsManagerUnlocked] = useState(false);
   const [showManagerPinModal, setShowManagerPinModal] = useState(false);
   const [managerPinInput, setManagerPinInput] = useState('');
@@ -159,6 +163,8 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
   const [currentPinForm, setCurrentPinForm] = useState('');
   const [newPinForm, setNewPinForm] = useState('');
   const [pinUpdateMsg, setPinUpdateMsg] = useState({ type: '', text: '' });
+  const [isUpdatingPin, setIsUpdatingPin] = useState(false);
+  const isUpdatingPinRef = useRef(false);
   const [brandAccent, setBrandAccent] = useState('#10b981');
   const [brandLogoUrl, setBrandLogoUrl] = useState('');
   const [brandTagline, setBrandTagline] = useState('');
@@ -265,16 +271,21 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
       }
     });
 
-    const unsubscribeSecrets = onValue(ref(db, `venueSecrets/${activeVenueId}/managerPin`), (snap) => {
-      if (snap.exists() && /^\d{6}$/.test(String(snap.val()))) {
-        const saved = String(snap.val());
-        setManagerPin(saved);
-        setIsDefaultPin(saved === DEFAULT_MANAGER_PIN);
-      } else {
-        setManagerPin(DEFAULT_MANAGER_PIN);
-        setIsDefaultPin(true);
+    const unsubscribeSecrets = onValue(
+      ref(db, `venueSecrets/${activeVenueId}/managerPin`),
+      (snap) => {
+        if (snap.exists()) {
+          const saved = String(snap.val()).trim();
+          const validPin = /^\d{6}$/.test(saved) && saved !== DISALLOWED_MANAGER_PIN ? saved : null;
+          setManagerPinState({ venueId: activeVenueId, pin: validPin, loaded: true });
+        } else {
+          setManagerPinState({ venueId: activeVenueId, pin: null, loaded: true });
+        }
+      },
+      () => {
+        setManagerPinState({ venueId: activeVenueId, pin: null, loaded: true });
       }
-    });
+    );
 
     const unsubscribeUsers = onValue(
       query(ref(db, 'users'), orderByChild('venueId'), equalTo(activeVenueId)),
@@ -437,6 +448,10 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
 
   const handleSelectSection = (sectionId) => {
     setMobileNavOpen(false);
+    if (sectionId === 'settings' && managerPinLoaded && !hasConfiguredManagerPin) {
+      setActiveSection('settings');
+      return;
+    }
     if (MANAGER_PROTECTED_SECTIONS.has(sectionId) && !isManagerUnlocked) {
       setPendingSection(sectionId);
       setManagerPinInput('');
@@ -456,6 +471,10 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
 
   const handleUnlockManagerPanel = (e) => {
     e.preventDefault();
+    if (!hasConfiguredManagerPin) {
+      setManagerPinError(t('managerPinNotConfiguredErr'));
+      return;
+    }
     if (managerPinInput.trim() !== managerPin) {
       setManagerPinError(t('verifyErrPin'));
       return;
@@ -504,6 +523,10 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
   const handleConfirmPinDelete = async (e) => {
     e.preventDefault();
     if (!ticketPendingDelete) return;
+    if (!hasConfiguredManagerPin) {
+      setDeletePinError(t('managerPinNotConfiguredErr'));
+      return;
+    }
     if (deletePinInput.trim() !== managerPin) {
       setDeletePinError(t('verifyErrPin'));
       return;
@@ -516,19 +539,36 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
 
   const handleUpdateManagerPin = async (e) => {
     e.preventDefault();
+    if (isUpdatingPinRef.current) return;
     setPinUpdateMsg({ type: '', text: '' });
-    if (currentPinForm.trim() !== managerPin) {
+
+    const nextPin = newPinForm.trim();
+    if (hasConfiguredManagerPin && currentPinForm.trim() !== managerPin) {
       setPinUpdateMsg({ type: 'error', text: t('verifyErrPin') });
       return;
     }
-    if (!/^\d{6}$/.test(newPinForm.trim())) {
-      setPinUpdateMsg({ type: 'error', text: t('verifyErrPin') });
+    if (!/^\d{6}$/.test(nextPin)) {
+      setPinUpdateMsg({ type: 'error', text: t('managerPinFormatErr') });
       return;
     }
-    await set(ref(db, `venueSecrets/${activeVenueId}/managerPin`), newPinForm.trim());
-    setCurrentPinForm('');
-    setNewPinForm('');
-    setPinUpdateMsg({ type: 'success', text: t('cadSaved') });
+    if (nextPin === DISALLOWED_MANAGER_PIN) {
+      setPinUpdateMsg({ type: 'error', text: t('managerPinBlockedErr') });
+      return;
+    }
+
+    isUpdatingPinRef.current = true;
+    setIsUpdatingPin(true);
+    try {
+      await set(ref(db, `venueSecrets/${activeVenueId}/managerPin`), nextPin);
+      setCurrentPinForm('');
+      setNewPinForm('');
+      setPinUpdateMsg({ type: 'success', text: t('cadSaved') });
+    } catch (err) {
+      setPinUpdateMsg({ type: 'error', text: err?.message || t('verifyErrPin') });
+    } finally {
+      isUpdatingPinRef.current = false;
+      setIsUpdatingPin(false);
+    }
   };
 
   const handleSaveBranding = async (e) => {
@@ -1096,6 +1136,45 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
               <span>{t('addVehicleShort')}</span>
             </button>
           </div>
+
+          {managerPinLoaded && !hasConfiguredManagerPin && activeSection !== 'settings' && (
+            <div
+              role="alert"
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '12px',
+                paddingBlock: '14px',
+                paddingInline: '16px',
+                marginBottom: '20px',
+                borderRadius: '14px',
+                background: 'rgba(245, 158, 11, 0.12)',
+                border: '1px solid rgba(245, 158, 11, 0.42)',
+                textAlign: 'start'
+              }}
+            >
+              <div style={{ flex: '1 1 240px', minWidth: 0 }}>
+                <div className="inline-icon-row" style={{ color: '#d97706', fontWeight: 800, fontSize: '0.9rem', marginBottom: '3px' }}>
+                  <ShieldAlert size={17} strokeWidth={2.4} />
+                  <span>{t('managerPinUnsetTitle')}</span>
+                </div>
+                <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-main)', lineHeight: 1.45, fontWeight: 500 }}>
+                  {t('managerPinUnsetDesc')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveSection('settings')}
+                className="btn-green"
+                style={{ width: 'auto', minHeight: '44px', paddingBlock: '10px', paddingInline: '16px', whiteSpace: 'nowrap' }}
+              >
+                <KeyRound size={15} strokeWidth={2.4} />
+                <span>{t('managerPinSetNowBtn')}</span>
+              </button>
+            </div>
+          )}
 
           {/* ===================== SECTION 1: LIVE OPERATIONS + VERTICAL ON-SHIFT RAIL ===================== */}
           {activeSection === 'operations' && (
@@ -2037,15 +2116,48 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                     <KeyRound size={20} strokeWidth={2.3} color="var(--accent-green)" />
                     <span>{t('managerPinSection')}</span>
                   </h3>
-                  {isDefaultPin && (
-                    <span style={{ background: '#fef3c7', color: '#b45309', padding: '4px 10px', borderRadius: '8px', fontWeight: 800, fontSize: '0.74rem' }}>
-                      {t('maDefaultPinBadge')}
+                  {managerPinLoaded && !hasConfiguredManagerPin && (
+                    <span
+                      style={{
+                        background: 'rgba(245, 158, 11, 0.16)',
+                        color: '#d97706',
+                        border: '1px solid rgba(245, 158, 11, 0.4)',
+                        padding: '4px 10px',
+                        borderRadius: '8px',
+                        fontWeight: 800,
+                        fontSize: '0.74rem'
+                      }}
+                    >
+                      {t('managerPinUnsetBadge')}
                     </span>
                   )}
                 </div>
-                <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginTop: 0, marginBottom: '16px', fontWeight: 500 }}>
-                  {t('unlockManagerDesc')}
-                </p>
+
+                {managerPinLoaded && !hasConfiguredManagerPin ? (
+                  <div
+                    role="alert"
+                    style={{
+                      background: 'rgba(245, 158, 11, 0.12)',
+                      border: '1px solid rgba(245, 158, 11, 0.4)',
+                      borderRadius: '12px',
+                      padding: '12px 14px',
+                      marginBottom: '16px',
+                      textAlign: 'start'
+                    }}
+                  >
+                    <div className="inline-icon-row" style={{ color: '#d97706', fontWeight: 800, fontSize: '0.88rem', marginBottom: '4px' }}>
+                      <ShieldAlert size={16} strokeWidth={2.4} />
+                      <span>{t('managerPinUnsetTitle')}</span>
+                    </div>
+                    <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-main)', lineHeight: 1.48, fontWeight: 500 }}>
+                      {t('managerPinUnsetDesc')}
+                    </p>
+                  </div>
+                ) : (
+                  <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginTop: 0, marginBottom: '16px', fontWeight: 500 }}>
+                    {t('unlockManagerDesc')}
+                  </p>
+                )}
 
                 {pinUpdateMsg.text && (
                   <div
@@ -2065,21 +2177,24 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                 )}
 
                 <form onSubmit={handleUpdateManagerPin} style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }} autoComplete="off">
-                  <input
-                    type="text"
-                    name="sky_pin_curr"
-                    inputMode="numeric"
-                    maxLength={6}
-                    required
-                    spellCheck={false}
-                    autoCorrect="off"
-                    autoComplete="off"
-                    placeholder={t('currentPinPlaceholder')}
-                    className="vibrant-input pin-mask-input"
-                    style={{ flex: 1, minWidth: '170px', marginBottom: 0, letterSpacing: '3px', fontWeight: 800 }}
-                    value={currentPinForm}
-                    onChange={(e) => setCurrentPinForm(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  />
+                  {hasConfiguredManagerPin && (
+                    <input
+                      type="text"
+                      name="sky_pin_curr"
+                      inputMode="numeric"
+                      maxLength={6}
+                      required
+                      spellCheck={false}
+                      autoCorrect="off"
+                      autoComplete="off"
+                      dir="ltr"
+                      placeholder={t('currentPinPlaceholder')}
+                      className="vibrant-input pin-mask-input"
+                      style={{ flex: 1, minWidth: '170px', marginBottom: 0, letterSpacing: '3px', fontWeight: 800, unicodeBidi: 'isolate' }}
+                      value={currentPinForm}
+                      onChange={(e) => setCurrentPinForm(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    />
+                  )}
                   <input
                     type="text"
                     name="sky_pin_new"
@@ -2089,14 +2204,21 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
                     spellCheck={false}
                     autoCorrect="off"
                     autoComplete="off"
+                    dir="ltr"
                     placeholder={t('newPinPlaceholder')}
                     className="vibrant-input pin-mask-input"
-                    style={{ flex: 1, minWidth: '170px', marginBottom: 0, letterSpacing: '3px', fontWeight: 800 }}
+                    style={{ flex: 1, minWidth: '170px', marginBottom: 0, letterSpacing: '3px', fontWeight: 800, unicodeBidi: 'isolate' }}
                     value={newPinForm}
                     onChange={(e) => setNewPinForm(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   />
-                  <button type="submit" className="btn-green" style={{ width: 'auto', padding: '12px 22px', whiteSpace: 'nowrap' }}>
-                    {t('updatePinBtn')}
+                  <button
+                    type="submit"
+                    disabled={isUpdatingPin}
+                    aria-busy={isUpdatingPin}
+                    className="btn-green"
+                    style={{ width: 'auto', minHeight: '44px', padding: '12px 22px', whiteSpace: 'nowrap' }}
+                  >
+                    {hasConfiguredManagerPin ? t('updatePinBtn') : t('managerPinSaveFirstBtn')}
                   </button>
                 </form>
               </div>
@@ -2349,50 +2471,99 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
       {/* 6-DIGIT MANAGER PIN GATE FOR MANAGER SUITE */}
       {showManagerPinModal && (
         <div className="modal-overlay" onClick={() => setShowManagerPinModal(false)}>
-          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '410px', textAlign: isRtl ? 'right' : 'left', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
+          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '410px', textAlign: 'start', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
             <h3 className="inline-icon-row" style={{ margin: '0 0 8px 0', fontSize: '1.3rem', fontWeight: 900, color: 'var(--text-main)' }}>
               <Lock size={20} strokeWidth={2.4} color="var(--accent-green)" />
               <span>{t('unlockManagerPanel')}</span>
             </h3>
-            <p style={{ margin: '0 0 16px 0', fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 500, lineHeight: 1.5 }}>
-              {t('unlockManagerDesc')}
-            </p>
 
-            {managerPinError && (
-              <div style={{ background: '#fef2f2', color: 'var(--danger-red)', padding: '10px 12px', borderRadius: '10px', fontSize: '0.84rem', fontWeight: 700, marginBottom: '12px', border: '1px solid #fecaca' }}>
-                {managerPinError}
-              </div>
+            {managerPinLoaded && !hasConfiguredManagerPin ? (
+              <>
+                <div
+                  role="alert"
+                  style={{
+                    background: 'rgba(245, 158, 11, 0.12)',
+                    border: '1px solid rgba(245, 158, 11, 0.4)',
+                    borderRadius: '12px',
+                    padding: '12px 14px',
+                    marginBottom: '16px'
+                  }}
+                >
+                  <div className="inline-icon-row" style={{ color: '#d97706', fontWeight: 800, fontSize: '0.88rem', marginBottom: '4px' }}>
+                    <ShieldAlert size={16} strokeWidth={2.4} />
+                    <span>{t('managerPinUnsetTitle')}</span>
+                  </div>
+                  <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-main)', lineHeight: 1.5, fontWeight: 500 }}>
+                    {t('managerPinUnsetDesc')}
+                  </p>
+                </div>
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowManagerPinModal(false);
+                      setPendingSection(null);
+                      setActiveSection('settings');
+                    }}
+                    className="btn-green"
+                    style={{ flex: 2, minHeight: '44px' }}
+                  >
+                    {t('managerPinSetNowBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowManagerPinModal(false)}
+                    className="btn-outline"
+                    style={{ flex: 1, minHeight: '44px' }}
+                  >
+                    {t('cancel')}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p style={{ margin: '0 0 16px 0', fontSize: '0.9rem', color: 'var(--text-muted)', fontWeight: 500, lineHeight: 1.5 }}>
+                  {t('unlockManagerDesc')}
+                </p>
+
+                {managerPinError && (
+                  <div style={{ background: '#fef2f2', color: 'var(--danger-red)', padding: '10px 12px', borderRadius: '10px', fontSize: '0.84rem', fontWeight: 700, marginBottom: '12px', border: '1px solid #fecaca' }}>
+                    {managerPinError}
+                  </div>
+                )}
+
+                <form onSubmit={handleUnlockManagerPanel} autoComplete="off">
+                  <input
+                    type="text"
+                    name="sky_pin_unlock"
+                    inputMode="numeric"
+                    maxLength={6}
+                    required
+                    autoFocus
+                    spellCheck={false}
+                    autoCorrect="off"
+                    autoComplete="off"
+                    dir="ltr"
+                    placeholder="••••••"
+                    className="vibrant-input pin-mask-input"
+                    style={{ marginBottom: '16px', textAlign: 'center', fontSize: '1.4rem', letterSpacing: '10px', fontWeight: 900, fontFamily: 'monospace', unicodeBidi: 'isolate' }}
+                    value={managerPinInput}
+                    onChange={(e) => {
+                      setManagerPinInput(e.target.value.replace(/\D/g, '').slice(0, 6));
+                      setManagerPinError('');
+                    }}
+                  />
+                  <div style={{ display: 'flex', gap: '10px' }}>
+                    <button type="submit" className="btn-green" style={{ flex: 2, minHeight: '44px' }}>
+                      {t('unlockPanelBtn')}
+                    </button>
+                    <button type="button" onClick={() => setShowManagerPinModal(false)} className="btn-outline" style={{ flex: 1, minHeight: '44px' }}>
+                      {t('cancel')}
+                    </button>
+                  </div>
+                </form>
+              </>
             )}
-
-            <form onSubmit={handleUnlockManagerPanel} autoComplete="off">
-              <input
-                type="text"
-                name="sky_pin_unlock"
-                inputMode="numeric"
-                maxLength={6}
-                required
-                autoFocus
-                spellCheck={false}
-                autoCorrect="off"
-                autoComplete="off"
-                placeholder="••••••"
-                className="vibrant-input pin-mask-input"
-                style={{ marginBottom: '16px', textAlign: 'center', fontSize: '1.4rem', letterSpacing: '10px', fontWeight: 900, fontFamily: 'monospace' }}
-                value={managerPinInput}
-                onChange={(e) => {
-                  setManagerPinInput(e.target.value.replace(/\D/g, '').slice(0, 6));
-                  setManagerPinError('');
-                }}
-              />
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <button type="submit" className="btn-green" style={{ flex: 2 }}>
-                  {t('unlockPanelBtn')}
-                </button>
-                <button type="button" onClick={() => setShowManagerPinModal(false)} className="btn-outline" style={{ flex: 1 }}>
-                  {t('cancel')}
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}
@@ -2400,7 +2571,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
       {/* 6-DIGIT MANAGER PIN GATE FOR TICKET DELETION */}
       {ticketPendingDelete && (
         <div className="modal-overlay" onClick={() => setTicketPendingDelete(null)}>
-          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '410px', textAlign: isRtl ? 'right' : 'left', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
+          <div className="vibrant-card animate-scale-in" style={{ maxWidth: '410px', textAlign: 'start', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
             <h3 className="inline-icon-row" style={{ margin: '0 0 8px 0', fontSize: '1.3rem', fontWeight: 900, color: 'var(--danger-red)' }}>
               <ShieldAlert size={20} strokeWidth={2.4} />
               <span>{t('managerPinRequired')}</span>
@@ -2411,41 +2582,86 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
               </strong>
             </p>
 
-            {deletePinError && (
-              <div style={{ background: '#fef2f2', color: 'var(--danger-red)', padding: '10px 12px', borderRadius: '10px', fontSize: '0.84rem', fontWeight: 700, marginBottom: '12px', border: '1px solid #fecaca' }}>
-                {deletePinError}
-              </div>
-            )}
+            {managerPinLoaded && !hasConfiguredManagerPin ? (
+              <>
+                <div
+                  role="alert"
+                  style={{
+                    background: 'rgba(245, 158, 11, 0.12)',
+                    border: '1px solid rgba(245, 158, 11, 0.4)',
+                    borderRadius: '12px',
+                    padding: '12px 14px',
+                    marginBottom: '16px',
+                    fontSize: '0.84rem',
+                    color: 'var(--text-main)',
+                    lineHeight: 1.5,
+                    fontWeight: 600
+                  }}
+                >
+                  {t('managerPinNotConfiguredErr')}
+                </div>
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTicketPendingDelete(null);
+                      setActiveSection('settings');
+                    }}
+                    className="btn-green"
+                    style={{ flex: 2, minHeight: '44px' }}
+                  >
+                    {t('managerPinSetNowBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTicketPendingDelete(null)}
+                    className="btn-outline"
+                    style={{ flex: 1, minHeight: '44px' }}
+                  >
+                    {t('cancel')}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                {deletePinError && (
+                  <div style={{ background: '#fef2f2', color: 'var(--danger-red)', padding: '10px 12px', borderRadius: '10px', fontSize: '0.84rem', fontWeight: 700, marginBottom: '12px', border: '1px solid #fecaca' }}>
+                    {deletePinError}
+                  </div>
+                )}
 
-            <form onSubmit={handleConfirmPinDelete} autoComplete="off">
-              <input
-                type="text"
-                name="sky_pin_del"
-                inputMode="numeric"
-                maxLength={6}
-                required
-                autoFocus
-                spellCheck={false}
-                autoCorrect="off"
-                autoComplete="off"
-                placeholder="••••••"
-                className="vibrant-input pin-mask-input"
-                style={{ marginBottom: '16px', textAlign: 'center', fontSize: '1.4rem', letterSpacing: '10px', fontWeight: 900, fontFamily: 'monospace' }}
-                value={deletePinInput}
-                onChange={(e) => {
-                  setDeletePinInput(e.target.value.replace(/\D/g, '').slice(0, 6));
-                  setDeletePinError('');
-                }}
-              />
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <button type="submit" className="btn-action" style={{ flex: 2 }}>
-                  {t('verifyDeleteTicket')}
-                </button>
-                <button type="button" onClick={() => setTicketPendingDelete(null)} className="btn-outline" style={{ flex: 1 }}>
-                  {t('cancel')}
-                </button>
-              </div>
-            </form>
+                <form onSubmit={handleConfirmPinDelete} autoComplete="off">
+                  <input
+                    type="text"
+                    name="sky_pin_del"
+                    inputMode="numeric"
+                    maxLength={6}
+                    required
+                    autoFocus
+                    spellCheck={false}
+                    autoCorrect="off"
+                    autoComplete="off"
+                    dir="ltr"
+                    placeholder="••••••"
+                    className="vibrant-input pin-mask-input"
+                    style={{ marginBottom: '16px', textAlign: 'center', fontSize: '1.4rem', letterSpacing: '10px', fontWeight: 900, fontFamily: 'monospace', unicodeBidi: 'isolate' }}
+                    value={deletePinInput}
+                    onChange={(e) => {
+                      setDeletePinInput(e.target.value.replace(/\D/g, '').slice(0, 6));
+                      setDeletePinError('');
+                    }}
+                  />
+                  <div style={{ display: 'flex', gap: '10px' }}>
+                    <button type="submit" className="btn-action" style={{ flex: 2, minHeight: '44px' }}>
+                      {t('verifyDeleteTicket')}
+                    </button>
+                    <button type="button" onClick={() => setTicketPendingDelete(null)} className="btn-outline" style={{ flex: 1, minHeight: '44px' }}>
+                      {t('cancel')}
+                    </button>
+                  </div>
+                </form>
+              </>
+            )}
           </div>
         </div>
       )}
