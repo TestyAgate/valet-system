@@ -34,10 +34,20 @@ messaging.onBackgroundMessage((payload) => {
 // Focus existing Tapbring window or open the exact ticket link on tap
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl =
+  const rawTargetUrl =
     event.notification?.data?.FCM_MSG?.data?.link ||
     event.notification?.data?.link ||
     "/?mode=app";
+
+  let targetUrl = "/?mode=app";
+  try {
+    const parsed = new URL(String(rawTargetUrl), self.location.origin);
+    if (parsed.origin === self.location.origin) {
+      targetUrl = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    }
+  } catch {
+    targetUrl = "/?mode=app";
+  }
 
   event.waitUntil(
     clients.matchAll({ type: "window", includeUncontrolled: true }).then((windowClients) => {

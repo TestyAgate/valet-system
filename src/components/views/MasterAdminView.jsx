@@ -24,6 +24,8 @@ import { TapbringWordmark } from '../common/TapbringMark';
 import { useFocusedTicket } from '../../hooks/useFocusedTicket';
 import GuestVerifyModal from '../modals/GuestVerifyModal';
 import ArrivalPhotoImage from '../common/ArrivalPhotoImage';
+import TicketHandoffCard from '../common/TicketHandoffCard';
+import { generateFourDigitCode } from '../../utils/secureRandom';
 import {
   PHOTO_RETENTION_MS,
   isLegacyDataPhotoUrl,
@@ -118,7 +120,7 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
       updates.roomNumber = summonRoom.trim();
     }
     if (!summonModalTicket.noQrMode && !summonModalTicket.handoverPin) {
-      updates.handoverPin = String(Math.floor(1000 + Math.random() * 9000));
+      updates.handoverPin = generateFourDigitCode();
     }
     await update(ref(db, `tickets/${summonModalTicket.id}`), updates);
     setSummonModalTicket(null);
@@ -2637,17 +2639,36 @@ export default function MasterAdminView({ parkingMap, venueId, venueName, userPr
         </div>
       )}
 
-      {qrModalTicket && (
-        <div className="modal-overlay">
-          <div className="vibrant-card animate-scale-in" style={{ width: '90%' }}>
-            <h2 className="heading-brand" style={{ color: 'var(--accent-green)' }}>{t('digitalTicket')}</h2>
-            <div style={{ background: '#fff', padding: '20px', borderRadius: '12px', display: 'inline-block', margin: '24px 0', border: '2px solid var(--card-border)', boxShadow: 'var(--shadow-lg)' }}>
-              <img src={`https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(`${currentDomain}/?ticket=${qrModalTicket}`)}`} alt="QR Code" style={{ display: 'block' }} />
+      {qrModalTicket && (() => {
+        const matchedQrTicket = parkedCars.find((tk) => tk.id === qrModalTicket) || null;
+        const qrVehicleTitle = `${matchedQrTicket?.vehicle?.make || ''} ${matchedQrTicket?.vehicle?.model || ''}`.trim();
+        const qrPlate = matchedQrTicket?.vehicle?.licensePlate || '';
+        const qrVehicleLabel = qrVehicleTitle && qrPlate
+          ? `${qrVehicleTitle} • ${qrPlate}`
+          : (qrPlate || qrVehicleTitle);
+        return (
+          <div className="modal-overlay" onClick={() => setQrModalTicket(null)}>
+            <div
+              className="animate-scale-in"
+              style={{ width: '94%', maxWidth: '420px' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <TicketHandoffCard
+                ticketId={qrModalTicket}
+                baseDomain={currentDomain}
+                guestPhone={matchedQrTicket?.guestPhone || ''}
+                badgeLabel={t('handoffWalkInBadge')}
+                title={t('digitalTicket')}
+                subtitle={t('handoffWalkInDesc')}
+                vehicleLabel={qrVehicleLabel}
+                qrSize={220}
+                onClose={() => setQrModalTicket(null)}
+                closeLabel={t('closeTicket')}
+              />
             </div>
-            <button onClick={() => setQrModalTicket(null)} className="btn-outline" style={{ width: '100%', padding: '16px' }}>{t('closeTicket')}</button>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {verifyModalTicket && (
         <GuestVerifyModal

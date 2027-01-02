@@ -5,7 +5,7 @@ import {
   Plug, Snowflake, Flame, MapPin, ShieldCheck, Pencil, ReceiptText,
   Check, FileText, X, AlertTriangle, Car, ArrowRight, ArrowLeft, User,
   Phone, Lock, Bell, Clock, Search, LayoutGrid, LogOut, Sun, Moon, Building2,
-  RotateCcw
+  RotateCcw, QrCode, Loader2
 } from 'lucide-react';
 import { db, auth, functions } from '../../firebase';
 import { ref, onValue, update, set, remove, onDisconnect, query, orderByChild, equalTo } from 'firebase/database';
@@ -22,7 +22,9 @@ import { useLanguage } from '../../context/LanguageContext';
 import LanguageSwitcher from '../common/LanguageSwitcher';
 import CustomPromptWidget from '../common/CustomPromptWidget';
 import ArrivalPhotoImage from '../common/ArrivalPhotoImage';
+import TicketHandoffCard from '../common/TicketHandoffCard';
 import LogArrivalModal from '../modals/LogArrivalModal';
+import { generateFourDigitCode, generateSecureTicketId } from '../../utils/secureRandom';
 import { useFocusedTicket } from '../../hooks/useFocusedTicket';
 import { useTheme } from '../../context/ThemeContext';
 import {
@@ -83,6 +85,9 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
   }, []);
 
   const [quickQrId, setQuickQrId] = useState(null);
+  const [quickDropOffBusy, setQuickDropOffBusy] = useState(false);
+  const [quickDropOffError, setQuickDropOffError] = useState('');
+  const quickDropOffBusyRef = useRef(false);
   const [draftToEdit, setDraftToEdit] = useState(null);
   const [knownPlates, setKnownPlates] = useState({});
   const [promptConfig, setPromptConfig] = useState({ isOpen: false, ticketId: null, expectedPlate: '', verifyType: 'plate' });
@@ -116,7 +121,7 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
       updates.roomNumber = summonRoomInput.trim();
     }
     if (!summonTicket.noQrMode && !summonTicket.handoverPin) {
-      updates.handoverPin = String(Math.floor(1000 + Math.random() * 9000));
+      updates.handoverPin = generateFourDigitCode();
     }
     await update(ref(db, `tickets/${summonTicket.id}`), updates);
     setSummonTicket(null);
@@ -640,17 +645,29 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
   };
 
   const handleQuickDropOff = async () => {
-    const ticketId = "tk_" + Date.now().toString(36) + "_" + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "").slice(0, 12) : Math.random().toString(36).slice(2, 14));
-    await set(ref(db, `tickets/${ticketId}`), {
-      venueId: venueId,
-      status: 'draft',
-      parkedByUserId: auth.currentUser.uid,
-      parkedByName: effectiveShiftName,
-      parkedByPhone: effectiveShiftPhone,
-      vehicle: { make: '', model: '', licensePlate: '', color: '' },
-      timestamps: { created: Date.now() }
-    });
-    setQuickQrId(ticketId);
+    if (quickDropOffBusyRef.current) return;
+    quickDropOffBusyRef.current = true;
+    setQuickDropOffBusy(true);
+    setQuickDropOffError('');
+    try {
+      const ticketId = generateSecureTicketId();
+      await set(ref(db, `tickets/${ticketId}`), {
+        venueId: venueId,
+        status: 'draft',
+        parkedByUserId: auth.currentUser.uid,
+        parkedByName: effectiveShiftName,
+        parkedByPhone: effectiveShiftPhone,
+        vehicle: { make: '', model: '', licensePlate: '', color: '' },
+        timestamps: { created: Date.now() }
+      });
+      setQuickQrId(ticketId);
+    } catch (err) {
+      console.error('Quick QR drop-off failed:', err);
+      setQuickDropOffError(t('handoffQuickQrError'));
+    } finally {
+      quickDropOffBusyRef.current = false;
+      setQuickDropOffBusy(false);
+    }
   };
 
   const matchesSearch = (tk) => {
@@ -980,9 +997,32 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
     >
       <span className="status-badge status-draft">{t('draftTicket')}</span>
       <p style={{ margin: '4px 0', color: 'var(--text-muted)', fontSize: '0.88rem', fontWeight: 500 }}>{t('draftTicketDesc')}</p>
-      <button onClick={() => setDraftToEdit(tk)} className="btn-outline" style={{ borderColor: 'var(--draft-purple)', color: 'var(--draft-purple)', boxShadow: 'none' }}>
-        {t('completeDetails')}
-      </button>
+      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        <button onClick={() => setDraftToEdit(tk)} className="btn-outline" style={{ flex: 1, minHeight: '44px', borderColor: 'var(--draft-purple)', color: 'var(--draft-purple)', boxShadow: 'none' }}>
+          {t('completeDetails')}
+        </button>
+        {!tk.noQrMode && (
+          <button
+            type="button"
+            onClick={() => setQuickQrId(tk.id)}
+            className="btn-outline"
+            style={{
+              flex: 1,
+              minHeight: '44px',
+              borderColor: 'var(--accent-green)',
+              color: 'var(--accent-green)',
+              boxShadow: 'none',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px'
+            }}
+          >
+            <QrCode size={15} strokeWidth={2.3} />
+            <span>{t('passQrShareBtn')}</span>
+          </button>
+        )}
+      </div>
     </div>
   );
 
@@ -1116,29 +1156,56 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
         </div>
       )}
 
-      <button
-        type="button"
-        onClick={() => {
-          setSummonTicket(tk);
-          setSummonLocation(tk.returnLocation || returnLocations[0] || 'Main Entrance');
-          setSummonRoomInput(tk.roomNumber || '');
-        }}
-        className="btn-outline"
-        style={{
-          padding: '8px 10px',
-          fontSize: '0.8rem',
-          boxShadow: 'none',
-          borderColor: 'var(--accent-green)',
-          color: 'var(--accent-green)',
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: '6px'
-        }}
-      >
-        <Car size={15} strokeWidth={2.3} />
-        <span>{t('requestCarNoQr')}</span>
-      </button>
+      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        {!tk.noQrMode && (
+          <button
+            type="button"
+            onClick={() => setQuickQrId(tk.id)}
+            className="btn-outline"
+            style={{
+              flex: 1,
+              minHeight: '44px',
+              padding: '8px 10px',
+              fontSize: '0.8rem',
+              boxShadow: 'none',
+              borderColor: 'var(--accent-blue)',
+              color: 'var(--accent-blue)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px'
+            }}
+          >
+            <QrCode size={15} strokeWidth={2.3} />
+            <span>{t('passQrShareBtn')}</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            setSummonTicket(tk);
+            setSummonLocation(tk.returnLocation || returnLocations[0] || 'Main Entrance');
+            setSummonRoomInput(tk.roomNumber || '');
+          }}
+          className="btn-outline"
+          style={{
+            flex: 1,
+            minHeight: '44px',
+            padding: '8px 10px',
+            fontSize: '0.8rem',
+            boxShadow: 'none',
+            borderColor: 'var(--accent-green)',
+            color: 'var(--accent-green)',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '6px'
+          }}
+        >
+          <Car size={15} strokeWidth={2.3} />
+          <span>{t('requestCarNoQr')}</span>
+        </button>
+      </div>
     </div>
   );
 
@@ -1277,14 +1344,58 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
             <span>{t('scanGuestPass')}</span>
           </button>
           <button
+            type="button"
+            disabled={quickDropOffBusy}
             onClick={handleQuickDropOff}
             className="btn-purple"
-            style={{ padding: '13px 14px', fontSize: '0.92rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '7px' }}
+            style={{
+              padding: '13px 14px',
+              fontSize: '0.92rem',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '7px',
+              opacity: quickDropOffBusy ? 0.78 : 1,
+              cursor: quickDropOffBusy ? 'wait' : 'pointer'
+            }}
           >
-            <Zap size={17} strokeWidth={2.3} />
-            <span>{t('quickQrDropOff')}</span>
+            {quickDropOffBusy ? (
+              <Loader2 size={17} strokeWidth={2.4} style={{ animation: 'spin 0.9s linear infinite' }} />
+            ) : (
+              <Zap size={17} strokeWidth={2.3} />
+            )}
+            <span>{quickDropOffBusy ? t('pleaseWait') : t('quickQrDropOff')}</span>
           </button>
         </div>
+        {quickDropOffError && (
+          <div
+            role="alert"
+            style={{
+              marginBottom: '14px',
+              padding: '10px 14px',
+              borderRadius: '12px',
+              background: 'rgba(239, 68, 68, 0.12)',
+              border: '1px solid rgba(239, 68, 68, 0.35)',
+              color: 'var(--danger-red)',
+              fontSize: '0.84rem',
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px'
+            }}
+          >
+            <span>{quickDropOffError}</span>
+            <button
+              type="button"
+              onClick={() => setQuickDropOffError('')}
+              aria-label={t('close')}
+              style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', padding: '4px' }}
+            >
+              <X size={15} />
+            </button>
+          </div>
+        )}
 
         {/* 4-TILE COMMAND STRIP */}
         <div className="valet-command-grid">
@@ -1632,18 +1743,37 @@ export default function ValetDashboardView({ parkingMap, venueId, venueName, ven
         />
       )}
 
-      {quickQrId && (
-        <div className="modal-overlay">
-          <div className="vibrant-card animate-scale-in">
-            <h2 className="heading-brand" style={{ color: 'var(--draft-purple)' }}>{t('ticketReady')}</h2>
-            <p style={{ color: 'var(--text-muted)', marginBottom: '24px', fontWeight: 500 }}>{t('ticketReadyDesc')}</p>
-            <div style={{ background: '#fff', padding: '16px', borderRadius: '12px', display: 'inline-block', margin: '0 0 24px 0', border: '2px solid var(--card-border)', boxShadow: 'var(--shadow-md)' }}>
-              <img src={`https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(`${currentDomain}/?ticket=${quickQrId}`)}`} alt="QR Code" style={{ display: 'block' }} />
+      {quickQrId && (() => {
+        const activeQrTicket = tickets.find((tk) => tk.id === quickQrId) || null;
+        const qrVehicleTitle = `${activeQrTicket?.vehicle?.make || ''} ${activeQrTicket?.vehicle?.model || ''}`.trim();
+        const qrPlate = activeQrTicket?.vehicle?.licensePlate || '';
+        const qrVehicleLabel = qrVehicleTitle && qrPlate
+          ? `${qrVehicleTitle} • ${qrPlate}`
+          : (qrPlate || qrVehicleTitle);
+        const isDraftPass = !activeQrTicket || activeQrTicket.status === 'draft';
+        return (
+          <div className="modal-overlay" onClick={() => setQuickQrId(null)}>
+            <div
+              className="animate-scale-in"
+              style={{ width: '94%', maxWidth: '420px' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <TicketHandoffCard
+                ticketId={quickQrId}
+                baseDomain={currentDomain}
+                guestPhone={activeQrTicket?.guestPhone || ''}
+                badgeLabel={isDraftPass ? t('draftTicket') : t('handoffWalkInBadge')}
+                title={isDraftPass ? t('ticketReady') : t('digitalTicket')}
+                subtitle={isDraftPass ? t('ticketReadyDesc') : t('handoffWalkInDesc')}
+                vehicleLabel={qrVehicleLabel}
+                qrSize={220}
+                onClose={() => setQuickQrId(null)}
+                closeLabel={t('closeAndReturn')}
+              />
             </div>
-            <button onClick={() => setQuickQrId(null)} className="btn-outline" style={{ width: '100%', padding: '16px' }}>{t('closeAndReturn')}</button>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       <CustomPromptWidget
         isOpen={promptConfig.isOpen}

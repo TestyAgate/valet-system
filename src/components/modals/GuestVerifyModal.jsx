@@ -3,6 +3,7 @@ import { ShieldCheck, ShieldAlert, Lock, KeyRound, QrCode, Car, X, CheckCircle2,
 import { db, functions } from '../../firebase';
 import { ref, update } from 'firebase/database';
 import { httpsCallable } from 'firebase/functions';
+import TicketHandoffCard from '../common/TicketHandoffCard';
 
 export default function GuestVerifyModal({
   ticket,
@@ -347,14 +348,15 @@ export default function GuestVerifyModal({
             </button>
 
             {showRecoveryQr && (
-              <div style={{ textAlign: 'center', marginBottom: '14px' }}>
-                <div style={{ background: '#fff', padding: '14px', borderRadius: '12px', display: 'inline-block', border: '1.5px solid var(--card-border)' }}>
-                  <img
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(`${currentDomain}/?ticket=${ticket.id}`)}`}
-                    alt="Recovery QR"
-                    style={{ display: 'block' }}
-                  />
-                </div>
+              <div style={{ marginBottom: '14px' }}>
+                <TicketHandoffCard
+                  ticketId={ticket.id}
+                  baseDomain={currentDomain}
+                  guestPhone={ticket.guestPhone || ''}
+                  vehicleLabel={`${ticket.vehicle?.make || ''} ${ticket.vehicle?.model || ''}`.trim() + (ticket.vehicle?.licensePlate ? ` • ${ticket.vehicle.licensePlate}` : '')}
+                  qrSize={190}
+                  compact={true}
+                />
               </div>
             )}
 

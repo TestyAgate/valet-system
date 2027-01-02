@@ -19,6 +19,7 @@ import { useTheme } from '../../context/ThemeContext';
 import LanguageSwitcher from '../common/LanguageSwitcher';
 import CustomLotBlueprint from '../admin/CustomLotBlueprint';
 import { useFocusedTicket } from '../../hooks/useFocusedTicket';
+import { generateFourDigitCode } from '../../utils/secureRandom';
 
 const getLocalDateKey = (ts) => {
   const d = new Date(ts);
@@ -179,7 +180,7 @@ export default function HostessView({ parkingMap = [], venueId, venueName, venue
         updates.deskVerifiedBy = staffLabel;
       }
     } else {
-      updates.handoverPin = ticket.handoverPin || String(Math.floor(1000 + Math.random() * 9000));
+      updates.handoverPin = ticket.handoverPin || generateFourDigitCode();
     }
     if (pendingTag !== undefined) {
       updates[tagField] = pendingTag.trim() || null;

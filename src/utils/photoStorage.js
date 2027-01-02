@@ -271,7 +271,7 @@ export async function uploadArrivalPhoto({
     const targetRef = storageRef(storage, uploadPath);
     const metadata = {
       contentType: 'image/jpeg',
-      cacheControl: 'public, max-age=86400'
+      cacheControl: 'private, max-age=3600'
     };
 
     let lastError = null;

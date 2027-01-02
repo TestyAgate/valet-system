@@ -15,16 +15,12 @@ import {
 } from '../../utils/photoStorage';
 import Autocomplete from '../common/Autocomplete';
 import ArrivalPhotoImage from '../common/ArrivalPhotoImage';
+import TicketHandoffCard from '../common/TicketHandoffCard';
+import { generateSecureTicketId } from '../../utils/secureRandom';
 
 const TOTAL_KEY_HOOKS = 60;
 
-const createSessionTicketId = () =>
-  'tk_' +
-  Date.now().toString(36) +
-  '_' +
-  (crypto.randomUUID
-    ? crypto.randomUUID().replace(/-/g, '').slice(0, 12)
-    : Math.random().toString(36).slice(2, 14));
+const createSessionTicketId = () => generateSecureTicketId();
 
 const getPhotoPreviewSrc = (entry) => {
   if (!entry) return null;
@@ -409,7 +405,14 @@ export default function LogArrivalModal({
         if (formData.customerId || prefillVipData || formData.noQrMode) {
           onClose();
         } else {
-          setNewlyCreatedTicket(ticketId);
+          const vehicleTitle = `${formData.make || ''} ${formData.model || ''}`.trim();
+          setNewlyCreatedTicket({
+            id: ticketId,
+            guestPhone: fullPhone,
+            vehicleLabel: vehicleTitle && normalizedPlate
+              ? `${vehicleTitle} • ${normalizedPlate}`
+              : (normalizedPlate || vehicleTitle)
+          });
         }
       }
     } catch (err) {
@@ -430,12 +433,18 @@ export default function LogArrivalModal({
 
         {newlyCreatedTicket ? (
           <div className="animate-slide-up">
-            <h2 className="heading-brand" style={{ color: 'var(--accent-green)' }}>{t('ticketActive')}</h2>
-            <p style={{ color: 'var(--text-muted)', fontWeight: 500 }}>{t('ticketActiveDesc')}</p>
-            <div style={{ background: '#fff', padding: '16px', borderRadius: '12px', display: 'inline-block', margin: '20px 0', border: '2px solid var(--card-border)', boxShadow: 'var(--shadow-lg)' }}>
-              <img src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(`${currentDomain}/?ticket=${newlyCreatedTicket}`)}`} alt="QR Code" style={{ display: 'block' }} />
-            </div>
-            <button onClick={onClose} className="btn-outline" style={{ width: '100%' }}>{t('returnToDashboard')}</button>
+            <TicketHandoffCard
+              ticketId={typeof newlyCreatedTicket === 'string' ? newlyCreatedTicket : newlyCreatedTicket.id}
+              baseDomain={currentDomain}
+              guestPhone={typeof newlyCreatedTicket === 'object' ? newlyCreatedTicket.guestPhone : ''}
+              badgeLabel={t('handoffWalkInBadge')}
+              title={t('ticketActive')}
+              subtitle={t('handoffWalkInDesc')}
+              vehicleLabel={typeof newlyCreatedTicket === 'object' ? newlyCreatedTicket.vehicleLabel : ''}
+              qrSize={210}
+              onClose={onClose}
+              closeLabel={t('returnToDashboard')}
+            />
           </div>
         ) : isMapOpen ? (
           <div className="animate-slide-up" style={{ textAlign: isRtl ? 'right' : 'left' }}>

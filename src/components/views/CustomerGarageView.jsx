@@ -28,7 +28,9 @@ import { useTheme } from '../../context/ThemeContext';
 import { BRAND_CONFIG } from '../../config/brandConfig';
 import { TapbringWordmark } from '../common/TapbringMark';
 import ArrivalPhotoImage from '../common/ArrivalPhotoImage';
+import LocalQrCode from '../common/LocalQrCode';
 import { doesTicketMatchCar } from '../../utils/plateUtils';
+import { generateVipCode } from '../../utils/secureRandom';
 
 
 export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket, isAppMode = false, initialTab = 'garage' }) {
@@ -68,7 +70,6 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
   const [showNotifModal, setShowNotifModal] = useState(false);
   const [notifHistory, setNotifHistory] = useState(() => getNotificationInbox(uid));
   const unreadNotifs = notifHistory.filter((n) => !n.read).length;
-  const [manualTicketCode, setManualTicketCode] = useState('');
   const [showDeleteAccountModal, setShowDeleteAccountModal] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteError, setDeleteError] = useState('');
@@ -278,7 +279,7 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
     e.preventDefault();
     if (!newCar.make || !newCar.plate) return;
     const carId = `car_${Date.now()}`;
-    const carCode = `VIP-${Math.floor(1000 + Math.random() * 9000)}`;
+    const carCode = generateVipCode();
     await set(ref(db, `users/${uid}/garage/${carId}`), {
       id: carId,
       make: newCar.make,
@@ -315,18 +316,6 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
 
   const handleDismissTip = async (ticketId) => {
     await update(ref(db, `tickets/${ticketId}`), { tipSkipped: true });
-  };
-
-  const handleManualTrack = (e) => {
-    e.preventDefault();
-    if (!manualTicketCode.trim()) return;
-    const cleaned = manualTicketCode.trim().includes('ticket=')
-      ? new URLSearchParams(manualTicketCode.split('?')[1]).get('ticket')
-      : manualTicketCode.trim();
-    if (cleaned) {
-      setManualTicketCode('');
-      onOpenLiveTicket(cleaned);
-    }
   };
 
   const activeParkedTickets = myTickets.filter(tk => tk.status !== 'retrieved');
@@ -938,23 +927,33 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
             {liveBadgeCount === 0 && (
               <div className="editor-card" style={{ textAlign: 'center', padding: '36px 20px' }}>
                 <div style={{ width: '64px', height: '64px', borderRadius: '20px', background: 'rgba(16, 185, 129, 0.12)', color: 'var(--accent-green)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', marginBottom: '14px' }}>
-                  <Zap size={30} strokeWidth={2} />
+                  <QrCode size={30} strokeWidth={2} />
                 </div>
                 <h3 style={{ margin: '0 0 8px 0', fontSize: '1.35rem', fontWeight: 900 }}>{t('noActiveSession')}</h3>
-                <p style={{ color: 'var(--text-muted)', margin: '0 0 22px 0', fontSize: '0.92rem', fontWeight: 500 }}>
+                <p style={{ color: 'var(--text-muted)', margin: '0 auto 22px auto', maxWidth: '380px', fontSize: '0.92rem', lineHeight: 1.5, fontWeight: 500 }}>
                   {t('noActiveSessionDesc')}
                 </p>
-                <form onSubmit={handleManualTrack} style={{ display: 'flex', gap: '8px', maxWidth: '400px', margin: '0 auto' }}>
-                  <input
-                    type="text"
-                    placeholder={t('ticketInputPlaceholder')}
-                    className="vibrant-input"
-                    style={{ marginBottom: 0 }}
-                    value={manualTicketCode}
-                    onChange={(e) => setManualTicketCode(e.target.value)}
-                  />
-                  <button type="submit" className="btn-blue" style={{ width: 'auto', padding: '0 18px' }}>{t('track')}</button>
-                </form>
+                {garageCars.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPassCar(garageCars[0])}
+                    className="btn-green"
+                    style={{ width: 'auto', minHeight: '46px', paddingInline: '22px', margin: '0 auto', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
+                  >
+                    <QrCode size={18} strokeWidth={2.2} />
+                    <span>{t('showQrPass')}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => { setActiveTab('garage'); setShowAddCarModal(true); }}
+                    className="btn-green"
+                    style={{ width: 'auto', minHeight: '46px', paddingInline: '22px', margin: '0 auto', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
+                  >
+                    <Plus size={18} strokeWidth={2.4} />
+                    <span>{t('addFirstVehicle')}</span>
+                  </button>
+                )}
                 <p style={{ color: 'var(--text-muted)', margin: '14px auto 0 auto', maxWidth: '380px', fontSize: '0.8rem', lineHeight: 1.45, fontWeight: 500 }}>
                   {t('expressPassLiveHint')}
                 </p>
@@ -1893,16 +1892,27 @@ export default function CustomerGarageView({ userProfile, uid, onOpenLiveTicket,
             </p>
 
             <div style={{ background: '#fff', padding: '16px', borderRadius: '16px', display: 'inline-block', border: '2px solid var(--card-border)', boxShadow: 'var(--shadow-md)', marginBottom: '16px' }}>
-              <img
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(getPassDisplay(selectedPassCar.vipCode))}`}
+              <LocalQrCode
+                value={getPassDisplay(selectedPassCar.vipCode)}
+                size={220}
                 alt="VIP Car QR"
-                style={{ display: 'block' }}
               />
             </div>
 
             <div style={{ background: 'var(--bg-color)', padding: '12px', borderRadius: '12px', border: '2px dashed var(--card-border)', marginBottom: '24px' }}>
               <span style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('expressCodePlate')}</span>
-              <strong style={{ fontSize: '1.5rem', fontFamily: 'monospace', letterSpacing: '2px', color: 'var(--text-main)' }}>
+              <strong
+                dir="ltr"
+                style={{
+                  display: 'inline-block',
+                  unicodeBidi: 'isolate',
+                  fontVariantNumeric: 'tabular-nums',
+                  fontSize: '1.5rem',
+                  fontFamily: 'monospace',
+                  letterSpacing: '2px',
+                  color: 'var(--text-main)'
+                }}
+              >
                 {getPassDisplay(selectedPassCar.vipCode)}
               </strong>
             </div>

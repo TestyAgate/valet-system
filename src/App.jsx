@@ -8,6 +8,7 @@ import { vibrantStyles } from './styles/vibrantStyles';
 import { LiveNotificationToast, consumePendingNotificationAction } from './utils/notifications';
 import { initNativePushListeners } from './utils/fcm';
 import { detectAppMode } from './utils/platform';
+import { extractTicketInput } from './utils/ticketLookup';
 import AppIntroSplash from './components/common/AppIntroSplash';
 import LandingPageView from './components/views/LandingPageView';
 import AppWelcomeView from './components/views/AppWelcomeView';
@@ -23,32 +24,82 @@ import PushPermissionBanner from './components/common/PushPermissionBanner';
 import AppVersionGate from './components/common/AppVersionGate';
 
 
+const ACTIVE_TICKET_SESSION_KEY = 'tapbring_active_ticket_id';
+
+function readInitialTicketContext() {
+  if (typeof window === 'undefined') {
+    return { ticketId: null, fromDirectLink: false };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const urlTicket = extractTicketInput(params.get('ticket'));
+  if (urlTicket) {
+    try {
+      sessionStorage.setItem(ACTIVE_TICKET_SESSION_KEY, urlTicket);
+    } catch {
+      // Ignore restricted WebView storage errors
+    }
+    return { ticketId: urlTicket, fromDirectLink: true };
+  }
+  try {
+    const savedTicket = extractTicketInput(sessionStorage.getItem(ACTIVE_TICKET_SESSION_KEY));
+    if (savedTicket) {
+      return { ticketId: savedTicket, fromDirectLink: true };
+    }
+  } catch {
+    // Ignore restricted WebView storage errors
+  }
+  return { ticketId: null, fromDirectLink: false };
+}
+
 function App() {
   const [isAppMode] = useState(() => detectAppMode());
   const [showIntro, setShowIntro] = useState(() => detectAppMode());
   const [hardUpdateActive, setHardUpdateActive] = useState(false);
 
+  const [initialTicketCtx] = useState(() => readInitialTicketContext());
   const [userRole, setUserRole] = useState(null);
   const [userVenueId, setUserVenueId] = useState(null);
   const [userProfile, setUserProfile] = useState(null);
   const [currentUid, setCurrentUid] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
 
-  const [activeTicketOverlay, setActiveTicketOverlay] = useState(null);
+  const [activeTicketOverlay, setActiveTicketOverlay] = useState(() => initialTicketCtx.ticketId);
+  const [openedFromDirectLink, setOpenedFromDirectLink] = useState(() => initialTicketCtx.fromDirectLink);
   const [customerInitialTab, setCustomerInitialTab] = useState('garage');
   const [authScreenMode, setAuthScreenMode] = useState(null);
   const [globalParkingMap, setGlobalParkingMap] = useState([]);
   const [globalVenueName, setGlobalVenueName] = useState('');
   const [globalVenueCategory, setGlobalVenueCategory] = useState('hotel');
 
-  const searchParams = new URLSearchParams(window.location.search);
-  const requestedTicketId = searchParams.get('ticket');
+  const closeTicketOverlay = () => {
+    try {
+      sessionStorage.removeItem(ACTIVE_TICKET_SESSION_KEY);
+    } catch {
+      // Ignore restricted WebView storage errors
+    }
+    setOpenedFromDirectLink(false);
+    setActiveTicketOverlay(null);
+  };
+
+  // Scrub ?ticket=... from the browser URL immediately after capture so the bearer token
+  // never lingers in browser history or leaks via Referer headers.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('ticket')) return;
+    params.delete('ticket');
+    const remaining = params.toString();
+    const cleanUrl = remaining
+      ? `${window.location.pathname}?${remaining}${window.location.hash || ''}`
+      : `${window.location.pathname}${window.location.hash || ''}`;
+    try {
+      window.history.replaceState(window.history.state, '', cleanUrl);
+    } catch {
+      // Ignore history API restrictions
+    }
+  }, []);
 
   useEffect(() => {
-    if (requestedTicketId) {
-      setActiveTicketOverlay(requestedTicketId);
-    }
-
     let unsubUserProfile = null;
 
     const unsubscribeAuth = onAuthStateChanged(auth, async (currentUser) => {
@@ -82,7 +133,7 @@ function App() {
       unsubscribeAuth();
       if (unsubUserProfile) unsubUserProfile();
     };
-  }, [requestedTicketId]);
+  }, []);
 
   useEffect(() => {
     if (!userVenueId || userRole === 'developer' || userRole === 'customer') return;
@@ -110,9 +161,9 @@ function App() {
   useEffect(() => {
     window.history.pushState({ skyValetInternal: true }, '');
     const handlePopState = () => {
-      if (activeTicketOverlay && !requestedTicketId) {
+      if (activeTicketOverlay && !openedFromDirectLink) {
         setCustomerInitialTab(isAppMode ? 'live' : 'garage');
-        setActiveTicketOverlay(null);
+        closeTicketOverlay();
         window.history.pushState({ skyValetInternal: true }, '');
       } else if (!userRole && authScreenMode) {
         setAuthScreenMode(null);
@@ -123,7 +174,7 @@ function App() {
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [activeTicketOverlay, authScreenMode, userRole, requestedTicketId]);
+  }, [activeTicketOverlay, authScreenMode, userRole, openedFromDirectLink, isAppMode]);
 
   useEffect(() => {
     initNativePushListeners();
@@ -222,10 +273,10 @@ function App() {
           ticketId={activeTicketOverlay}
           userProfile={userProfile}
           onBack={
-            !requestedTicketId
+            !openedFromDirectLink
               ? () => {
                 setCustomerInitialTab(isAppMode ? 'live' : 'garage');
-                setActiveTicketOverlay(null);
+                closeTicketOverlay();
               }
               : null
           }
@@ -236,12 +287,10 @@ function App() {
         activeScreen = isAppMode ? (
           <AppWelcomeView
             onNavigateAuth={(mode) => setAuthScreenMode(mode)}
-            onOpenTicket={(id) => setActiveTicketOverlay(id)}
           />
         ) : (
           <LandingPageView
             onNavigateAuth={(mode) => setAuthScreenMode(mode)}
-            onOpenTicket={(id) => setActiveTicketOverlay(id)}
           />
         );
       } else {

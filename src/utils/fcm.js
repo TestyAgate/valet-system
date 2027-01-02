@@ -5,11 +5,67 @@ import { getMessaging, getToken, onMessage, isSupported } from "firebase/messagi
 import { signOut as firebaseSignOut } from "firebase/auth";
 import { ref, set, remove } from "firebase/database";
 import { app, auth, db, VAPID_KEY } from "../firebase";
-import { triggerPushNotification, dispatchNotificationAction } from "./notifications";
+import {
+  triggerPushNotification,
+  dispatchNotificationAction,
+  clearAllNotificationInboxes
+} from "./notifications";
 
 const TOKEN_STORAGE_KEY = "tapbring_fcm_token";
 const LAST_UID_STORAGE_KEY = "tapbring_fcm_uid";
+const FCM_STORAGE_PREFIX = "tapbring_fcm_";
 const isNative = () => Capacitor.isNativePlatform();
+
+function getFcmStorage() {
+  if (typeof window === "undefined") return null;
+  try {
+    return isNative() ? window.localStorage : window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+function readFcmStorage(key) {
+  try {
+    return getFcmStorage()?.getItem(key) || null;
+  } catch {
+    return null;
+  }
+}
+
+function writeFcmStorage(key, value) {
+  try {
+    getFcmStorage()?.setItem(key, value);
+  } catch {
+    // Ignore restricted WebView storage errors
+  }
+}
+
+function removeFcmStorage(key) {
+  try {
+    getFcmStorage()?.removeItem(key);
+  } catch {
+    // Ignore restricted WebView storage errors
+  }
+}
+
+function clearAllFcmMetadata() {
+  if (typeof window === "undefined") return;
+  for (const store of [window.sessionStorage, window.localStorage]) {
+    try {
+      const keysToRemove = [];
+      for (let i = 0; i < store.length; i += 1) {
+        const k = store.key(i);
+        if (k && k.startsWith(FCM_STORAGE_PREFIX)) {
+          keysToRemove.push(k);
+        }
+      }
+      keysToRemove.forEach((k) => store.removeItem(k));
+    } catch {
+      // Ignore restricted WebView storage errors
+    }
+  }
+}
 
 let messagingInstance = null;
 let foregroundUnsub = null;
@@ -90,9 +146,7 @@ async function fetchDeviceToken() {
   if (isNative()) {
     const { token } = await FirebaseMessaging.getToken();
     if (token) {
-      try {
-        localStorage.setItem(TOKEN_STORAGE_KEY, token);
-      } catch { }
+      writeFcmStorage(TOKEN_STORAGE_KEY, token);
     }
     return token || null;
   }
@@ -111,9 +165,7 @@ async function fetchDeviceToken() {
   });
 
   if (token) {
-    try {
-      localStorage.setItem(TOKEN_STORAGE_KEY, token);
-    } catch { }
+    writeFcmStorage(TOKEN_STORAGE_KEY, token);
   }
   return token || null;
 }
@@ -129,12 +181,14 @@ async function saveTokenToDb(token, { uid, ticketId }) {
 
   if (uid) {
     try {
-      const prevUid = localStorage.getItem(LAST_UID_STORAGE_KEY);
+      const prevUid = readFcmStorage(LAST_UID_STORAGE_KEY);
       if (prevUid && prevUid !== uid) {
         await remove(ref(db, `users/${prevUid}/fcmTokens/${key}`)).catch(() => { });
       }
-      localStorage.setItem(LAST_UID_STORAGE_KEY, uid);
-    } catch { }
+      writeFcmStorage(LAST_UID_STORAGE_KEY, uid);
+    } catch {
+      // Ignore storage access errors
+    }
     await set(ref(db, `users/${uid}/fcmTokens/${key}`), payload);
   }
   if (ticketId && !uid) {
@@ -242,26 +296,32 @@ export async function syncExistingPushToken({ uid, ticketId }) {
 export async function removeUserPushToken(uid) {
   if (!uid) return;
   try {
-    let token = localStorage.getItem(TOKEN_STORAGE_KEY);
+    let token = readFcmStorage(TOKEN_STORAGE_KEY);
     if (!token) {
       token = await fetchDeviceToken().catch(() => null);
     }
     if (!token) return;
     await remove(ref(db, `users/${uid}/fcmTokens/${makeTokenKey(token)}`));
-    if (localStorage.getItem(LAST_UID_STORAGE_KEY) === uid) {
-      localStorage.removeItem(LAST_UID_STORAGE_KEY);
+    if (readFcmStorage(LAST_UID_STORAGE_KEY) === uid) {
+      removeFcmStorage(LAST_UID_STORAGE_KEY);
     }
-  } catch { }
+  } catch {
+    // Ignore cleanup errors on sign-out
+  }
 }
 
 export async function signOutAndUnbindPush() {
   lastSyncContext = null;
   try {
-    const uid = auth.currentUser?.uid || localStorage.getItem(LAST_UID_STORAGE_KEY);
+    const uid = auth.currentUser?.uid || readFcmStorage(LAST_UID_STORAGE_KEY);
     if (uid) {
       await removeUserPushToken(uid);
     }
-  } catch { }
+  } catch {
+    // Ignore unbind errors during sign-out
+  }
+  clearAllFcmMetadata();
+  clearAllNotificationInboxes();
   await firebaseSignOut(auth);
 }
 
@@ -274,9 +334,7 @@ export async function initNativePushListeners() {
   await FirebaseMessaging.addListener("tokenReceived", async (event) => {
     const token = event?.token;
     if (!token) return;
-    try {
-      localStorage.setItem(TOKEN_STORAGE_KEY, token);
-    } catch { }
+    writeFcmStorage(TOKEN_STORAGE_KEY, token);
     const ctx = lastSyncContext || (auth.currentUser?.uid ? { uid: auth.currentUser.uid } : null);
     if (ctx) {
       await saveTokenToDb(token, ctx).catch((err) => {

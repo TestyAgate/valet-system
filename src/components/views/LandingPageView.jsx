@@ -9,9 +9,8 @@ import { STARTUP_PLANS, getLocalizedPlan } from '../../config/planConfig';
 import { TapbringWordmark } from '../common/TapbringMark';
 import StoreDownloadBadges from '../common/StoreDownloadBadges';
 
-export default function LandingPageView({ onNavigateAuth, onOpenTicket }) {
+export default function LandingPageView({ onNavigateAuth }) {
   const { t, lang, isRtl } = useLanguage();
-  const [ticketCodeInput, setTicketCodeInput] = useState('');
   const [legalModalType, setLegalModalType] = useState(null);
   const [applyModalOpen, setApplyModalOpen] = useState(false);
   const [selectedPlanId, setSelectedPlanId] = useState('signature');
@@ -24,15 +23,6 @@ export default function LandingPageView({ onNavigateAuth, onOpenTicket }) {
   const scrollToPlans = () => {
     const el = document.getElementById('hospitality-plans');
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
-
-  const handleTicketLookup = (e) => {
-    e.preventDefault();
-    if (!ticketCodeInput.trim()) return;
-    const cleaned = ticketCodeInput.trim().includes('ticket=')
-      ? new URLSearchParams(ticketCodeInput.split('?')[1]).get('ticket')
-      : ticketCodeInput.trim();
-    if (cleaned) onOpenTicket(cleaned);
   };
 
   return (
@@ -167,17 +157,6 @@ export default function LandingPageView({ onNavigateAuth, onOpenTicket }) {
                 {t('openVipPass')}
               </button>
             </div>
-
-            <form onSubmit={handleTicketLookup} className="hero-ticket-form">
-              <input
-                type="text"
-                placeholder={t('ticketInputPlaceholder')}
-                value={ticketCodeInput}
-                onChange={(e) => setTicketCodeInput(e.target.value)}
-                style={{ background: 'transparent', border: 'none', color: 'white', padding: '10px 12px', flex: 1, minWidth: 0, width: '100%', boxSizing: 'border-box', fontSize: '0.95rem', outline: 'none', fontFamily: 'var(--font-ui)' }}
-              />
-              <button type="submit" className="btn-blue" style={{ width: 'auto', padding: '10px 20px', fontSize: '0.9rem', whiteSpace: 'nowrap', flexShrink: 0 }}>{t('trackCar')}</button>
-            </form>
 
             <StoreDownloadBadges />
           </div>

@@ -1,16 +1,14 @@
 import { useState, useRef } from 'react';
-import { Car, Sparkles, Zap, ShieldCheck, Ticket, ArrowLeft, ArrowRight } from 'lucide-react';
+import { Car, Sparkles, Zap, ShieldCheck, ArrowLeft, ArrowRight } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useTheme } from '../../context/ThemeContext';
 import LanguageSwitcher from '../common/LanguageSwitcher';
 import { TapbringWordmark } from '../common/TapbringMark';
 
-export default function AppWelcomeView({ onNavigateAuth, onOpenTicket }) {
+export default function AppWelcomeView({ onNavigateAuth }) {
   const { t, isRtl } = useLanguage();
   const { isDark } = useTheme();
   const [slideIndex, setSlideIndex] = useState(0);
-  const [showTicketModal, setShowTicketModal] = useState(false);
-  const [ticketCode, setTicketCode] = useState('');
   const touchStartX = useRef(0);
 
   const slides = [
@@ -60,18 +58,6 @@ export default function AppWelcomeView({ onNavigateAuth, onOpenTicket }) {
     else if (backward && slideIndex > 0) setSlideIndex(slideIndex - 1);
   };
 
-  const handleTrackSubmit = (e) => {
-    e.preventDefault();
-    if (!ticketCode.trim()) return;
-    const cleaned = ticketCode.trim().includes('ticket=')
-      ? new URLSearchParams(ticketCode.split('?')[1]).get('ticket')
-      : ticketCode.trim();
-    if (cleaned) {
-      setShowTicketModal(false);
-      onOpenTicket(cleaned);
-    }
-  };
-
   const current = slides[slideIndex];
 
   return (
@@ -105,14 +91,6 @@ export default function AppWelcomeView({ onNavigateAuth, onOpenTicket }) {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <LanguageSwitcher darkSurface={isDark} />
-          <button
-            onClick={() => setShowTicketModal(true)}
-            className="app-welcome-pill-btn"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-          >
-            <Ticket size={15} strokeWidth={2.2} color={isDark ? '#34d399' : '#10b981'} />
-            <span>{t('trackTicket')}</span>
-          </button>
         </div>
       </div>
 
@@ -277,32 +255,6 @@ export default function AppWelcomeView({ onNavigateAuth, onOpenTicket }) {
           {isRtl ? <ArrowLeft size={15} /> : <ArrowRight size={15} />}
         </button>
       </div>
-
-      {showTicketModal && (
-        <div className="modal-overlay" onClick={() => setShowTicketModal(false)}>
-          <div className="vibrant-card animate-scale-in" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0, fontSize: '1.45rem', fontWeight: 800 }}>{t('trackLiveTicket')}</h3>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.92rem', marginBottom: '20px', fontWeight: 500 }}>
-              {t('trackLiveTicketDesc')}
-            </p>
-            <form onSubmit={handleTrackSubmit}>
-              <input
-                type="text"
-                placeholder={t('ticketInputPlaceholder')}
-                className="vibrant-input"
-                style={{ marginBottom: '16px' }}
-                value={ticketCode}
-                onChange={(e) => setTicketCode(e.target.value)}
-                autoFocus
-              />
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <button type="submit" className="btn-green" style={{ flex: 2 }}>{t('trackCar')}</button>
-                <button type="button" onClick={() => setShowTicketModal(false)} className="btn-outline" style={{ flex: 1 }}>{t('cancel')}</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

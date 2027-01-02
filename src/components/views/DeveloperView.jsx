@@ -1389,6 +1389,11 @@ export default function DeveloperView({ userProfile }) {
                       const planTone = PLAN_TONE_MAP[plan.id] || 'neutral';
                       const dt = formatTxDateTime(app.createdAt);
                       const cleanWhatsApp = String(app.phone || '').replace(/[^\d]/g, '');
+                      const cleanTel = String(app.phone || '').replace(/[^\d+]/g, '');
+                      const rawEmail = String(app.email || '').trim();
+                      const safeMailtoEmail = /^[^\s@<>?&,;]+@[^\s@<>?&,;]+\.[^\s@<>?&,;]+$/.test(rawEmail)
+                        ? encodeURIComponent(rawEmail)
+                        : '';
                       const draftValue = noteDrafts[app.id] !== undefined ? noteDrafts[app.id] : (app.devNotes || '');
                       const isNoteDirty = noteDrafts[app.id] !== undefined && noteDrafts[app.id].trim() !== (app.devNotes || '').trim();
 
@@ -1495,22 +1500,26 @@ export default function DeveloperView({ userProfile }) {
                                   <span>{t('dpWhatsapp')}</span>
                                 </a>
                               )}
-                              <a
-                                href={`tel:${app.phone}`}
-                                className="dp-btn dp-btn--neutral dp-btn--sm"
-                              >
-                                <Phone size={14} aria-hidden="true" />
-                                <span>{t('dpCall')}</span>
-                              </a>
-                              <a
-                                href={`mailto:${app.email}?subject=${encodeURIComponent(
-                                  t('dpEmailSubject', { venue: app.venueName || '' })
-                                )}`}
-                                className="dp-btn dp-btn--neutral dp-btn--sm"
-                              >
-                                <Mail size={14} aria-hidden="true" />
-                                <span>{t('dpEmail')}</span>
-                              </a>
+                              {cleanTel && (
+                                <a
+                                  href={`tel:${cleanTel}`}
+                                  className="dp-btn dp-btn--neutral dp-btn--sm"
+                                >
+                                  <Phone size={14} aria-hidden="true" />
+                                  <span>{t('dpCall')}</span>
+                                </a>
+                              )}
+                              {safeMailtoEmail && (
+                                <a
+                                  href={`mailto:${safeMailtoEmail}?subject=${encodeURIComponent(
+                                    t('dpEmailSubject', { venue: app.venueName || '' })
+                                  )}`}
+                                  className="dp-btn dp-btn--neutral dp-btn--sm"
+                                >
+                                  <Mail size={14} aria-hidden="true" />
+                                  <span>{t('dpEmail')}</span>
+                                </a>
+                              )}
                             </div>
                           </div>
 

@@ -6,6 +6,17 @@ import { BRAND_CONFIG } from '../config/brandConfig';
 export const NOTIF_INBOX_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 let pendingNotificationAction = null;
 
+const NOTIF_INBOX_PREFIX = 'tapbring_notif_inbox_';
+
+function getInboxStorage() {
+  if (typeof window === 'undefined') return null;
+  try {
+    return Capacitor.isNativePlatform() ? window.localStorage : window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
 function getActiveUid(explicitUid) {
   if (explicitUid) return explicitUid;
   if (typeof window !== 'undefined' && window.__tapbringActiveUid) {
@@ -15,7 +26,7 @@ function getActiveUid(explicitUid) {
 }
 
 function getInboxStorageKey(uid) {
-  return `tapbring_notif_inbox_${getActiveUid(uid)}`;
+  return `${NOTIF_INBOX_PREFIX}${getActiveUid(uid)}`;
 }
 
 function emitInboxUpdated(uid) {
@@ -26,17 +37,18 @@ function emitInboxUpdated(uid) {
 }
 
 export function getNotificationInbox(uid) {
-  if (typeof window === 'undefined') return [];
+  const store = getInboxStorage();
+  if (!store) return [];
   const key = getInboxStorageKey(uid);
   try {
-    const raw = localStorage.getItem(key);
+    const raw = store.getItem(key);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     const cutoff = Date.now() - NOTIF_INBOX_TTL_MS;
     const fresh = parsed.filter((item) => item && typeof item.createdAt === 'number' && item.createdAt > cutoff);
     if (fresh.length !== parsed.length) {
-      localStorage.setItem(key, JSON.stringify(fresh));
+      store.setItem(key, JSON.stringify(fresh));
     }
     return fresh;
   } catch {
@@ -45,7 +57,8 @@ export function getNotificationInbox(uid) {
 }
 
 export function addNotificationToInbox(uid, { id, title, body = '', action = null }) {
-  if (typeof window === 'undefined' || !title) return id || null;
+  const store = getInboxStorage();
+  if (!store || !title) return id || null;
   const key = getInboxStorageKey(uid);
   const current = getNotificationInbox(uid);
   const now = Date.now();
@@ -70,41 +83,70 @@ export function addNotificationToInbox(uid, { id, title, body = '', action = nul
   ].slice(0, 40);
 
   try {
-    localStorage.setItem(key, JSON.stringify(next));
-  } catch {}
+    store.setItem(key, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
   emitInboxUpdated(uid);
   return entryId;
 }
 
 export function removeNotificationFromInbox(uid, notifId) {
-  if (typeof window === 'undefined' || !notifId) return;
+  const store = getInboxStorage();
+  if (!store || !notifId) return;
   const key = getInboxStorageKey(uid);
   const current = getNotificationInbox(uid);
   const next = current.filter((item) => item.id !== notifId);
   try {
-    localStorage.setItem(key, JSON.stringify(next));
-  } catch {}
+    store.setItem(key, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
   emitInboxUpdated(uid);
 }
 
 export function markNotificationInboxRead(uid) {
-  if (typeof window === 'undefined') return;
+  const store = getInboxStorage();
+  if (!store) return;
   const key = getInboxStorageKey(uid);
   const current = getNotificationInbox(uid);
   const next = current.map((item) => ({ ...item, read: true }));
   try {
-    localStorage.setItem(key, JSON.stringify(next));
-  } catch {}
+    store.setItem(key, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
   emitInboxUpdated(uid);
 }
 
 export function clearNotificationInbox(uid) {
-  if (typeof window === 'undefined') return;
+  const store = getInboxStorage();
+  if (!store) return;
   const key = getInboxStorageKey(uid);
   try {
-    localStorage.setItem(key, JSON.stringify([]));
-  } catch {}
+    store.setItem(key, JSON.stringify([]));
+  } catch {
+    // Ignore storage quota errors
+  }
   emitInboxUpdated(uid);
+}
+
+export function clearAllNotificationInboxes() {
+  if (typeof window === 'undefined') return;
+  for (const store of [window.sessionStorage, window.localStorage]) {
+    try {
+      const keysToRemove = [];
+      for (let i = 0; i < store.length; i += 1) {
+        const k = store.key(i);
+        if (k && k.startsWith(NOTIF_INBOX_PREFIX)) {
+          keysToRemove.push(k);
+        }
+      }
+      keysToRemove.forEach((k) => store.removeItem(k));
+    } catch {
+      // Ignore storage access errors
+    }
+  }
 }
 
 function playNotificationChime() {

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import {
   ArrowLeft, ArrowRight, Clock, Droplets, Sparkles, Plug, Zap,
   BatteryCharging, ShieldCheck, Snowflake, Flame, MessageCircle, Crown,
-  Star, Camera, X, Banknote, CheckCircle2, QrCode, Ticket
+  Star, Camera, X, Banknote, CheckCircle2, QrCode, Ticket, WifiOff
 } from 'lucide-react';
 import { db } from '../../firebase';
 import { ref, onValue, update, get } from 'firebase/database';
@@ -16,6 +16,8 @@ import ArrivalPhotoImage from '../common/ArrivalPhotoImage';
 import { isPhotoUrlExpired } from '../../utils/photoStorage';
 import { BRAND_CONFIG } from '../../config/brandConfig';
 import { normalizePassCode } from '../../utils/plateUtils';
+import { extractTicketInput } from '../../utils/ticketLookup';
+import { generateFourDigitCode } from '../../utils/secureRandom';
 
 const RATING_COMPLIMENTS = [
   { value: 'Fast Retrieval', key: 'complimentFast' },
@@ -24,21 +26,6 @@ const RATING_COMPLIMENTS = [
   { value: 'Spotless Handover', key: 'complimentSpotless' }
 ];
 const COMPLIMENT_KEY_MAP = Object.fromEntries(RATING_COMPLIMENTS.map((c) => [c.value, c.key]));
-
-const extractTicketKey = (raw) => {
-  const trimmed = String(raw || '').trim();
-  if (!trimmed) return '';
-  if (trimmed.includes('ticket=')) {
-    try {
-      const queryPart = trimmed.includes('?') ? trimmed.split('?')[1] : trimmed;
-      const extracted = new URLSearchParams(queryPart).get('ticket');
-      if (extracted) return extracted.trim();
-    } catch {
-      // Fall back to trimmed value
-    }
-  }
-  return trimmed;
-};
 
 const isSafeRtdbKey = (key) => Boolean(key) && !/[.#$[\]/]/.test(key);
 
@@ -71,11 +58,26 @@ const matchesOwnExpressPass = (enteredKey, userProfile) => {
 export default function GuestTicketView({ ticketId, onBack, userProfile = null }) {
   const { t, isRtl } = useLanguage();
   const paymentsEnabled = BRAND_CONFIG.enableInAppPayments;
-  const normalizedTicketId = extractTicketKey(ticketId);
+  const normalizedTicketId = extractTicketInput(ticketId);
   const safeKey = isSafeRtdbKey(normalizedTicketId);
   const [ticketState, setTicketState] = useState({ id: null, data: null, loaded: false });
+  const [isOffline, setIsOffline] = useState(
+    () => typeof navigator !== 'undefined' && navigator.onLine === false
+  );
   const ticket = ticketState.id === normalizedTicketId ? ticketState.data : null;
   const loading = safeKey && (ticketState.id !== normalizedTicketId || !ticketState.loaded);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
   const prevStatusRef = useRef({ status: null, wash: null, ev: null });
   const [venueSettings, setVenueSettings] = useState(DEFAULT_VENUE_SETTINGS);
   const [venueName, setVenueName] = useState('');
@@ -198,7 +200,7 @@ export default function GuestTicketView({ ticketId, onBack, userProfile = null }
   const submitVehicleRequest = async () => {
     const locations = venueSettings.returnLocations?.length ? venueSettings.returnLocations : ['Main Entrance'];
     const selectedLocation = locations.includes(requestDetails.location) ? requestDetails.location : locations[0];
-    const handoverPin = ticket?.handoverPin || String(Math.floor(1000 + Math.random() * 9000));
+    const handoverPin = ticket?.handoverPin || generateFourDigitCode();
     await update(ref(db, `tickets/${normalizedTicketId}`), {
       status: 'requested',
       returnLocation: selectedLocation,
@@ -258,6 +260,67 @@ export default function GuestTicketView({ ticketId, onBack, userProfile = null }
     boxShadow: '0 22px 50px rgba(15, 23, 42, 0.38)'
   };
 
+  if (loading && isOffline) {
+    return (
+      <div className="app-container center-wrapper">
+        <div
+          className="vibrant-card animate-scale-in"
+          style={{
+            ...darkPassCardStyle,
+            border: '1px solid rgba(245, 158, 11, 0.35)',
+            padding: '28px 24px'
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '10px' }}>
+            <LanguageSwitcher darkSurface={true} />
+          </div>
+          <div
+            style={{
+              width: '56px',
+              height: '56px',
+              borderRadius: '16px',
+              margin: '0 auto 16px auto',
+              background: 'rgba(245, 158, 11, 0.16)',
+              border: '1px solid rgba(245, 158, 11, 0.35)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}
+          >
+            <WifiOff size={26} color="#fbbf24" strokeWidth={2.2} />
+          </div>
+          <h3 style={{ margin: '0 0 10px 0', color: '#ffffff', fontSize: '1.28rem', fontWeight: 800 }}>
+            {t('guestTicketOfflineTitle')}
+          </h3>
+          <p style={{ color: '#cbd5e1', margin: '0 0 18px 0', fontSize: '0.92rem', lineHeight: 1.55, fontWeight: 500 }}>
+            {t('guestTicketOfflineDesc')}
+          </p>
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="btn-outline"
+              style={{
+                width: '100%',
+                minHeight: '44px',
+                background: 'rgba(255,255,255,0.06)',
+                color: '#f8fafc',
+                borderColor: 'rgba(148,163,184,0.35)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px'
+              }}
+            >
+              <BackIcon size={16} />
+              <span>{t('returnBtn')}</span>
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   if (loading) {
     return (
       <div className="app-container center-wrapper">
@@ -300,17 +363,27 @@ export default function GuestTicketView({ ticketId, onBack, userProfile = null }
               justifyContent: 'center'
             }}
           >
-            {expressPassMatch ? (
+            {isOffline ? (
+              <WifiOff size={26} color="#fbbf24" strokeWidth={2.2} />
+            ) : expressPassMatch ? (
               <QrCode size={26} color="#34d399" strokeWidth={2.2} />
             ) : (
               <Ticket size={26} color="#38bdf8" strokeWidth={2.2} />
             )}
           </div>
           <h3 style={{ margin: '0 0 10px 0', color: '#ffffff', fontSize: '1.3rem', fontWeight: 800 }}>
-            {expressPassMatch ? t('expressPassReadyTitle') : t('ticketNotFound')}
+            {isOffline
+              ? t('guestTicketOfflineTitle')
+              : expressPassMatch
+                ? t('expressPassReadyTitle')
+                : t('ticketNotFound')}
           </h3>
           <p style={{ color: '#cbd5e1', margin: '0 0 16px 0', fontSize: '0.92rem', lineHeight: 1.55, fontWeight: 500 }}>
-            {expressPassMatch ? t('expressPassReadyDesc') : t('ticketNotFoundDesc')}
+            {isOffline
+              ? t('guestTicketOfflineDesc')
+              : expressPassMatch
+                ? t('expressPassReadyDesc')
+                : t('ticketNotFoundDesc')}
           </p>
           {expressPassMatch && (
             <div
@@ -378,6 +451,29 @@ export default function GuestTicketView({ ticketId, onBack, userProfile = null }
             <h2 style={{ margin: 0, fontSize: '1.5rem', fontWeight: 800 }}>{venueName || BRAND_CONFIG.appName.toUpperCase()}</h2>
           </div>
           <div style={{ padding: '24px' }}>
+          {isOffline && (
+            <div
+              role="status"
+              style={{
+                marginBottom: '16px',
+                paddingBlock: '10px',
+                paddingInline: '14px',
+                borderRadius: '12px',
+                background: 'rgba(245, 158, 11, 0.16)',
+                border: '1px solid rgba(251, 191, 36, 0.35)',
+                color: '#fde68a',
+                fontSize: '0.82rem',
+                fontWeight: 700,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px'
+              }}
+            >
+              <WifiOff size={15} strokeWidth={2.3} aria-hidden="true" />
+              <span>{t('guestTicketOfflineBanner')}</span>
+            </div>
+          )}
             <h3 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '16px', marginTop: 0, color: '#ffffff' }}>{t('securingVehicle')}</h3>
             <p style={{ color: '#94a3b8', marginBottom: '32px', fontWeight: 500 }}>{t('securingVehicleDesc')}</p>
             <div style={{ display: 'flex', justifyContent: 'center' }}>
@@ -448,6 +544,29 @@ export default function GuestTicketView({ ticketId, onBack, userProfile = null }
         </div>
 
         <div style={{ padding: '24px' }}>
+          {isOffline && (
+            <div
+              role="status"
+              style={{
+                marginBottom: '16px',
+                paddingBlock: '10px',
+                paddingInline: '14px',
+                borderRadius: '12px',
+                background: 'rgba(245, 158, 11, 0.16)',
+                border: '1px solid rgba(251, 191, 36, 0.35)',
+                color: '#fde68a',
+                fontSize: '0.82rem',
+                fontWeight: 700,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px'
+              }}
+            >
+              <WifiOff size={15} strokeWidth={2.3} aria-hidden="true" />
+              <span>{t('guestTicketOfflineBanner')}</span>
+            </div>
+          )}
           <h3 style={{ fontSize: '1.75rem', fontWeight: 800, margin: '0 0 4px 0', color: '#ffffff' }}>
             {vehicle?.make || 'Unknown'} {vehicle?.model || ''}
           </h3>

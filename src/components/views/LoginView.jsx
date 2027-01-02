@@ -15,6 +15,7 @@ import {
   promptSaveCredentials,
   readSavedCredentials
 } from '../../utils/passwordAutofill';
+import { generateVipCode } from '../../utils/secureRandom';
 
 const normalizeFullName = (raw) =>
   String(raw || '').normalize('NFC').replace(/\s+/g, ' ').trim();
@@ -122,7 +123,7 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
       if (mode === 'customer_register') {
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
         const uid = cred.user.uid;
-        const vipCode = `VIP-${Math.floor(1000 + Math.random() * 9000)}`;
+        const vipCode = generateVipCode();
         const fullPhone = `${cleanCountryCode} ${cleanPhone}`;
 
         const initialGarage = {};
@@ -157,8 +158,14 @@ export default function LoginView({ initialMode = 'customer_login', onBackToLand
       } else {
         const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
         const snap = await get(ref(db, `users/${cred.user.uid}`));
-        const role = snap.exists() ? (snap.val().role || 'customer') : 'valet_runner';
+        const role = snap.exists() ? (snap.val()?.role || null) : null;
 
+        if (!role) {
+          await signOutAndUnbindPush();
+          setError(t('errInvalidCreds'));
+          setSubmitting(false);
+          return;
+        }
         if (mode === 'customer_login' && role !== 'customer') {
           await signOutAndUnbindPush();
           setError(t('errStaffPortalOnly'));
